@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.6.0', BUILD = '18/12/2026 17:45'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.6.0', BUILD = '18/12/2026 17:50'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1558,6 +1558,27 @@
   $('mEdit').addEventListener('click', () => setMode('edit'));
   window.addEventListener('resize', layout);
   if (window.ResizeObserver) { let lastW = 0; new ResizeObserver(() => { const w = $('stage').clientWidth; if (w !== lastW) { lastW = w; layout(); } }).observe($('stage')); }
+
+  // ---------- Largeur réglable du panneau de droite (grand écran) ----------
+  const K_SPLIT = 'learnio.panneau.v1', split = $('split');
+  function setPanel(w, save) {
+    const max = Math.max(320, window.innerWidth - 380), v = Math.round(Math.max(320, Math.min(max, w)));
+    document.documentElement.style.setProperty('--rw', v + 'px');
+    split.setAttribute('aria-valuenow', v); split.setAttribute('aria-valuemin', 320); split.setAttribute('aria-valuemax', max);
+    if (save) store.set(K_SPLIT, String(v));
+    return v;
+  }
+  let panelW = setPanel(parseInt(store.get(K_SPLIT), 10) || 420, false), splitDrag = false;
+  split.addEventListener('pointerdown', (e) => { splitDrag = true; split.classList.add('drag'); split.setPointerCapture(e.pointerId); e.preventDefault(); });
+  split.addEventListener('pointermove', (e) => { if (splitDrag) panelW = setPanel(window.innerWidth - e.clientX - 5, false); });
+  const splitEnd = () => { if (splitDrag) { splitDrag = false; split.classList.remove('drag'); setPanel(panelW, true); } };
+  split.addEventListener('pointerup', splitEnd); split.addEventListener('pointercancel', splitEnd);
+  split.addEventListener('dblclick', () => { panelW = setPanel(420, true); });
+  split.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') panelW = setPanel(panelW + 32, true); else if (e.key === 'ArrowRight') panelW = setPanel(panelW - 32, true); else return;
+    e.preventDefault();
+  });
+  window.addEventListener('resize', () => { panelW = setPanel(panelW, false); });
 
   // ---------- Démarrage ----------
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);

@@ -29,6 +29,14 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .left{flex:999 1 520px;min-width:0;background:#101317}
 .right{flex:1 1 400px;min-width:0;padding:14px;display:flex;flex-direction:column;gap:14px}
 .stage{display:flex;justify-content:center}
+#split{display:none}
+@media (min-width:960px){
+.left{flex:1 1 0}
+.right{flex:0 0 var(--rw,420px)}
+#split{display:block;flex:0 0 10px;align-self:stretch;cursor:col-resize;background:var(--line);touch-action:none;position:relative}
+#split::after{content:"";position:absolute;left:3px;top:50%;width:4px;height:44px;margin-top:-22px;border-radius:2px;background:var(--mut)}
+#split:hover,#split.drag,#split:focus-visible{background:var(--amber)}
+}
 #scene{display:block;max-width:100%;touch-action:none;cursor:grab}
 #scene.edit{cursor:crosshair}
 .viewbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px}
@@ -217,6 +225,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 </section>
 
+<div id="split" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau de droite : glisser, ou flèches gauche et droite" tabindex="0"></div>
 <section class="right">
 <div class="card">
 <h2>Modèles</h2>
