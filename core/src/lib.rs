@@ -39,23 +39,42 @@ pub extern "C" fn in_cap() -> usize {
     MAX_SRC
 }
 
+fn input_text(len: usize) -> Result<String, String> {
+    let h = host();
+    if len > MAX_SRC {
+        return Err(format!("Texte trop long (maximum {} caractères).", MAX_SRC));
+    }
+    match std::str::from_utf8(&h.input[..len]) {
+        Ok(s) => Ok(s.to_string()),
+        Err(_) => Err("Texte illisible.".to_string()),
+    }
+}
+
+/// Charge la scène écrite dans le tampon d'entrée. Renvoie 0 si tout va bien.
+/// Le programme doit être rechargé ensuite.
+#[no_mangle]
+pub extern "C" fn load_scene(len: usize) -> i32 {
+    let res = input_text(len).and_then(|s| host().world.load_scene(&s));
+    let h = host();
+    match res {
+        Ok(m) => {
+            h.out = m;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
+}
+
 /// Charge le programme écrit dans le tampon d'entrée. Renvoie 0 si tout va bien.
 /// Le message (succès ou erreur) se lit avec `out_ptr` / `out_len`.
 #[no_mangle]
 pub extern "C" fn load(len: usize) -> i32 {
+    let res = input_text(len).and_then(|s| host().world.load(&s));
     let h = host();
-    if len > MAX_SRC {
-        h.out = format!("Programme trop long (maximum {} caractères).", MAX_SRC);
-        return 1;
-    }
-    let src = match std::str::from_utf8(&h.input[..len]) {
-        Ok(s) => s.to_string(),
-        Err(_) => {
-            h.out = "Texte illisible.".to_string();
-            return 1;
-        }
-    };
-    match h.world.load(&src) {
+    match res {
         Ok(m) => {
             h.out = m;
             0
@@ -136,6 +155,6 @@ pub extern "C" fn vars_dump() -> usize {
 #[no_mangle]
 pub extern "C" fn io_dump() -> usize {
     let h = host();
-    h.out = World::io_dump();
+    h.out = h.world.io_dump();
     h.out.len()
 }

@@ -10,37 +10,59 @@
 :root{--bg:#14181d;--panel:#1c2128;--line:#2c333d;--btn:#232a33;--txt:#e6e9ed;--mut:#9aa4b2;--amber:#f2b53a;--green:#4ccb7f;--red:#ff6b5e}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-button,select,textarea{font:inherit;color:inherit}
+button,select,textarea,input{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--btn);padding:0 14px}
-button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 .mono{font-family:ui-monospace,"Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace}
 h2{margin:0;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
 p{margin:0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
 .sub{color:var(--mut)}
+.sp{flex:1 1 10px}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+.seg button{border:0;font-weight:600;background:transparent}
+.seg button[aria-pressed=true]{background:var(--amber);color:#0c0f12}
 .wrap{display:flex;flex-wrap:wrap;align-items:flex-start}
 .left{flex:999 1 520px;min-width:0;background:#101317}
 .right{flex:1 1 400px;min-width:0;padding:14px;display:flex;flex-direction:column;gap:14px}
-#scene{width:100%;height:auto;display:block;max-height:64vh}
+.stage{display:flex;justify-content:center}
+#scene{display:block;max-width:100%}
+#scene.edit{touch-action:none;cursor:crosshair}
 .story{padding:10px 14px;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:500}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--mut)}
 
 .desk{display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px;padding:14px;background:var(--panel);border-top:1px solid var(--line)}
-.push{width:88px;height:88px;min-height:88px;padding:0;font-size:13px;letter-spacing:.02em;border-radius:50%;border:4px solid #0c0f12;font-weight:700;color:#0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none;box-shadow:0 5px 0 #0c0f12}
+.deskgrp{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.pb{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--mut);max-width:96px;text-align:center;overflow-wrap:anywhere}
+.push{width:76px;height:76px;min-height:76px;padding:0;border-radius:50%;border:4px solid #0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none;box-shadow:0 5px 0 #0c0f12}
 .push.down{transform:translateY(4px);box-shadow:0 1px 0 #0c0f12}
-#bpM{background:var(--green)}#bpA{background:var(--red)}
-.lampbox{display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--mut);font-size:13px}
-.lamp{width:38px;height:38px;border-radius:50%;background:#3a3320;border:3px solid #0c0f12}
-.lamp.on{background:var(--amber);box-shadow:0 0 18px var(--amber)}
+.c-vert{background:#4ccb7f}.c-rouge{background:#ff6b5e}.c-jaune{background:#f2b53a}.c-bleu{background:#5aa9ff}.c-blanc{background:#e6e9ed}
+.lamp{width:38px;height:38px;border-radius:50%;border:3px solid #0c0f12;opacity:.22}
+.lamp.on{opacity:1;box-shadow:0 0 18px currentColor}
+.lamp.c-vert{color:#4ccb7f}.lamp.c-rouge{color:#ff6b5e}.lamp.c-jaune{color:#f2b53a}.lamp.c-bleu{color:#5aa9ff}.lamp.c-blanc{color:#e6e9ed}
 .counts{display:flex;gap:10px;margin-left:auto}
 .count{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:92px}
 .count b{display:block;font-size:22px}
 .count span{color:var(--mut);font-size:13px}
 
+.editor{padding:14px;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
+.tools button{display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;line-height:1.15}
+.tools button[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
+.tools i{flex:none;width:14px;height:14px;border-radius:3px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.editor .card{background:var(--bg)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:8px;background:#0f1216;padding:0 10px;width:170px;max-width:100%}
+select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--btn);padding:0 10px;max-width:100%}
+.danger{border-color:#7a3a35;color:#ffb4ab}
+.msg{min-height:22px}
+.err{color:#ffb4ab;background:#3a1d1a;border-radius:8px;padding:10px 12px}
+.okmsg{color:#9be3b8}
+
 .plc{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .leds{display:flex;gap:12px;margin-right:auto}
 .led{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--mut)}
@@ -51,17 +73,14 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 
 #ledErr.on i{background:var(--red);box-shadow:0 0 10px var(--red)}
 #bRun[aria-pressed=true]{background:var(--green);color:#0c0f12;border-color:var(--green);font-weight:700}
 #bStop[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
-.err{color:#ffb4ab;background:#3a1d1a;border-radius:8px;padding:10px 12px}
-.okmsg{color:#9be3b8}
 .tabs{display:flex;gap:6px}
 .tabs button{flex:1}
 .tabs button[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
-select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--btn);padding:0 10px;max-width:100%}
 textarea{width:100%;min-height:320px;resize:vertical;background:#0f1216;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13.5px;line-height:1.5;tab-size:2;white-space:pre;overflow:auto}
+#sceneText{min-height:160px}
 .primary{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
-.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .io{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
-.io .nm{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.io .nm{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
 .io small{color:var(--mut);font-size:12.5px}
 .val{flex:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-weight:700;background:var(--btn)}
 .val.on{background:var(--green);color:#0c0f12}
@@ -81,25 +100,74 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <body>
 <header>
 <div class="logo"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="6" fill="#f2b53a"/><path d="M8 8v12h6M18 8v12" stroke="#14181d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>LearnIO</div>
-<span class="sub">Scène : tri de caisses · automate simulé intégré</span>
+<span class="sub">Usine et automate simulés</span>
+<div class="sp"></div>
+<div class="seg" role="group" aria-label="Mode">
+<button id="mSim" aria-pressed="true">Simulation</button>
+<button id="mEdit" aria-pressed="false">Édition</button>
+</div>
 </header>
 
 <div class="wrap">
 <section class="left" aria-label="Usine">
 <div class="story" role="status"><i class="dot" id="dot"></i><span id="story">Chargement du simulateur…</span></div>
-<svg id="scene" role="img" aria-label="Vue de l'usine : des caisses avancent sur un convoyeur, un vérin les pousse dans un bac" viewBox="165 95 560 365"></svg>
-<div class="desk" aria-label="Pupitre de commande">
-<button class="push" id="bpM" aria-label="Bouton MARCHE">MARCHE</button>
-<button class="push" id="bpA" aria-label="Bouton ARRÊT">ARRÊT</button>
-<div class="lampbox"><div class="lamp" id="lamp"></div><span>Voyant H1</span></div>
+<div class="stage" id="stage"><canvas id="scene" role="img" aria-label="Vue de l'usine"></canvas></div>
+
+<div class="desk" id="desk" aria-label="Pupitre de commande">
+<div class="deskgrp" id="deskBtns"></div>
+<div class="deskgrp" id="deskLamps"></div>
 <div class="counts">
-<div class="count"><b id="cSorted">0</b><span>dans le bac</span></div>
-<div class="count"><b id="cLost">0</b><span>tombées au bout</span></div>
+<div class="count"><b id="cSorted">0</b><span>dans les bacs</span></div>
+<div class="count"><b id="cLost">0</b><span>tombées par terre</span></div>
+</div>
+</div>
+
+<div class="editor" id="editor" hidden>
+<div class="tools" id="tools" role="group" aria-label="Outils"></div>
+<div class="row">
+<button id="bRot">Direction : <b id="rotLbl"></b></button>
+<label for="gridSize" class="sub">Grille</label><select id="gridSize"><option value="8x6">8 × 6 (grandes cases)</option><option value="12x8">12 × 8</option><option value="16x12">16 × 12 (grande usine)</option></select>
+<p class="sub">Choisissez une pièce, puis touchez une case. Faites glisser pour tracer un convoyeur.</p>
+</div>
+<p class="msg" id="edMsg" role="status"></p>
+
+<div class="card" id="insp" hidden>
+<h2>Pièce sélectionnée</h2>
+<p id="inspType"></p>
+<div class="row" id="inspNameRow"><label for="inspName">Nom dans le programme</label><input type="text" id="inspName" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
+<div class="row" id="inspKindRow"><label for="inspKind">Type</label><select id="inspKind"></select></div>
+<div class="row">
+<button id="inspRot">Tourner</button>
+<button id="inspDel" class="danger">Supprimer</button>
+</div>
+</div>
+
+<div class="card">
+<h2>Pupitre : boutons et voyants</h2>
+<div class="list" id="deskList"></div>
+<div class="row"><button id="addBtn">+ Bouton</button><button id="addLamp">+ Voyant</button></div>
+</div>
+
+<div class="card">
+<h2>Sauvegarde et partage</h2>
+<p class="sub">La scène est enregistrée dans ce navigateur. Ce texte la décrit entièrement : copiez-le pour la garder ou la partager, collez-en un autre pour la charger.</p>
+<label for="sceneText" class="sub">Texte de la scène</label>
+<textarea id="sceneText" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="8000"></textarea>
+<div class="row"><button id="applyText">Appliquer ce texte</button><button id="clearAll" class="danger">Tout effacer</button></div>
 </div>
 </div>
 </section>
 
 <section class="right">
+<div class="card">
+<h2>Modèles</h2>
+<div class="row">
+<select id="model" aria-label="Modèle d'usine"></select>
+<button id="loadModel">Charger</button>
+</div>
+<p class="sub" id="modelMsg" role="status">Un modèle remplace la scène et le programme.</p>
+</div>
+
 <div class="card" aria-label="Automate simulé">
 <h2>Automate simulé</h2>
 <div class="plc">
@@ -123,20 +191,9 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="card" id="tab-prog">
-<div class="row">
-<label for="ex">Exemple :</label>
-<select id="ex">
-<option value="tri">Tri automatique (départ conseillé)</option>
-<option value="simple">Convoyeur simple</option>
-<option value="compteur">Une caisse sur deux, compteur</option>
-<option value="vide">Programme vide</option>
-</select>
-</div>
 <label for="src" class="sub">Programme de l'automate (modifiable)</label>
-<textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" maxlength="16000"></textarea>
-<div class="row">
-<button class="primary" id="bLoad">Charger dans l'automate</button>
-</div>
+<textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="16000"></textarea>
+<div class="row"><button class="primary" id="bLoad">Charger dans l'automate</button></div>
 <p id="loadMsg" role="status"></p>
 </div>
 
@@ -153,12 +210,21 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="card help" id="tab-help" hidden>
 <h3>Démarrer en 10 secondes</h3>
 <ul>
-<li>Touchez <b>RUN</b> : l'automate exécute le programme.</li>
-<li>Touchez <b>MARCHE</b> sur le pupitre : le convoyeur démarre et les caisses sont triées.</li>
-<li><b>ARRÊT</b> stoppe l'installation. <b>STOP</b> arrête l'automate lui-même.</li>
+<li>Touchez <b>RUN</b>, puis le bouton vert du pupitre : l'usine démarre.</li>
+<li>Le bouton rouge arrête l'installation. <b>STOP</b> arrête l'automate lui-même.</li>
 </ul>
-<h3>Comment ça marche</h3>
-<p>Toutes les 10 ms, l'automate fait un <b>cycle</b> : il lit ses entrées (capteurs, boutons), exécute le programme de haut en bas, puis écrit ses sorties (moteur, vérin, voyant). La scène réagit aux sorties, comme une vraie machine.</p>
+<h3>Construire son usine (mode Édition)</h3>
+<ul>
+<li><b>Convoyeur</b> : choisissez la direction, puis touchez ou faites glisser sur les cases. Les cases alignées forment un tronçon avec un seul moteur.</li>
+<li><b>Arrivée</b> : dépose des caisses sur le convoyeur placé devant elle (carton, métal ou mélange).</li>
+<li><b>Bac</b> : reçoit et compte les caisses.</li>
+<li><b>Vérin</b> : posé à côté d'un convoyeur, il pousse la caisse qui est devant lui jusqu'à la case suivante.</li>
+<li><b>Capteur optique</b> : voit toutes les caisses. <b>Capteur inductif</b> : ne voit que le métal. Ils passent à 1 quand une caisse est au milieu de leur case.</li>
+<li><b>Butée</b> : à 1, elle retient les caisses au milieu de sa case.</li>
+<li>Chaque pièce reçoit un nom (<code>S3</code>, <code>V2</code>, <code>M2</code>…) à utiliser dans le programme. Sélectionnez une pièce pour la renommer.</li>
+</ul>
+<h3>Comment marche l'automate</h3>
+<p>Toutes les 10 ms, il lit ses entrées (capteurs, boutons), exécute le programme de haut en bas, puis écrit ses sorties (moteurs, vérins, voyants).</p>
 <h3>Le langage (proche du SCL de Siemens)</h3>
 <pre class="mono">M1 := BP_MARCHE AND NOT S2;   // affectation
 IF S2 THEN V1 := TRUE; END_IF; // condition
@@ -172,11 +238,11 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 <ul>
 <li>Logique : <code>AND</code> <code>OR</code> <code>XOR</code> <code>NOT</code>, <code>TRUE</code> <code>FALSE</code></li>
 <li>Nombres : <code>+ - * / MOD</code>, comparaisons <code>= &lt;&gt; &lt; &gt; &lt;= &gt;=</code></li>
-<li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT ; <code>tempo.ET</code> donne le temps écoulé en ms.</li>
+<li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT.</li>
 <li>Une division par zéro met l'automate en STOP, voyant ERREUR allumé.</li>
 </ul>
 <h3>Tester sans programme</h3>
-<p>Mettez l'automate en <b>STOP</b>, ouvrez <b>Variables</b> et forcez <code>M1</code> à 1 : le convoyeur tourne. Forcez <code>V1</code> à 1 : le vérin sort.</p>
+<p>Automate en <b>STOP</b>, onglet <b>Variables</b> : forcez un moteur ou un vérin à 1 pour le voir bouger.</p>
 </div>
 </section>
 </div>

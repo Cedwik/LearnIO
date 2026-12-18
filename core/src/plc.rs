@@ -249,6 +249,11 @@ const KEYWORDS: [&str; 18] = [
     "NOT", "MOD", "BOOL", "INT", "TON", "R_TRIG",
 ];
 
+/// Vrai si `name` (en majuscules) est un mot réservé du langage.
+pub fn is_keyword(name: &str) -> bool {
+    KEYWORDS.contains(&name)
+}
+
 struct Parser {
     toks: Vec<(Tok, u32)>,
     pos: usize,
@@ -684,14 +689,14 @@ impl Parser {
 }
 
 /// Analyse un programme. `io` donne les entrées/sorties de la scène : (nom, est une entrée).
-pub fn compile(src: &str, io: &[(&str, bool)]) -> Result<Program, String> {
+pub fn compile(src: &str, io: &[(String, bool)]) -> Result<Program, String> {
     if src.len() > MAX_SRC {
         return Err(format!("Programme trop long (maximum {} caractères)", MAX_SRC));
     }
     let toks = lex(src)?;
     let vars = io
         .iter()
-        .map(|(n, inp)| Var { name: n.to_string(), kind: if *inp { Kind::Input } else { Kind::Output } })
+        .map(|(n, inp)| Var { name: n.clone(), kind: if *inp { Kind::Input } else { Kind::Output } })
         .collect();
     let mut p = Parser { toks, pos: 0, vars, depth: 0, n_stmts: 0 };
     while p.eat_kw("VAR") {

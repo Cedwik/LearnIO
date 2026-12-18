@@ -1,6 +1,6 @@
 # LearnIO : document de cadrage
 
-Mis à jour le 18/12/2026 (après-midi) : changement de direction. LearnIO devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.2, éditeur d'usine). LearnIO devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -10,27 +10,44 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.1)
+## 2. Ce qui existe (version 0.2)
 
-- **Scène « tri de caisses »** : des caisses arrivent sur un convoyeur, deux capteurs les détectent, un vérin les pousse dans un bac. Les caisses, la bande et le vérin bougent réellement.
-- **Pupitre** : boutons MARCHE et ARRÊT, voyant, compteurs de caisses.
+- **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
 - **Automate simulé** : RUN, STOP, remise à zéro, voyants RUN / STOP / ERREUR, cycle de 10 ms.
-- **Programme modifiable**, dans un langage proche du SCL de Siemens, avec trois exemples.
+- **Programme modifiable**, dans un langage proche du SCL de Siemens.
 - **Table des variables** : valeurs en direct et forçage de chaque entrée et sortie.
+- **Cinq modèles** prêts à l'emploi (scène + programme), dont un tri du métal avec capteur inductif, virage et deux bacs.
 
-### Entrées et sorties de la scène
+### Les pièces
 
-| Nom | Adresse | Sens | Rôle |
-|---|---|---|---|
-| `S1` | `%I0.0` | Entrée | Capteur d'entrée : une caisse arrive |
-| `S2` | `%I0.1` | Entrée | Capteur du poussoir : caisse devant le vérin |
-| `V1_RENTRE` | `%I0.2` | Entrée | Vérin rentré |
-| `V1_SORTI` | `%I0.3` | Entrée | Vérin sorti à fond |
-| `BP_MARCHE` | `%I0.4` | Entrée | Bouton MARCHE |
-| `BP_ARRET` | `%I0.5` | Entrée | Bouton ARRÊT |
-| `M1` | `%Q0.0` | Sortie | Moteur du convoyeur |
-| `V1` | `%Q0.1` | Sortie | Sortir le vérin |
-| `H1` | `%Q0.2` | Sortie | Voyant du pupitre |
+| Pièce | Rôle | Entrées / sorties créées |
+|---|---|---|
+| Convoyeur | Transporte les caisses ; les cases alignées forment un tronçon | 1 sortie moteur par tronçon (`M1`, `M2`…) |
+| Arrivée de caisses | Dépose des caisses (carton, métal ou mélange) sur le convoyeur devant elle | aucune |
+| Bac | Reçoit et compte les caisses | aucune |
+| Vérin | Pousse la caisse placée devant lui jusqu'à la case suivante | 1 sortie (`V1`), 2 entrées (`V1_RENTRE`, `V1_SORTI`) |
+| Capteur optique | Voit toutes les caisses | 1 entrée (`S1`…) |
+| Capteur inductif | Ne voit que le métal | 1 entrée |
+| Butée | À 1, retient les caisses au milieu de sa case | 1 sortie (`B1`…) |
+| Bouton, voyant | Sur le pupitre, couleur au choix | 1 entrée par bouton, 1 sortie par voyant |
+
+Chaque pièce porte un nom, modifiable, que le programme utilise. Les adresses (`%I0.0`, `%Q0.0`…) sont attribuées automatiquement, entrées puis sorties.
+
+### Le format d'une scène
+
+Un texte court, une pièce par ligne, que l'on peut copier pour sauvegarder ou partager une usine :
+
+```
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+push 5 2 S V1
+sens 5 3 opt S2
+btn vert BP_MARCHE
+```
+
+Ce texte est entièrement vérifié par le cœur avant usage (positions, noms, doublons, limites).
 
 ### Le langage de l'automate simulé
 
@@ -50,7 +67,7 @@ Volontairement **sans boucle** : un cycle se termine toujours. Une erreur d'exé
 
 | Brique | Choix | Rôle |
 |---|---|---|
-| `core/` | Rust, sans dépendance | Automate simulé (`plc.rs`), physique de la scène (`scene.rs`), liaison des deux (`world.rs`) |
+| `core/` | Rust, sans dépendance | Automate simulé (`plc.rs`), lecture et physique de la scène (`scene.rs`), liaison des deux (`world.rs`) |
 | `docs/` | HTML + JavaScript, sans dépendance | Le site : affichage de la scène, pupitre, éditeur, table des variables |
 | Liaison | WebAssembly | Le cœur Rust est compilé en `learnio_core.wasm` et chargé par la page |
 | Application future | Même cœur Rust, en natif | Ajoute les pilotes vers de vrais automates |
@@ -79,15 +96,17 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | Version | Contenu |
 |---|---|
 | 0.1 (fait) | Simulateur web : scène de tri, automate simulé, programme modifiable, forçage |
-| 0.2 | Confort : numéros de ligne, erreur surlignée, exercices guidés pas à pas, deuxième scène |
-| 0.3 | Éditeur de scène : palette de pièces à poser, enregistrement de scènes |
-| 0.4 | Automate plus complet : compteurs, TOF, bascules, vue en schéma à contacts (ladder) |
-| 0.5 | Application de bureau sur le même cœur, pilote Modbus TCP |
-| 0.6 | Pilote S7comm (automates réels, PLCSIM Advanced) |
+| 0.2 (fait) | Éditeur d'usine : pièces sur une grille, virages, capteur inductif, butée, pupitre configurable, modèles, sauvegarde |
+| 0.3 | Lot diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
+| 0.4 | Variateurs et analogique : mot de commande et mot d'état (profil PROFIdrive), consigne de vitesse, capteurs analogiques, profils de comportement par type de matériel |
+| 0.5 | Éditeur ladder, GRAFCET, exercices guidés, schéma de câblage, export SCL vers TIA Portal |
+| 0.6 | Application de bureau sur le même cœur, pilotes Modbus TCP puis S7comm |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
+
+Marques de matériel : LearnIO modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
 
 ## 8. Questions ouvertes
 
-1. Langage : rester sur du texte type SCL, ou donner la priorité au schéma à contacts (ladder) ?
-2. Prochaine scène souhaitée (tri par taille, ascenseur, feux, remplissage de cuve...) ?
+1. Langage : **décidé, les deux** : texte type SCL et schéma à contacts (ladder), sur le même automate simulé.
+2. Sur téléphone, les cases d'une grande grille sont petites : faut-il un zoom ?
 3. Langue de l'interface : français seul, ou aussi anglais ?

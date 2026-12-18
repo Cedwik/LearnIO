@@ -1,25 +1,21 @@
 // LearnIO : interface web. Toute la logique (automate simulé, physique de la
-// scène) est dans le cœur Rust compilé en WebAssembly ; ce fichier ne fait
-// qu'afficher son état et lui transmettre les actions de l'utilisateur.
+// scène, vérification des textes) est dans le cœur Rust compilé en WebAssembly ;
+// ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
   const $ = (id) => document.getElementById(id);
-  const SVG = 'http://www.w3.org/2000/svg';
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-  // Description des entrées/sorties pour l'affichage. Les noms viennent du cœur.
-  const META = {
-    S1: ['%I0.0', "Capteur d'entrée : une caisse arrive"],
-    S2: ['%I0.1', 'Capteur du poussoir : caisse devant le vérin'],
-    V1_RENTRE: ['%I0.2', 'Vérin rentré'],
-    V1_SORTI: ['%I0.3', 'Vérin sorti à fond'],
-    BP_MARCHE: ['%I0.4', 'Bouton MARCHE'],
-    BP_ARRET: ['%I0.5', 'Bouton ARRÊT'],
-    M1: ['%Q0.0', 'Moteur du convoyeur'],
-    V1: ['%Q0.1', 'Sortir le vérin'],
-    H1: ['%Q0.2', 'Voyant du pupitre'],
-  };
-  const EXAMPLES = ['tri', 'simple', 'compteur'];
-  const KEY = 'learnio.programme.v1';
+  // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
+  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 5 };
+  const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1';
+  const MODELS = [
+    ['tri', 'Tri automatique (départ conseillé)', 'tri', 'tri'],
+    ['simple', 'Convoyeur simple', 'tri', 'simple'],
+    ['compteur', 'Une caisse sur deux, compteur', 'tri', 'compteur'],
+    ['metal', 'Tri du métal : capteur inductif, virage, 2 bacs', 'metal', 'metal'],
+    ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
+  ];
 
   // ---------- Chargement du cœur ----------
   let X;
@@ -32,137 +28,359 @@
     $('story').textContent = "Le simulateur n'a pas pu démarrer dans ce navigateur.";
     return;
   }
-  const dec = new TextDecoder();
-  const enc = new TextEncoder();
-  const out = () => dec.decode(new Uint8Array(X.memory.buffer, X.out_ptr(), X.out_len()));
-  function loadProgram(src) {
-    const bytes = enc.encode(src);
-    if (bytes.length > X.in_cap()) return [false, 'Programme trop long (maximum ' + X.in_cap() + ' caractères).'];
-    new Uint8Array(X.memory.buffer, X.in_ptr(), bytes.length).set(bytes);
-    const ok = X.load(bytes.length) === 0;
+  const dec = new TextDecoder(), enc = new TextEncoder();
+  // Les adresses sont demandées AVANT de lire memory.buffer : un appel au cœur
+  // peut agrandir sa mémoire, ce qui invalide l'ancien tampon.
+  const out = () => { const p = X.out_ptr(), n = X.out_len(); return dec.decode(new Uint8Array(X.memory.buffer, p, n)); };
+  function send(fn, text) {
+    const bytes = enc.encode(text);
+    if (bytes.length > X.in_cap()) return [false, 'Texte trop long.'];
+    const p = X.in_ptr();
+    new Uint8Array(X.memory.buffer, p, bytes.length).set(bytes);
+    const ok = fn(bytes.length) === 0;
     return [ok, out()];
   }
-  X.io_dump();
-  const IO = out().trim().split('\n').map((l) => { const [name, dir] = l.split('\t'); return { name, input: dir === 'I' }; });
-  const idx = (name) => IO.findIndex((v) => v.name === name);
+  const state = () => { const p = X.state_ptr(), n = X.state_len(); return new Float32Array(X.memory.buffer, p, n); };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage indisponible */ } },
+  };
 
-  // ---------- Exemples ----------
-  const examples = { vide: '// Écrivez votre programme ici.\n' };
-  await Promise.all(EXAMPLES.map(async (n) => {
-    try { const r = await fetch('exemples/' + n + '.txt'); if (r.ok) examples[n] = (await r.text()).slice(0, 16000); } catch (e) { /* exemple indisponible */ }
-  }));
+  // ---------- Modèles ----------
+  const files = {};
+  async function grab(path) {
+    try { const r = await fetch(path); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
+  }
+  await Promise.all([].concat(
+    ['tri', 'metal', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'vide'].map((n) => grab('exemples/' + n + '.txt'))));
+  const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
+  const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
-  // ---------- Dessin de la scène ----------
-  const P = (x, y, z) => [400 + (x - y) * 34.6, 110 + (x + y) * 20 - z * 40];
-  const pts = (a) => a.map((p) => P(p[0], p[1], p[2]).map((v) => v.toFixed(1)).join(',')).join(' ');
-  const scene = $('scene');
-  function el(tag, attrs, parent) {
-    const e = document.createElementNS(SVG, tag);
-    for (const k in attrs) e.setAttribute(k, attrs[k]);
-    (parent || scene).appendChild(e);
-    return e;
-  }
-  const poly = (a, fill, extra, parent) => el('polygon', Object.assign({ points: pts(a), fill }, extra || {}), parent);
-  function line(a, b, attrs, parent) {
-    const p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
-    return el('line', Object.assign({ x1: p[0], y1: p[1], x2: q[0], y2: q[1] }, attrs), parent);
-  }
-  // Sol et quadrillage
-  poly([[0.2, 0.8, 0], [10, 0.8, 0], [10, 6.8, 0], [0.2, 6.8, 0]], '#1b2027', { stroke: '#2c333d' });
-  for (let x = 2; x < 10; x += 2) line([x, 0.8, 0], [x, 6.8, 0], { stroke: '#262d36' });
-  for (let y = 2; y < 6.8; y += 2) line([0.2, y, 0], [10, y, 0], { stroke: '#262d36' });
-  // Vérin (derrière le convoyeur)
-  line([5.85, 2.2, 0], [5.85, 2.2, 1], { stroke: '#3a4350', 'stroke-width': 4 });
-  line([6.15, 2.2, 0], [6.15, 2.2, 1], { stroke: '#3a4350', 'stroke-width': 4 });
-  poly([[5.7, 2.9, 1], [6.3, 2.9, 1], [6.3, 2.9, 1.5], [5.7, 2.9, 1.5]], '#4a5564');
-  poly([[6.3, 1.6, 1], [6.3, 2.9, 1], [6.3, 2.9, 1.5], [6.3, 1.6, 1.5]], '#3d4754');
-  poly([[5.7, 1.6, 1.5], [6.3, 1.6, 1.5], [6.3, 2.9, 1.5], [5.7, 2.9, 1.5]], '#66727f');
-  // Capteur S2, à côté du vérin
-  line([6.55, 2.85, 0], [6.55, 2.85, 2.1], { stroke: '#9aa4b2', 'stroke-width': 4, 'stroke-linecap': 'round' });
-  const headS2 = el('circle', { cx: P(6.55, 2.85, 2.1)[0], cy: P(6.55, 2.85, 2.1)[1], r: 7, stroke: '#14181d', 'stroke-width': 2 });
-  // Convoyeur
-  poly([[1, 4.5, 1], [9, 4.5, 1], [9, 4.5, 0], [1, 4.5, 0]], '#232a33');
-  poly([[9, 3, 1], [9, 4.5, 1], [9, 4.5, 0], [9, 3, 0]], '#1a1f26');
-  poly([[1, 3, 1], [9, 3, 1], [9, 4.5, 1], [1, 4.5, 1]], '#2f3742', { stroke: '#465160' });
-  const stripes = el('path', { fill: 'none', 'stroke-width': 3, 'stroke-linecap': 'round' });
-  // Tige et plateau du vérin
-  const rod = el('line', { stroke: '#c3cad4', 'stroke-width': 5, 'stroke-linecap': 'round' });
-  const plate = el('polygon', { fill: '#aab4c0', stroke: '#14181d' });
-  // Caisses sur le convoyeur
-  const beltLayer = el('g', {});
-  // Bac : fond, caisses tombées, parois avant
-  poly([[5.3, 4.8, 0], [6.7, 4.8, 0], [6.7, 6, 0], [5.3, 6, 0]], '#10161d');
-  poly([[5.3, 4.8, 0], [6.7, 4.8, 0], [6.7, 4.8, 0.6], [5.3, 4.8, 0.6]], '#1c2835');
-  poly([[5.3, 4.8, 0], [5.3, 6, 0], [5.3, 6, 0.6], [5.3, 4.8, 0.6]], '#18222d');
-  const binLayer = el('g', {});
-  poly([[5.3, 6, 0], [6.7, 6, 0], [6.7, 6, 0.6], [5.3, 6, 0.6]], '#2b3a48', { stroke: '#3b4d60' });
-  poly([[6.7, 4.8, 0], [6.7, 6, 0], [6.7, 6, 0.6], [6.7, 4.8, 0.6]], '#223040', { stroke: '#3b4d60' });
-  // Capteur S1, devant le convoyeur
-  line([2.5, 4.7, 0], [2.5, 4.7, 1.7], { stroke: '#9aa4b2', 'stroke-width': 4, 'stroke-linecap': 'round' });
-  const headS1 = el('circle', { cx: P(2.5, 4.7, 1.7)[0], cy: P(2.5, 4.7, 1.7)[1], r: 7, stroke: '#14181d', 'stroke-width': 2 });
-  // Étiquettes
-  function chip(name, x, y, from) {
-    line(from, from, { stroke: '#5b6573', x2: x + 46, y2: y + 12 });
-    const g = el('g', { class: 'mono', 'font-size': 14, 'font-weight': 700 });
-    const r = el('rect', { x, y, width: 92, height: 24, rx: 5, stroke: '#14181d' }, g);
-    const t = el('text', { x: x + 46, y: y + 17, 'text-anchor': 'middle' }, g);
-    t.textContent = name + ' ' + META[name][0];
-    return { r, t, i: idx(name) };
-  }
-  const chips = [
-    chip('S1', 200, 150, [2.5, 4.7, 1.7]),
-    chip('V1', 440, 112, [6, 2.2, 1.5]),
-    chip('S2', 580, 160, [6.55, 2.85, 2.1]),
-    chip('M1', 622, 372, [9, 3.75, 0.5]),
-  ];
-  // Réserve de caisses
-  const N_BOX = 8;
-  const boxes = [];
-  for (let i = 0; i < N_BOX; i++) {
-    const g = el('g', {}, beltLayer);
-    boxes.push({ g, a: el('polygon', { fill: '#a8731d' }, g), b: el('polygon', { fill: '#8a5d15' }, g), c: el('polygon', { fill: '#d99a2e', stroke: '#8a5d15' }, g) });
-  }
-  function drawBox(o, x, y, z, alpha) {
-    const hx = 0.5, hy = 0.45, h = 0.8;
-    o.a.setAttribute('points', pts([[x - hx, y + hy, z], [x + hx, y + hy, z], [x + hx, y + hy, z + h], [x - hx, y + hy, z + h]]));
-    o.b.setAttribute('points', pts([[x + hx, y - hy, z], [x + hx, y + hy, z], [x + hx, y + hy, z + h], [x + hx, y - hy, z + h]]));
-    o.c.setAttribute('points', pts([[x - hx, y - hy, z + h], [x + hx, y - hy, z + h], [x + hx, y + hy, z + h], [x - hx, y + hy, z + h]]));
-    o.g.setAttribute('opacity', alpha.toFixed(2));
-    const layer = y > 4.55 ? binLayer : beltLayer;
-    if (o.g.parentNode !== layer) layer.appendChild(o.g);
-    o.g.removeAttribute('display');
-  }
+  // ---------- Modèle de la scène ----------
+  const DIRS = ['E', 'S', 'O', 'N'];
+  const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] };
+  const DLBL = { E: '→ est', S: '↓ sud', O: '← ouest', N: '↑ nord' };
+  let scene = { w: 12, h: 8, parts: [] };
+  let IO = [];           // entrées/sorties données par le cœur
+  let grid = [], sensAt = [], stopAt = [], runOf = [], headOf = [];
+  let nRuns = 0, phase = [];
 
-  // ---------- Table des variables ----------
-  const rows = [];
-  IO.forEach((v, i) => {
-    const m = META[v.name] || ['', ''];
-    const row = document.createElement('div'); row.className = 'io';
-    const nm = document.createElement('div'); nm.className = 'nm';
-    const b = document.createElement('b'); b.className = 'mono'; b.textContent = v.name;
-    const s = document.createElement('small'); s.textContent = m[0] + ' · ' + m[1];
-    nm.append(b, s);
-    const val = document.createElement('span'); val.className = 'val mono'; val.textContent = '0';
-    const f = document.createElement('div'); f.className = 'force'; f.setAttribute('role', 'group'); f.setAttribute('aria-label', 'Forçage de ' + v.name);
-    const fb = ['—', '0', '1'].map((t, mode) => {
-      const bt = document.createElement('button'); bt.textContent = t; bt.className = 'mono';
-      bt.setAttribute('aria-label', mode === 0 ? 'Ne pas forcer ' + v.name : 'Forcer ' + v.name + ' à ' + t);
-      bt.addEventListener('click', () => X.set_force(i, mode));
-      f.appendChild(bt); return bt;
+  function toText(sc) {
+    const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
+    for (const p of sc.parts) {
+      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : ''));
+      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind);
+      else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
+      else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
+      else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name);
+      else if (p.t === 'stop') L.push('stop ' + p.x + ' ' + p.y + ' ' + p.name);
+      else L.push(p.t + ' ' + p.color + ' ' + p.name);
+    }
+    return L.join('\n') + '\n';
+  }
+  // Lit un texte déjà vérifié par le cœur.
+  function fromText(text) {
+    const sc = { w: 12, h: 8, parts: [] };
+    const n = (s) => parseInt(s, 10) || 0;
+    const D = (s) => (s === 'W' ? 'O' : s);
+    const U = (s) => String(s).toUpperCase();
+    for (const line of text.split('\n')) {
+      const t = line.trim().split(/\s+/);
+      if (!t[0] || t[0][0] === '#') continue;
+      if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
+      else if (t[0] === 'conv') sc.parts.push({ t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: t[4] ? U(t[4]) : undefined });
+      else if (t[0] === 'src') sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4] });
+      else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
+      else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
+      else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]) });
+      else if (t[0] === 'stop') sc.parts.push({ t: 'stop', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
+      else if (t[0] === 'btn' || t[0] === 'lamp') sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) });
+    }
+    return sc;
+  }
+  function indexScene() {
+    const { w, h, parts } = scene, N = w * h;
+    grid = new Array(N).fill(-1); sensAt = new Array(N).fill(-1); stopAt = new Array(N).fill(-1);
+    runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1);
+    parts.forEach((p, i) => {
+      if (p.x == null) return;
+      const g = p.y * w + p.x;
+      if (p.t === 'sens') sensAt[g] = i; else if (p.t === 'stop') stopAt[g] = i; else grid[g] = i;
     });
-    row.append(nm, val, f);
-    $(v.input ? 'ins' : 'outs').appendChild(row);
-    rows.push({ val, fb });
-  });
+    const beltAt = (x, y, d) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d;
+    nRuns = 0;
+    parts.forEach((p, i) => {
+      if (p.t !== 'conv') return;
+      const v = DV[p.d];
+      if (beltAt(p.x - v[0], p.y - v[1], p.d)) return;
+      let x = p.x, y = p.y;
+      while (beltAt(x, y, p.d)) { runOf[y * w + x] = nRuns; headOf[y * w + x] = i; x += v[0]; y += v[1]; }
+      nRuns++;
+    });
+    if (phase.length !== nRuns) phase = new Array(nRuns).fill(0);
+  }
+  const ioIndex = (name) => IO.findIndex((d) => d.name === name);
 
-  // ---------- Commandes ----------
-  function setRun(on) { X.set_run(on ? 1 : 0); }
-  $('bRun').addEventListener('click', () => setRun(true));
-  $('bStop').addEventListener('click', () => setRun(false));
-  $('bReset').addEventListener('click', () => { X.reset(); });
+  // ---------- Synchronisation avec le cœur ----------
+  let mode = 'sim', wantRun = true, progOk = false, sel = -1;
+  const src = $('src');
+  function compile(announce) {
+    const [ok, msg] = send(X.load, src.value);
+    progOk = ok;
+    const m = $('loadMsg');
+    m.textContent = ok ? (announce ? msg : '') : msg;
+    m.className = ok ? 'okmsg' : 'err';
+    if (ok) store.set(K_PROG, src.value);
+    if (!ok) X.set_run(0);
+    else if (mode === 'sim' && wantRun) X.set_run(1);
+    return [ok, msg];
+  }
+  // Envoie la scène au cœur. Renvoie null si tout va bien, sinon le message d'erreur.
+  function sync() {
+    const [ok, msg] = send(X.load_scene, toText(scene));
+    if (!ok) return msg;
+    X.io_dump();
+    IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10) }; });
+    scene.parts.forEach((p) => { if (p.t === 'conv') delete p.name; });
+    IO.forEach((d) => { if (d.kind === 'motor' && scene.parts[d.part]) scene.parts[d.part].name = d.name; });
+    indexScene(); layout(); buildTables(); buildDesk(); buildDeskList(); refreshInspector();
+    const text = toText(scene);
+    $('sceneText').value = text; store.set(K_SCENE, text);
+    $('gridSize').value = scene.w + 'x' + scene.h;
+    const [pok, pmsg] = compile(false);
+    if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);
+    return null;
+  }
+  function edMsg(text, bad) { const m = $('edMsg'); m.textContent = text || ''; m.className = 'msg' + (bad && text ? ' err' : ''); }
+  // Applique une modification ; si le cœur la refuse, on revient en arrière.
+  function edit(fn) {
+    const snap = JSON.stringify(scene), selSnap = sel;
+    fn();
+    const e = sync();
+    if (e) { scene = JSON.parse(snap); sel = selSnap; sync(); edMsg(e, true); return false; }
+    return true;
+  }
+  function freeName(prefix) {
+    const used = new Set(IO.map((d) => d.name).concat(scene.parts.map((p) => p.name).filter(Boolean)));
+    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE')) return prefix + n;
+    return prefix + '999';
+  }
 
-  function pushButton(id, i) {
-    const b = $(id); let t0 = 0, timer = 0, held = false;
+  // ---------- Dessin ----------
+  const cv = $('scene'), ctx = cv.getContext('2d');
+  const SX = 34.6, SY = 20, SZ = 40;
+  // Les convoyeurs sont dessinés bas (demi-hauteur) pour ne pas cacher la case de derrière.
+  const BH = 0.5;
+  const zz = (z) => (z <= 1 ? z * BH : BH + (z - 1));
+  const P = (x, y, z) => [(x - y) * SX, (x + y) * SY - zz(z) * SZ];
+  let view = { scale: 1, minX: 0, minY: 0, dpr: 1 };
+  function layout() {
+    const W = scene.w, H = scene.h;
+    const minX = -H * SX - 8, maxX = W * SX + 8, minY = -2.2 * SZ, maxY = (W + H) * SY + 14;
+    const avail = Math.max(240, $('stage').clientWidth);
+    let scale = avail / (maxX - minX);
+    const maxH = Math.max(260, window.innerHeight * 0.62);
+    if ((maxY - minY) * scale > maxH) scale = maxH / (maxY - minY);
+    const cssW = Math.floor((maxX - minX) * scale), cssH = Math.floor((maxY - minY) * scale);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.style.width = cssW + 'px'; cv.style.height = 'auto';
+    cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    view = { scale, minX, minY, dpr, wW: maxX - minX, wH: maxY - minY };
+  }
+  function quad(a, fill, stroke) {
+    ctx.beginPath();
+    for (let i = 0; i < a.length; i++) { const q = P(a[i][0], a[i][1], a[i][2]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+  }
+  // Pavé aligné sur la grille. c = [dessus, face sud, face est, contour du dessus]
+  function box3(x0, y0, x1, y1, z0, z1, c) {
+    quad([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], c[1]);
+    quad([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], c[2]);
+    quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c[0], c[3]);
+  }
+  function seg(a, b, color, width) {
+    const p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.stroke();
+  }
+  function chevron(cx, cy, z, d, color) {
+    const q = [-d[1], d[0]];
+    const tip = [cx + d[0] * 0.3, cy + d[1] * 0.3, z];
+    seg([cx - d[0] * 0.3, cy - d[1] * 0.3, z], tip, color, 2.2);
+    seg([cx + d[0] * 0.05 + q[0] * 0.18, cy + d[1] * 0.05 + q[1] * 0.18, z], tip, color, 2.2);
+    seg([cx + d[0] * 0.05 - q[0] * 0.18, cy + d[1] * 0.05 - q[1] * 0.18, z], tip, color, 2.2);
+  }
+  const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
+  const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
+  const C_BODY = ['#66727f', '#4a5564', '#3d4754'];
+  const C_PLATE = ['#c3cad4', '#aab4c0', '#8f9aa7'];
+  const C_BOX = [['#d99a2e', '#a8731d', '#8a5d15', '#8a5d15'], ['#c3ced9', '#8d9aa8', '#6d7986', '#6d7986']];
+
+  function render(st) {
+    const { w, h, parts } = scene, edit = mode === 'edit';
+    const ioOn = (i) => i >= 0 && st[ST.IO + i] > 0.5;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const k = view.scale * view.dpr;
+    ctx.setTransform(k, 0, 0, k, -view.minX * k, -view.minY * k);
+    // Sol et quadrillage
+    quad([[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], '#1b2027', '#2c333d');
+    const gl = edit ? '#313a46' : '#222932';
+    for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
+    for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
+
+    const labels = [], B = [];
+    // Couche du sol : dans l'ordre de profondeur
+    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop');
+    floorParts.sort((a, b) => (parts[a].x + parts[a].y) - (parts[b].x + parts[b].y));
+    let kPush = 0, kBin = 0;
+    const pushIdx = {}, binIdx = {};
+    parts.forEach((p, i) => { if (p.t === 'push') pushIdx[i] = kPush++; if (p.t === 'bin') binIdx[i] = kBin++; });
+    for (const i of floorParts) {
+      const p = parts[i], x = p.x, y = p.y, cx = x + 0.5, cy = y + 0.5;
+      if (p.t === 'conv') {
+        const d = DV[p.d], q = [-d[1], d[0]], run = runOf[y * w + x];
+        const mi = ioIndex(parts[headOf[y * w + x]] ? parts[headOf[y * w + x]].name : '');
+        box3(x, y, x + 1, y + 1, 0, 1, C_CONV);
+        const col = ioOn(mi) ? '#b98a2c' : '#465160';
+        for (let s = 0; s < 2; s++) {
+          const a = (((phase[run] || 0) + s * 0.5) % 1) - 0.5;
+          const px = cx + d[0] * a, py = cy + d[1] * a;
+          seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
+        }
+        if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
+        if (headOf[y * w + x] === i) labels.push({ t: p.name || '', p: P(cx, y + 1, 0.5), on: ioOn(mi) });
+      } else if (p.t === 'src') {
+        box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, C_SRC);
+        chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed');
+        const cc = p.kind === 'metal' ? [C_BOX[1][0]] : p.kind === 'mix' ? [C_BOX[0][0], C_BOX[1][0]] : [C_BOX[0][0]];
+        cc.forEach((c, n) => { const o = P(x + 0.25 + n * 0.22, y + 0.92, 0.75); ctx.fillStyle = c; ctx.fillRect(o[0] - 3, o[1] - 3, 7, 7); });
+      } else if (p.t === 'bin') {
+        quad([[x + 0.04, y + 0.04, 0], [x + 0.96, y + 0.04, 0], [x + 0.96, y + 0.96, 0], [x + 0.04, y + 0.96, 0]], '#10161d');
+        quad([[x + 0.04, y + 0.04, 0], [x + 0.96, y + 0.04, 0], [x + 0.96, y + 0.04, 0.6], [x + 0.04, y + 0.04, 0.6]], '#1c2835');
+        quad([[x + 0.04, y + 0.04, 0], [x + 0.04, y + 0.96, 0], [x + 0.04, y + 0.96, 0.6], [x + 0.04, y + 0.04, 0.6]], '#18222d');
+        const kb = binIdx[i];
+        B.push({ k: x + y + 1.95, f: () => {
+          quad([[x + 0.04, y + 0.96, 0], [x + 0.96, y + 0.96, 0], [x + 0.96, y + 0.96, 0.6], [x + 0.04, y + 0.96, 0.6]], '#2b3a48', '#3b4d60');
+          quad([[x + 0.96, y + 0.04, 0], [x + 0.96, y + 0.96, 0], [x + 0.96, y + 0.96, 0.6], [x + 0.96, y + 0.04, 0.6]], '#223040', '#3b4d60');
+          const n = Math.round(st[ST.BINS + kb * 2] + st[ST.BINS + kb * 2 + 1]);
+          const o = P(x + 0.5, y + 0.96, 0.3);
+          ctx.fillStyle = '#e6e9ed'; ctx.font = 'bold 12px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(n), o[0], o[1]);
+        } });
+      } else if (p.t === 'push') {
+        const d = DV[p.d], q = [-d[1], d[0]];
+        seg([cx + q[0] * 0.2, cy + q[1] * 0.2, 0], [cx + q[0] * 0.2, cy + q[1] * 0.2, 1], '#3a4350', 4);
+        seg([cx - q[0] * 0.2, cy - q[1] * 0.2, 0], [cx - q[0] * 0.2, cy - q[1] * 0.2, 1], '#3a4350', 4);
+        const rod = st[ST.RODS + pushIdx[i]] || 0;
+        const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
+        const bx0 = Math.min(a0[0], a1[0]) - Math.abs(q[0]) * 0.3, bx1 = Math.max(a0[0], a1[0]) + Math.abs(q[0]) * 0.3;
+        const by0 = Math.min(a0[1], a1[1]) - Math.abs(q[1]) * 0.3, by1 = Math.max(a0[1], a1[1]) + Math.abs(q[1]) * 0.3;
+        const e = [cx + d[0] * (0.5 + rod * 1.15), cy + d[1] * (0.5 + rod * 1.15)];
+        const drawBody = () => box3(bx0, by0, bx1, by1, 1, 1.5, C_BODY);
+        const drawRod = () => {
+          seg([a1[0], a1[1], 1.28], [e[0], e[1], 1.28], '#c3cad4', 4);
+          box3(e[0] - Math.abs(d[0]) * 0.05 - Math.abs(q[0]) * 0.4, e[1] - Math.abs(d[1]) * 0.05 - Math.abs(q[1]) * 0.4,
+            e[0] + Math.abs(d[0]) * 0.05 + Math.abs(q[0]) * 0.4, e[1] + Math.abs(d[1]) * 0.05 + Math.abs(q[1]) * 0.4, 1.05, 1.55, C_PLATE);
+        };
+        B.push({ k: cx + cy, f: drawBody });
+        B.push({ k: e[0] + e[1] - 0.45, f: drawRod });
+        labels.push({ t: p.name, p: P(cx, cy, 1.95), on: ioOn(ioIndex(p.name)) });
+      }
+    }
+    // Capteurs et butées
+    parts.forEach((p) => {
+      if (p.t !== 'sens' && p.t !== 'stop') return;
+      const host = parts[grid[p.y * w + p.x]];
+      if (!host || host.t !== 'conv') return;
+      const d = DV[host.d], q = [-d[1], d[0]];
+      const ex = p.x + 0.5 + d[0] * 0.5, ey = p.y + 0.5 + d[1] * 0.5;
+      const on = ioOn(ioIndex(p.name));
+      if (p.t === 'sens') {
+        B.push({ k: ex + ey + 0.3, f: () => {
+          if (p.kind === 'opt') {
+            for (const s of [-0.5, 0.5]) seg([ex + q[0] * s, ey + q[1] * s, 1], [ex + q[0] * s, ey + q[1] * s, 1.6], '#9aa4b2', 3);
+            ctx.globalAlpha = on ? 1 : 0.55;
+            seg([ex - q[0] * 0.5, ey - q[1] * 0.5, 1.45], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.45], on ? '#4ccb7f' : '#e0584c', 2);
+            ctx.globalAlpha = 1;
+          } else {
+            seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.55], '#9aa4b2', 3);
+            seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1.55], [ex + q[0] * 0.05, ey + q[1] * 0.05, 1.55], on ? '#4ccb7f' : '#5aa9ff', 6);
+          }
+        } });
+        labels.push({ t: p.name, p: P(ex + q[0] * 0.5, ey + q[1] * 0.5, 2.0), on });
+      } else {
+        B.push({ k: ex + ey + 0.28, f: () => {
+          const zt = on ? 1.4 : 1.06;
+          box3(ex - Math.abs(d[0]) * 0.04 - Math.abs(q[0]) * 0.4, ey - Math.abs(d[1]) * 0.04 - Math.abs(q[1]) * 0.4,
+            ex + Math.abs(d[0]) * 0.04 + Math.abs(q[0]) * 0.4, ey + Math.abs(d[1]) * 0.04 + Math.abs(q[1]) * 0.4, 1, zt,
+            on ? ['#f2b53a', '#c98f1f', '#a87616'] : ['#7d8793', '#5f6873', '#4c545e']);
+        } });
+        labels.push({ t: p.name, p: P(ex - q[0] * 0.5, ey - q[1] * 0.5, 1.75), on });
+      }
+    });
+    // Caisses
+    const nb = Math.min(24, Math.round(st[5]));
+    for (let b = 0; b < nb; b++) {
+      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], m = st[o + 4] > 0.5 ? 1 : 0;
+      B.push({ k: x + y, f: () => { ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - 0.42, y - 0.42, x + 0.42, y + 0.42, z, z + 0.75, C_BOX[m]); ctx.globalAlpha = 1; } });
+    }
+    B.sort((a, b) => a.k - b.k);
+    for (const it of B) it.f();
+    // Sélection
+    if (edit && sel >= 0 && parts[sel] && parts[sel].x != null) {
+      const p = parts[sel], z = grid[p.y * w + p.x] >= 0 ? 1 : 0;
+      ctx.lineWidth = 2.5 / view.scale;
+      quad([[p.x, p.y, z], [p.x + 1, p.y, z], [p.x + 1, p.y + 1, z], [p.x, p.y + 1, z]], null, '#f2b53a');
+      ctx.lineWidth = 1;
+    }
+    // Étiquettes
+    const fs = Math.max(11, 10.5 / view.scale);
+    ctx.font = 'bold ' + fs + 'px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const l of labels) {
+      if (!l.t) continue;
+      const tw = ctx.measureText(l.t).width + fs * 0.9, th = fs * 1.5;
+      ctx.fillStyle = l.on ? '#4ccb7f' : '#232a33'; ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, l.p[1] - th / 2, tw, th); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = l.on ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], l.p[1] + 0.5);
+    }
+  }
+
+  // ---------- Tables des variables ----------
+  let rows = [];
+  const KIND_TXT = { rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
+  function buildTables() {
+    $('ins').textContent = ''; $('outs').textContent = ''; rows = [];
+    let ki = 0, kq = 0;
+    IO.forEach((v, i) => {
+      const k = v.input ? ki++ : kq++;
+      const addr = (v.input ? '%I' : '%Q') + (k >> 3) + '.' + (k & 7);
+      const part = scene.parts[v.part];
+      const desc = v.kind === 'sens' ? (part && part.kind === 'ind' ? 'Capteur inductif (métal)' : 'Capteur optique') : KIND_TXT[v.kind] || '';
+      const row = mk('div', 'io'), nm = mk('div', 'nm');
+      nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc));
+      const val = mk('span', 'val mono', '0');
+      const f = mk('div', 'force'); f.setAttribute('role', 'group'); f.setAttribute('aria-label', 'Forçage de ' + v.name);
+      const fb = ['—', '0', '1'].map((t, m) => {
+        const bt = mk('button', 'mono', t);
+        bt.setAttribute('aria-label', m === 0 ? 'Ne pas forcer ' + v.name : 'Forcer ' + v.name + ' à ' + t);
+        bt.addEventListener('click', () => X.set_force(i, m));
+        f.appendChild(bt); return bt;
+      });
+      row.append(nm, val, f);
+      $(v.input ? 'ins' : 'outs').appendChild(row);
+      rows.push({ val, fb });
+    });
+    for (const id of ['ins', 'outs']) if (!$(id).childElementCount) $(id).appendChild(mk('p', 'sub', 'Aucune pour le moment.'));
+  }
+
+  // ---------- Pupitre ----------
+  let lamps = [];
+  function pushButton(b, i) {
+    let t0 = 0, timer = 0, held = false;
     const down = () => { if (held) return; held = true; clearTimeout(timer); t0 = performance.now(); X.set_button(i, 1); b.classList.add('down'); };
     const up = () => {
       if (!held) return; held = false;
@@ -176,75 +394,267 @@
     b.addEventListener('blur', up);
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   }
-  pushButton('bpM', 0); // bouton 0 du cœur : MARCHE
-  pushButton('bpA', 1); // bouton 1 du cœur : ARRÊT
+  const COLORS = ['vert', 'rouge', 'jaune', 'bleu', 'blanc'];
+  const okColor = (c) => (COLORS.includes(c) ? c : 'blanc');
+  function buildDesk() {
+    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = [];
+    let nb = 0;
+    scene.parts.forEach((p) => {
+      if (p.t === 'btn') {
+        const box = mk('div', 'pb'), b = mk('button', 'push c-' + okColor(p.color));
+        b.setAttribute('aria-label', 'Bouton ' + p.name);
+        pushButton(b, nb++);
+        box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
+      } else if (p.t === 'lamp') {
+        const box = mk('div', 'pb'), l = mk('div', 'lamp c-' + okColor(p.color));
+        box.append(l, mk('span', 'mono', p.name)); $('deskLamps').appendChild(box);
+        lamps.push({ el: l, i: ioIndex(p.name) });
+      }
+    });
+  }
+  function buildDeskList() {
+    const box = $('deskList'); box.textContent = '';
+    scene.parts.forEach((p, i) => {
+      if (p.t !== 'btn' && p.t !== 'lamp') return;
+      const row = mk('div', 'row');
+      row.appendChild(mk('span', null, p.t === 'btn' ? 'Bouton' : 'Voyant'));
+      const cs = mk('select'); cs.setAttribute('aria-label', 'Couleur');
+      COLORS.forEach((c) => { const o = mk('option', null, c); o.value = c; cs.appendChild(o); });
+      cs.value = okColor(p.color);
+      cs.addEventListener('change', () => edit(() => { scene.parts[i].color = cs.value; }));
+      const inp = mk('input', 'mono'); inp.type = 'text'; inp.maxLength = 20; inp.value = p.name; inp.spellcheck = false;
+      inp.setAttribute('aria-label', 'Nom'); inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('autocomplete', 'off');
+      inp.addEventListener('change', () => { const v = inp.value.trim().toUpperCase(); if (v !== p.name) edit(() => { scene.parts[i].name = v; }); });
+      const del = mk('button', 'danger', 'Supprimer');
+      del.addEventListener('click', () => edit(() => { scene.parts.splice(i, 1); sel = -1; }));
+      row.append(cs, inp, del); box.appendChild(row);
+    });
+    if (!box.childElementCount) box.appendChild(mk('p', 'sub', 'Aucun bouton ni voyant.'));
+  }
 
+  // ---------- Éditeur ----------
+  const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
+    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['stop', 'Butée', '#f2b53a'], ['erase', 'Gomme', '#ff6b5e']];
+  let tool = 'sel', toolDir = 'E';
+  TOOLS.forEach(([id, label, color]) => {
+    const b = mk('button'); const sw = mk('i'); sw.style.background = color;
+    b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
+    b.addEventListener('click', () => { tool = id; document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o === b)); edMsg(''); });
+    $('tools').appendChild(b);
+  });
+  const setDir = (d) => { toolDir = d; $('rotLbl').textContent = DLBL[d]; };
+  setDir('E');
+  $('bRot').addEventListener('click', () => setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]));
+
+  // Case sous le pointeur. On regarde d'abord le dessus des pièces (ce que l'on voit), puis le sol.
+  function cellAt(ev, floorOnly) {
+    const r = cv.getBoundingClientRect();
+    // On mesure la taille réellement affichée : elle peut différer de celle calculée (barre de défilement, rotation).
+    const wx = (ev.clientX - r.left) * view.wW / r.width + view.minX, wy = (ev.clientY - r.top) * view.wH / r.height + view.minY;
+    for (const z of floorOnly ? [0] : [1, 0]) {
+      const u = wx / SX, v = (wy + zz(z) * SZ) / SY;
+      const x = Math.floor((u + v) / 2), y = Math.floor((v - u) / 2);
+      if (x < 0 || y < 0 || x >= scene.w || y >= scene.h) continue;
+      const g = grid[y * scene.w + x];
+      if (z === 1 && (g < 0 || scene.parts[g].t === 'bin')) continue;
+      return { x, y };
+    }
+    return null;
+  }
+  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée' };
+  function removeAt(g, overlaysOnly) {
+    const ov = [sensAt[g], stopAt[g]].filter((i) => i >= 0);
+    const kill = (overlaysOnly && ov.length) ? ov : ov.concat(grid[g] >= 0 ? [grid[g]] : []);
+    kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1));
+    sel = -1;
+  }
+  function applyTool(c, dragging, from) {
+    const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g];
+    const occupied = () => { if (!dragging) edMsg("Cette case est déjà occupée : utilisez la gomme d'abord.", true); };
+    const needBelt = () => { if (!dragging) edMsg('Cette pièce se pose sur un convoyeur.', true); };
+    if (tool === 'sel') {
+      if (dragging) return;
+      const here = [sensAt[g], stopAt[g], fp].filter((i) => i >= 0);
+      sel = here.length ? here[(here.indexOf(sel) + 1) % here.length] : -1;
+      refreshInspector(); edMsg('');
+    } else if (tool === 'conv') {
+      let d = toolDir;
+      if (dragging && from) { // le glissé donne la direction
+        const dx = c.x - from.x, dy = c.y - from.y;
+        const k = DIRS.find((n) => DV[n][0] === dx && DV[n][1] === dy);
+        if (!k) return;
+        d = k; setDir(k);
+      }
+      if (fp >= 0 && parts[fp].t !== 'conv') return occupied();
+      edit(() => {
+        if (dragging && from) { const pf = parts[grid[from.y * w + from.x]]; if (pf && pf.t === 'conv') pf.d = d; }
+        if (fp >= 0) parts[fp].d = d; else parts.push({ t: 'conv', x: c.x, y: c.y, d });
+      });
+    } else if (tool === 'src' || tool === 'bin' || tool === 'push') {
+      if (dragging) return;
+      if (fp >= 0) return occupied();
+      edit(() => {
+        if (tool === 'src') parts.push({ t: 'src', x: c.x, y: c.y, d: toolDir, kind: 'carton' });
+        else if (tool === 'bin') parts.push({ t: 'bin', x: c.x, y: c.y });
+        else parts.push({ t: 'push', x: c.x, y: c.y, d: toolDir, name: freeName('V') });
+        sel = parts.length - 1;
+      });
+    } else if (tool === 'opt' || tool === 'ind') {
+      if (dragging) return;
+      if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
+      if (sensAt[g] >= 0) { if (parts[sensAt[g]].kind !== tool) edit(() => { parts[sensAt[g]].kind = tool; }); return; }
+      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName('S') }); sel = parts.length - 1; });
+    } else if (tool === 'stop') {
+      if (dragging) return;
+      if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
+      if (stopAt[g] >= 0) return;
+      edit(() => { parts.push({ t: 'stop', x: c.x, y: c.y, name: freeName('B') }); sel = parts.length - 1; });
+    } else if (tool === 'erase') {
+      if (fp < 0 && sensAt[g] < 0 && stopAt[g] < 0) return;
+      edit(() => removeAt(g, !dragging && (sensAt[g] >= 0 || stopAt[g] >= 0)));
+    }
+  }
+  let dragging = false, lastCell = null;
+  cv.addEventListener('pointerdown', (ev) => {
+    if (mode !== 'edit') return;
+    const c = cellAt(ev); if (!c) return;
+    ev.preventDefault();
+    try { cv.setPointerCapture(ev.pointerId); } catch (x) { /* sans capture */ }
+    dragging = true; lastCell = c; applyTool(c, false, null);
+  });
+  cv.addEventListener('pointermove', (ev) => {
+    if (mode !== 'edit' || !dragging || (tool !== 'conv' && tool !== 'erase')) return;
+    const c = cellAt(ev); if (!c || (lastCell && c.x === lastCell.x && c.y === lastCell.y)) return;
+    applyTool(c, true, lastCell); lastCell = c;
+  });
+  const endDrag = () => { dragging = false; lastCell = null; };
+  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+
+  function refreshInspector() {
+    const p = scene.parts[sel], box = $('insp');
+    if (mode !== 'edit' || !p || p.x == null) { box.hidden = true; return; }
+    box.hidden = false;
+    const g = p.y * scene.w + p.x;
+    let type = TYPE_TXT[p.t] || '';
+    if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : ' optique';
+    $('inspType').textContent = type + ' · case ' + p.x + ', ' + p.y + (p.d ? ' · direction ' + DLBL[p.d] : '');
+    const named = p.t === 'conv' || p.t === 'push' || p.t === 'sens' || p.t === 'stop';
+    $('inspNameRow').hidden = !named;
+    if (named) {
+      const nm = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
+      $('inspName').value = nm;
+      $('inspNameRow').firstChild.textContent = p.t === 'conv' ? 'Nom du moteur (tout le tronçon)' : 'Nom dans le programme';
+    }
+    const ks = $('inspKind'); ks.textContent = '';
+    const opts = p.t === 'src' ? [['carton', 'Caisses en carton'], ['metal', 'Caisses en métal'], ['mix', 'Mélange carton et métal']]
+      : p.t === 'sens' ? [['opt', 'Optique (voit tout)'], ['ind', 'Inductif (métal seulement)']] : [];
+    $('inspKindRow').hidden = !opts.length;
+    opts.forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; ks.appendChild(o); });
+    if (opts.length) ks.value = p.kind;
+    $('inspRot').hidden = !p.d;
+  }
+  $('inspName').addEventListener('change', () => {
+    const p = scene.parts[sel]; if (!p) return;
+    const v = $('inspName').value.trim().toUpperCase();
+    const target = p.t === 'conv' ? scene.parts[headOf[p.y * scene.w + p.x]] : p;
+    if (!target || v === target.name) return;
+    if (edit(() => { target.name = v; })) edMsg('Renommé en ' + v + '. Pensez à utiliser ce nom dans le programme.');
+  });
+  $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { p.kind = $('inspKind').value; }); });
+  $('inspRot').addEventListener('click', () => { const p = scene.parts[sel]; if (p && p.d) edit(() => { p.d = DIRS[(DIRS.indexOf(p.d) + 1) % 4]; }); });
+  $('inspDel').addEventListener('click', () => {
+    const p = scene.parts[sel]; if (!p) return;
+    edit(() => {
+      if (p.t === 'sens' || p.t === 'stop') { scene.parts.splice(sel, 1); sel = -1; } else removeAt(p.y * scene.w + p.x, false);
+    });
+  });
+  $('gridSize').addEventListener('change', () => {
+    const [w, h] = $('gridSize').value.split('x').map((v) => parseInt(v, 10));
+    if (!edit(() => { scene.w = w; scene.h = h; sel = -1; })) edMsg("Des pièces dépasseraient de cette grille : déplacez-les ou effacez-les d'abord.", true);
+  });
+  $('addBtn').addEventListener('click', () => edit(() => scene.parts.push({ t: 'btn', color: 'vert', name: freeName('BP') })));
+  $('addLamp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'lamp', color: 'jaune', name: freeName('H') })));
+
+  // Boutons à confirmer en deux temps (pas de fenêtre de confirmation).
+  function twoStep(btn, label, confirmLabel, action) {
+    let armed = false, timer = 0;
+    const disarm = () => { armed = false; btn.textContent = label; };
+    btn.addEventListener('click', () => {
+      if (!armed) { armed = true; btn.textContent = confirmLabel; clearTimeout(timer); timer = setTimeout(disarm, 4000); return; }
+      clearTimeout(timer); disarm(); action();
+    });
+    return disarm;
+  }
+  function replaceScene(text) {
+    const [ok, msg] = send(X.load_scene, text);
+    if (!ok) { sync(); return msg; }
+    scene = fromText(text); sel = -1; phase = [];
+    return sync();
+  }
+  twoStep($('clearAll'), 'Tout effacer', 'Confirmer : tout effacer', () => {
+    edit(() => { scene.parts = scene.parts.filter((p) => p.t === 'btn' || p.t === 'lamp'); sel = -1; });
+  });
+  $('applyText').addEventListener('click', () => {
+    const e = replaceScene($('sceneText').value);
+    edMsg(e || 'Scène chargée depuis le texte.', !!e);
+  });
+  const mSel = $('model');
+  MODELS.forEach(([id, label]) => { const o = mk('option', null, label); o.value = id; mSel.appendChild(o); });
+  const disarmModel = twoStep($('loadModel'), 'Charger', 'Confirmer le remplacement', () => {
+    const m = MODELS.find((x) => x[0] === mSel.value) || MODELS[0];
+    src.value = progFile(m[3]);
+    const e = replaceScene(sceneFile(m[2]));
+    if (mode === 'sim') { X.reset(); if (progOk && wantRun) X.set_run(1); }
+    $('modelMsg').textContent = e || 'Modèle chargé : ' + m[1] + '.';
+  });
+  mSel.addEventListener('change', disarmModel);
+
+  // ---------- Commandes de l'automate et onglets ----------
+  $('bRun').addEventListener('click', () => { wantRun = true; if (mode === 'sim' && progOk) X.set_run(1); });
+  $('bStop').addEventListener('click', () => { wantRun = false; X.set_run(0); });
+  $('bReset').addEventListener('click', () => { X.reset(); });
+  $('bLoad').addEventListener('click', () => { const [ok] = compile(true); if (!ok) $('loadMsg').textContent += " L'automate est arrêté en attendant la correction."; });
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
     ['prog', 'vars', 'help'].forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
   }));
-
-  const src = $('src');
-  function charge(announce) {
-    const [ok, msg] = loadProgram(src.value);
-    const m = $('loadMsg');
-    m.textContent = ok ? msg : msg + " L'ancien programme reste en place.";
-    m.className = ok ? 'okmsg' : 'err';
-    if (ok) { try { localStorage.setItem(KEY, src.value); } catch (e) { /* stockage indisponible */ } }
-    if (!announce) m.textContent = '';
-    return ok;
+  function setMode(m) {
+    mode = m;
+    $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
+    $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
+    cv.classList.toggle('edit', m === 'edit');
+    X.set_run(0); X.reset();
+    if (m === 'sim') { sel = -1; if (progOk && wantRun) X.set_run(1); }
+    else edMsg(progOk ? '' : 'Le programme ne correspond pas à la scène : voir l\'onglet Programme.', !progOk);
+    refreshInspector(); layout();
   }
-  $('bLoad').addEventListener('click', () => charge(true));
-  $('ex').addEventListener('change', () => { src.value = examples[$('ex').value] || examples.vide; charge(true); });
+  $('mSim').addEventListener('click', () => setMode('sim'));
+  $('mEdit').addEventListener('click', () => setMode('edit'));
+  window.addEventListener('resize', layout);
+  if (window.ResizeObserver) { let lastW = 0; new ResizeObserver(() => { const w = $('stage').clientWidth; if (w !== lastW) { lastW = w; layout(); } }).observe($('stage')); }
 
-  let saved = null;
-  try { saved = localStorage.getItem(KEY); } catch (e) { /* stockage indisponible */ }
-  src.value = (typeof saved === 'string' && saved.length > 0 && saved.length <= 16000) ? saved : (examples.tri || examples.vide);
-  if (!charge(false)) { src.value = examples.tri || examples.vide; charge(false); }
-  setRun(true);
+  // ---------- Démarrage ----------
+  const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
+  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 16000) ? savedProg : progFile('tri');
+  let startErr = (typeof savedScene === 'string' && savedScene.length <= 8000) ? replaceScene(savedScene) : 'aucune';
+  if (startErr) { startErr = replaceScene(sceneFile('tri')); }
+  if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
+  setMode('sim');
 
   // ---------- Boucle d'affichage ----------
-  const iM1 = idx('M1'), iV1 = idx('V1'), iH1 = idx('H1'), iS1 = idx('S1'), iS2 = idx('S2'), iRe = idx('V1_RENTRE');
   let last = performance.now(), slow = 0, lastErr = null;
   function frame(now) {
-    X.step(Math.min(100, now - last)); last = now;
-    const st = new Float32Array(X.memory.buffer, X.state_ptr(), X.state_len());
-    const io = (i) => st[8 + i] > 0.5;
+    const dt = Math.min(100, now - last); last = now;
+    if (mode === 'sim') X.step(dt);
+    const st = state();
+    const io = (i) => i >= 0 && st[ST.IO + i] > 0.5;
     const run = st[0] > 0.5, error = st[1] > 0.5;
+    // Défilement des bandes
+    IO.forEach((d, i) => { if (d.kind === 'motor' && io(i)) { const p = scene.parts[d.part]; if (p) { const r = runOf[p.y * scene.w + p.x]; if (r >= 0) phase[r] = (phase[r] + 1.2 * dt / 1000) % 1; } } });
+    render(st);
+    for (const l of lamps) l.el.classList.toggle('on', io(l.i));
 
-    // Scène
-    let d = '';
-    for (let k = 0; k < 10; k++) {
-      const x = 1 + ((st[6] + k * 0.8) % 8);
-      const a = P(x, 3.1, 1), b = P(x, 4.4, 1);
-      d += 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + 'L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1);
-    }
-    stripes.setAttribute('d', d);
-    stripes.setAttribute('stroke', io(iM1) ? '#b98a2c' : '#465160');
-    const py = 2.95 + st[5] * 1.75;
-    const r0 = P(6, 2.9, 1.25), r1 = P(6, py, 1.25);
-    rod.setAttribute('x1', r0[0]); rod.setAttribute('y1', r0[1]); rod.setAttribute('x2', r1[0]); rod.setAttribute('y2', r1[1]);
-    plate.setAttribute('points', pts([[5.7, py, 1.05], [6.3, py, 1.05], [6.3, py, 1.5], [5.7, py, 1.5]]));
-    const n = Math.min(N_BOX, Math.round(st[7]));
-    const order = [];
-    for (let k = 0; k < n; k++) order.push(k);
-    order.sort((a, b) => (st[32 + a * 4] + st[33 + a * 4]) - (st[32 + b * 4] + st[33 + b * 4]));
-    for (let k = 0; k < N_BOX; k++) {
-      if (k < n) { const o = 32 + order[k] * 4; drawBox(boxes[k], st[o], st[o + 1], st[o + 2], st[o + 3]); }
-      else boxes[k].g.setAttribute('display', 'none');
-    }
-    for (let k = 0; k < n; k++) boxes[k].g.parentNode.appendChild(boxes[k].g);
-    headS1.setAttribute('fill', io(iS1) ? '#4ccb7f' : '#232a33');
-    headS2.setAttribute('fill', io(iS2) ? '#4ccb7f' : '#232a33');
-    for (const c of chips) {
-      const on = io(c.i);
-      c.r.setAttribute('fill', on ? '#4ccb7f' : '#232a33');
-      c.t.setAttribute('fill', on ? '#14181d' : '#e6e9ed');
-    }
-    $('lamp').classList.toggle('on', io(iH1));
-
-    // Panneaux (5 fois par seconde suffisent)
-    if (now - slow > 200) {
+    if (now - slow > 200) { // les panneaux : 5 fois par seconde suffisent
       slow = now;
       $('cSorted').textContent = Math.round(st[3]);
       $('cLost').textContent = Math.round(st[4]);
@@ -254,43 +664,33 @@
       $('ledErr').classList.toggle('on', error);
       $('bRun').setAttribute('aria-pressed', run);
       $('bStop').setAttribute('aria-pressed', !run);
-      let forced = false;
+      let forced = false; const active = [];
       rows.forEach((r, i) => {
-        const on = io(i), f = Math.round(st[18 + i]);
+        const on = io(i), f = Math.round(st[ST.FORCE + i]);
         if (f) forced = true;
+        if (on && IO[i] && !IO[i].input) active.push(IO[i].name);
         r.val.textContent = on ? '1' : '0'; r.val.classList.toggle('on', on);
-        r.fb.forEach((b, mode) => b.setAttribute('aria-pressed', mode === f));
+        r.fb.forEach((b, m) => b.setAttribute('aria-pressed', m === f));
       });
       X.error_dump(); const em = out();
       if (em !== lastErr) { lastErr = em; $('plcErr').textContent = em; $('plcErr').hidden = !em; }
       if (!$('tab-vars').hidden) {
         X.vars_dump();
-        const lines = out().split('\n').filter(Boolean);
-        const box = $('mems');
-        if (box.childElementCount !== (lines.length || 1)) {
-          box.textContent = '';
-          if (!lines.length) { const p = document.createElement('p'); p.className = 'sub'; p.textContent = 'Ce programme ne déclare aucune variable interne.'; box.appendChild(p); }
-          lines.forEach(() => {
-            const row = document.createElement('div'); row.className = 'io';
-            const nm = document.createElement('div'); nm.className = 'nm';
-            nm.append(Object.assign(document.createElement('b'), { className: 'mono' }), document.createElement('small'));
-            const v = document.createElement('span'); v.className = 'mono';
-            row.append(nm, v); box.appendChild(row);
-          });
+        const lines = out().split('\n').filter(Boolean), box = $('mems');
+        if (box.dataset.n !== String(lines.length)) {
+          box.dataset.n = String(lines.length); box.textContent = '';
+          if (!lines.length) box.appendChild(mk('p', 'sub', 'Ce programme ne déclare aucune variable interne.'));
+          lines.forEach(() => { const row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small')); row.append(nm, mk('span', 'mono')); box.appendChild(row); });
         }
-        lines.forEach((l, k) => {
-          const [name, type, value] = l.split('\t'); const row = box.children[k];
-          row.querySelector('b').textContent = name; row.querySelector('small').textContent = type; row.lastChild.textContent = value;
-        });
+        lines.forEach((l, k2) => { const f = l.split('\t'), row = box.children[k2]; if (!row) return; row.querySelector('b').textContent = f[0]; row.querySelector('small').textContent = f[1]; row.lastChild.textContent = f[2]; });
       }
       let s, c = '#9aa4b2';
-      if (error) { s = "L'automate s'est arrêté sur une erreur. Corrigez le programme, puis touchez RUN."; c = '#ff6b5e'; }
+      if (mode === 'edit') { s = "Mode Édition : l'usine est à l'arrêt. Revenez en Simulation pour la faire tourner."; c = '#f2b53a'; }
+      else if (error) { s = "L'automate s'est arrêté sur une erreur. Corrigez le programme, puis touchez RUN."; c = '#ff6b5e'; }
+      else if (!progOk) { s = "Le programme contient une erreur : voir l'onglet Programme."; c = '#ff6b5e'; }
       else if (!run) { s = forced ? 'Automate en STOP : vous pilotez à la main avec les forçages.' : 'Automate en STOP : toutes les sorties sont à 0. Touchez RUN.'; c = '#f2b53a'; }
-      else if (io(iV1)) { s = 'Le vérin pousse la caisse dans le bac.'; c = '#4ccb7f'; }
-      else if (!io(iRe)) { s = 'Le vérin rentre, le convoyeur attend.'; c = '#4ccb7f'; }
-      else if (io(iM1)) { s = 'Le convoyeur tourne et amène les caisses.'; c = '#4ccb7f'; }
-      else if (io(iH1)) { s = 'Installation en marche.'; c = '#4ccb7f'; }
-      else s = "L'automate tourne et attend : appuyez sur MARCHE.";
+      else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
+      else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";
       if ($('story').textContent !== s) $('story').textContent = s;
       $('dot').style.background = c;
     }

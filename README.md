@@ -6,10 +6,10 @@ Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec s
 
 ## Ce qu'on peut faire
 
-- Regarder une petite usine tourner : des caisses avancent sur un convoyeur, un vérin les pousse dans un bac.
-- Appuyer sur MARCHE et ARRÊT, comme sur un vrai pupitre.
-- Lire et **modifier le programme** de l'automate (langage proche du SCL de Siemens), puis le recharger.
-- Mettre l'automate en RUN ou en STOP, suivre les entrées/sorties en direct et les **forcer** à 0 ou à 1.
+- **Construire son usine** sur une grille : convoyeurs avec virages, arrivées de caisses (carton ou métal), bacs, vérins, capteurs optiques et inductifs, butées, boutons et voyants.
+- **La programmer** : chaque pièce crée ses entrées/sorties, et le programme de l'automate (langage proche du SCL de Siemens) se modifie et se recharge à volonté.
+- **La faire tourner** : RUN / STOP, suivi des entrées/sorties en direct, forçage à 0 ou à 1.
+- Partir d'un des cinq modèles, et sauvegarder ou partager une scène sous forme de texte.
 
 Détails, choix et feuille de route : [docs/cadrage.md](docs/cadrage.md).
 

@@ -1,0 +1,20 @@
+// Tri du métal : le capteur inductif ne voit que les caisses en métal.
+// Elles sont poussées dans le premier bac ; les cartons continuent
+// jusqu'au bout, prennent le virage et tombent dans le second bac.
+
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Une caisse en métal est devant le poussoir
+IF S_METAL AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+IF V1_SORTI THEN pousse := FALSE; END_IF;
+
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE;   // convoyeur principal
+M2 := marche;                                // convoyeur du virage
+H1 := marche;

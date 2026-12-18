@@ -1,0 +1,21 @@
+learnio-scene 1
+grid 12 8
+src 0 3 E mix
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+conv 8 3 S M2
+conv 8 4 S
+conv 8 5 S
+bin 8 6
+push 4 2 S V1
+bin 4 4
+sens 4 3 ind S_METAL
+sens 8 5 opt S_FIN
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp jaune H1

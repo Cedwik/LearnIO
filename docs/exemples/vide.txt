@@ -1,0 +1,4 @@
+// Usine vide : construisez votre scène en mode Édition,
+// puis écrivez ici le programme qui la pilote.
+
+H1 := BP_MARCHE;
