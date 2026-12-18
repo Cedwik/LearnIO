@@ -20,6 +20,9 @@ pub enum Ty {
 pub enum Kind {
     Input,
     Output,
+    /// Entrée et sortie numériques (un mot : valeur analogique, mot d'état...)
+    InputInt,
+    OutputInt,
     MemBool,
     MemInt,
     Ton,
@@ -69,6 +72,7 @@ enum Tok {
     Star,
     Slash,
     Amp,
+    Pct,
     Eof,
 }
 
@@ -97,6 +101,8 @@ enum Expr {
     Var(usize),
     FbQ(usize),
     FbEt(usize),
+    /// Un bit d'un nombre : NOM.%X3
+    Bit(usize, u8),
     Not(Box<Expr>),
     Neg(Box<Expr>, u32),
     Bin(Op, Box<Expr>, Box<Expr>, u32),
@@ -117,6 +123,11 @@ pub struct Program {
     /// Première et dernière ligne de chaque instruction de premier niveau.
     lines: Vec<(u32, u32)>,
     pub n_stmts: usize,
+}
+
+/// Vrai si une variable de ce genre contient un nombre.
+pub fn is_int(k: Kind) -> bool {
+    matches!(k, Kind::MemInt | Kind::InputInt | Kind::OutputInt)
 }
 
 fn err<T>(line: u32, msg: &str) -> Result<T, String> {
@@ -214,6 +225,25 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
                 Ok(v) => v,
                 Err(_) => return err(line, "nombre trop grand"),
             };
+            // Nombre dans une autre base : 16#047F, 2#1010
+            if i < c.len() && c[i] == '#' {
+                if n != 2 && n != 8 && n != 16 {
+                    return err(line, "base inconnue : utilisez 2#, 8# ou 16#");
+                }
+                i += 1;
+                let ds = i;
+                while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_') {
+                    i += 1;
+                }
+                let digits: String = c[ds..i].iter().filter(|ch| **ch != '_').collect();
+                let v = match i64::from_str_radix(&digits, n as u32) {
+                    Ok(v) if v <= i32::MAX as i64 => v as i32,
+                    Ok(_) => return err(line, "nombre trop grand"),
+                    Err(_) => return err(line, "nombre invalide dans cette base, exemple : 16#047F"),
+                };
+                out.push((Tok::Num(v), line));
+                continue;
+            }
             out.push((Tok::Num(n), line));
             continue;
         }
@@ -237,6 +267,7 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
             ('*', _) => (Tok::Star, 1),
             ('/', _) => (Tok::Slash, 1),
             ('&', _) => (Tok::Amp, 1),
+            ('%', _) => (Tok::Pct, 1),
             _ => return err(line, &format!("caractère inattendu « {} »", ch)),
         };
         out.push((t, line));
@@ -441,14 +472,14 @@ impl Parser {
         match self.next() {
             Tok::Assign => {
                 let want = match kind {
-                    Kind::Input => {
+                    Kind::Input | Kind::InputInt => {
                         return err(line, &format!("« {} » est une entrée : on ne peut pas l'écrire", name))
                     }
                     Kind::Ton | Kind::Rtrig => {
                         return err(line, &format!("« {} » est un bloc : appelez-le avec des parenthèses", name))
                     }
                     Kind::Output | Kind::MemBool => Ty::Bool,
-                    Kind::MemInt => Ty::Int,
+                    Kind::MemInt | Kind::OutputInt => Ty::Int,
                 };
                 let (e, t) = self.expr()?;
                 if t != want {
@@ -670,7 +701,24 @@ impl Parser {
                 };
                 match self.vars[idx].kind {
                     Kind::Input | Kind::Output | Kind::MemBool => Ok((Expr::Var(idx), Ty::Bool)),
-                    Kind::MemInt => Ok((Expr::Var(idx), Ty::Int)),
+                    Kind::MemInt | Kind::InputInt | Kind::OutputInt => {
+                        // Accès à un bit : NOM.%X3
+                        let bit = *self.peek() == Tok::Dot && self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].0 == Tok::Pct;
+                        if !bit {
+                            return Ok((Expr::Var(idx), Ty::Int));
+                        }
+                        self.next();
+                        self.next();
+                        let bl = self.line();
+                        let nb = match self.next() {
+                            Tok::Id(x) if x.starts_with('X') && x.len() > 1 => x[1..].parse::<u8>().ok(),
+                            _ => None,
+                        };
+                        match nb {
+                            Some(b) if b <= 31 => Ok((Expr::Bit(idx, b), Ty::Bool)),
+                            _ => err(bl, "bit attendu, de %X0 à %X31, exemple : ETAT.%X2"),
+                        }
+                    }
                     k => {
                         if *self.peek() != Tok::Dot {
                             return err(line, &format!("écrivez « {}.Q » pour lire la sortie de ce bloc", n));
@@ -693,14 +741,22 @@ impl Parser {
 }
 
 /// Analyse un programme. `io` donne les entrées/sorties de la scène : (nom, est une entrée).
-pub fn compile(src: &str, io: &[(String, bool)]) -> Result<Program, String> {
+pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String> {
     if src.len() > MAX_SRC {
         return Err(format!("Programme trop long (maximum {} caractères)", MAX_SRC));
     }
     let toks = lex(src)?;
     let vars = io
         .iter()
-        .map(|(n, inp)| Var { name: n.clone(), kind: if *inp { Kind::Input } else { Kind::Output } })
+        .map(|(n, inp, int)| Var {
+            name: n.clone(),
+            kind: match (*inp, *int) {
+                (true, false) => Kind::Input,
+                (false, false) => Kind::Output,
+                (true, true) => Kind::InputInt,
+                (false, true) => Kind::OutputInt,
+            },
+        })
         .collect();
     let mut p = Parser { toks, pos: 0, vars, depth: 0, n_stmts: 0, last_line: 1 };
     while p.eat_kw("VAR") {
@@ -724,10 +780,14 @@ fn eval(e: &Expr, mem: &[Slot], vars: &[Var]) -> Result<Val, String> {
     Ok(match e {
         Expr::B(b) => Val::B(*b),
         Expr::I(i) => Val::I(*i),
-        Expr::Var(i) => match vars[*i].kind {
-            Kind::MemInt => Val::I(mem[*i].i),
-            _ => Val::B(mem[*i].b),
-        },
+        Expr::Var(i) => {
+            if is_int(vars[*i].kind) {
+                Val::I(mem[*i].i)
+            } else {
+                Val::B(mem[*i].b)
+            }
+        }
+        Expr::Bit(i, b) => Val::B((mem[*i].i >> b) & 1 == 1),
         Expr::FbQ(i) => Val::B(mem[*i].b),
         Expr::FbEt(i) => Val::I(mem[*i].i),
         Expr::Not(a) => Val::B(!as_b(eval(a, mem, vars)?)),
@@ -905,6 +965,7 @@ impl Program {
             Expr::Var(i) => self.vars[*i].name.clone(),
             Expr::FbQ(i) => format!("{}.Q", self.vars[*i].name),
             Expr::FbEt(i) => format!("{}.ET", self.vars[*i].name),
+            Expr::Bit(i, b) => format!("{}.%X{}", self.vars[*i].name, b),
             Expr::Not(a) => format!("NOT {}", self.text(a, false)),
             Expr::Neg(a, _) => format!("-{}", self.text(a, false)),
             Expr::Bin(op, a, b, _) => {
@@ -994,7 +1055,7 @@ impl Program {
             let coil = |kind: &str, i: usize| format!("{{\"t\":\"{}\",\"s\":{},\"v\":{}}}", kind, js(&self.vars[i].name), mem[i].b as u8);
             let text = |v: i32, out: &mut String| out.push_str(&format!("{{\"l\":{},\"e\":{},\"z\":1,\"v\":{}}}", l0, l1, v));
             match s {
-                Stmt::Assign(i, e) if self.vars[*i].kind != Kind::MemInt => rung(self.net(e, false, mem), coil("=", *i), &mut out),
+                Stmt::Assign(i, e) if !is_int(self.vars[*i].kind) => rung(self.net(e, false, mem), coil("=", *i), &mut out),
                 Stmt::Ton { idx, inp, pt } => {
                     let ptv = match eval(pt, mem, &self.vars) {
                         Ok(Val::I(v)) => v,
@@ -1020,7 +1081,7 @@ impl Program {
                         && other.is_empty()
                         && !br[0].1.is_empty()
                         && br[0].1.iter().all(|st| match st {
-                            Stmt::Assign(i, Expr::B(v)) if self.vars[*i].kind != Kind::MemInt => {
+                            Stmt::Assign(i, Expr::B(v)) if !is_int(self.vars[*i].kind) => {
                                 coils.push(coil(if *v { "S" } else { "R" }, *i));
                                 true
                             }

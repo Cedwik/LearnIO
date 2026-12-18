@@ -16,6 +16,7 @@ struct Host {
     input: Vec<u8>,
     out: String,
     hist: Vec<u32>,
+    hist_int: Vec<i16>,
 }
 
 static mut HOST: Option<Host> = None;
@@ -24,7 +25,7 @@ fn host() -> &'static mut Host {
     // Le WebAssembly du navigateur n'a qu'un seul fil d'exécution.
     unsafe {
         let p = std::ptr::addr_of_mut!(HOST);
-        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new() })
+        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new(), hist_int: Vec::new() })
     }
 }
 
@@ -198,4 +199,53 @@ pub extern "C" fn hist_dump(n: usize) -> usize {
 #[no_mangle]
 pub extern "C" fn hist_ptr() -> *const u32 {
     host().hist.as_ptr()
+}
+
+/// Règle le potentiomètre n° `k` du pupitre, de 0 à 27648.
+#[no_mangle]
+pub extern "C" fn set_analog(k: i32, value: i32) {
+    if k >= 0 {
+        host().world.set_analog(k as usize, value);
+    }
+}
+
+/// Force (on = 1) ou libère (on = 0) une valeur numérique.
+#[no_mangle]
+pub extern "C" fn set_force_int(i: i32, on: i32, value: i32) {
+    if i >= 0 {
+        host().world.set_force_int(i as usize, on != 0, value);
+    }
+}
+
+/// Met le variateur n° `k` en défaut, pour s'exercer à l'acquitter.
+#[no_mangle]
+pub extern "C" fn drive_trip(k: i32) {
+    if k >= 0 {
+        host().world.drive_trip(k as usize);
+    }
+}
+
+/// Prépare les valeurs numériques des `n` derniers cycles. Renvoie le nombre de cycles ;
+/// chaque cycle contient `hist_int_width` valeurs de 16 bits, à lire à `hist_int_ptr`.
+#[no_mangle]
+pub extern "C" fn hist_int_dump(n: usize) -> usize {
+    let h = host();
+    let n = n.min(world::HIST_LEN);
+    h.hist_int.clear();
+    h.hist_int.extend(h.world.history_int(n).copied());
+    if h.world.n_int == 0 {
+        0
+    } else {
+        h.hist_int.len() / h.world.n_int
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn hist_int_ptr() -> *const i16 {
+    host().hist_int.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn hist_int_width() -> usize {
+    host().world.n_int
 }

@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.3.0', BUILD = '18/12/2026 16:35'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.4.0', BUILD = '18/12/2026 16:56'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -18,6 +18,7 @@
     ['simple', 'Convoyeur simple', 'tri', 'simple'],
     ['compteur', 'Une caisse sur deux, compteur', 'tri', 'compteur'],
     ['metal', 'Tri du métal : capteur inductif, virage, 2 bacs', 'metal', 'metal'],
+    ['variateur', 'Variateur : vitesse au potentiomètre, laser de distance', 'variateur', 'variateur'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -56,8 +57,8 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'vide'].map((n) => grab('exemples/' + n + '.txt'))));
+    ['tri', 'metal', 'variateur', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'vide'].map((n) => grab('exemples/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -67,7 +68,8 @@
   const DLBL = { E: '→ est', S: '↓ sud', O: '← ouest', N: '↑ nord' };
   let scene = { w: 12, h: 8, parts: [] };
   let IO = [];           // entrées/sorties données par le cœur
-  let grid = [], sensAt = [], stopAt = [], runOf = [], headOf = [];
+  let grid = [], sensAt = [], stopAt = [], vfdAt = [], runOf = [], headOf = [];
+  let runIo = []; // par tronçon : { i : entrée/sortie qui donne sa vitesse, drive : vrai si c'est un variateur }
   let nRuns = 0, phase = [];
 
   function toText(sc) {
@@ -77,7 +79,9 @@
       else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind);
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
-      else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name);
+      else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : ''));
+      else if (p.t === 'vfd') L.push('vfd ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.ramp || 2000));
+      else if (p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
       else if (p.t === 'stop') L.push('stop ' + p.x + ' ' + p.y + ' ' + p.name);
       else L.push(p.t + ' ' + p.color + ' ' + p.name);
     }
@@ -97,7 +101,9 @@
       else if (t[0] === 'src') sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4] });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
-      else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]) });
+      else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]), nf: t[5] === 'nf' });
+      else if (t[0] === 'vfd') sc.parts.push({ t: 'vfd', x: n(t[1]), y: n(t[2]), name: U(t[3]), ramp: n(t[4]) || 2000 });
+      else if (t[0] === 'pot' || t[0] === 'disp') sc.parts.push({ t: t[0], name: U(t[1]) });
       else if (t[0] === 'stop') sc.parts.push({ t: 'stop', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'btn' || t[0] === 'lamp') sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) });
     }
@@ -105,12 +111,12 @@
   }
   function indexScene() {
     const { w, h, parts } = scene, N = w * h;
-    grid = new Array(N).fill(-1); sensAt = new Array(N).fill(-1); stopAt = new Array(N).fill(-1);
+    grid = new Array(N).fill(-1); sensAt = new Array(N).fill(-1); stopAt = new Array(N).fill(-1); vfdAt = new Array(N).fill(-1);
     runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1);
     parts.forEach((p, i) => {
       if (p.x == null) return;
       const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g] = i; else if (p.t === 'stop') stopAt[g] = i; else grid[g] = i;
+      if (p.t === 'sens') sensAt[g] = i; else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i; else grid[g] = i;
     });
     const beltAt = (x, y, d) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d;
     nRuns = 0;
@@ -123,6 +129,11 @@
       nRuns++;
     });
     if (phase.length !== nRuns) phase = new Array(nRuns).fill(0);
+    runIo = new Array(nRuns).fill(null);
+    IO.forEach((d, i) => {
+      const pt = parts[d.part];
+      if ((d.kind === 'motor' || d.kind === 'dvit') && pt && pt.x != null) { const r = runOf[pt.y * w + pt.x]; if (r >= 0) runIo[r] = { i, drive: d.kind === 'dvit' }; }
+    });
   }
   const ioIndex = (name) => IO.findIndex((d) => d.name === name);
 
@@ -146,7 +157,7 @@
     const [ok, msg] = send(X.load_scene, toText(scene));
     if (!ok) return msg;
     X.io_dump();
-    IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10) }; });
+    IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10), int: f[4] === 'W' }; });
     scene.parts.forEach((p) => { if (p.t === 'conv') delete p.name; });
     IO.forEach((d) => { if (d.kind === 'motor' && scene.parts[d.part]) scene.parts[d.part].name = d.name; });
     indexScene(); layout(); buildTables(); buildDesk(); buildDeskList(); refreshInspector(); endFault('');
@@ -168,7 +179,7 @@
   }
   function freeName(prefix) {
     const used = new Set(IO.map((d) => d.name).concat(scene.parts.map((p) => p.name).filter(Boolean)));
-    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE')) return prefix + n;
+    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE') && !used.has(prefix + n + '_CMD')) return prefix + n;
     return prefix + '999';
   }
 
@@ -241,6 +252,8 @@
   function render(st) {
     const { w, h, parts } = scene, edit = mode === 'edit';
     const ioOn = (i) => i >= 0 && st[ST.IO + i] > 0.5;
+    const ioVal = (i) => (i >= 0 ? st[ST.IO + i] : 0);
+    const runSpeed = (r) => { const d = runIo[r]; return !d ? 0 : d.drive ? Math.max(0, Math.min(1, st[ST.IO + d.i] / 16384)) : (st[ST.IO + d.i] > 0.5 ? 1 : 0); };
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
     const k = view.scale * view.dpr * cam.zoom;
@@ -253,7 +266,7 @@
 
     const labels = [], B = [];
     // Couche du sol : dans l'ordre de profondeur
-    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop');
+    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd');
     floorParts.sort((a, b) => dk(parts[a].x + 0.5, parts[a].y + 0.5) - dk(parts[b].x + 0.5, parts[b].y + 0.5));
     let kPush = 0, kBin = 0;
     const pushIdx = {}, binIdx = {};
@@ -264,14 +277,14 @@
         const d = DV[p.d], q = [-d[1], d[0]], run = runOf[y * w + x];
         const mi = ioIndex(parts[headOf[y * w + x]] ? parts[headOf[y * w + x]].name : '');
         box3(x, y, x + 1, y + 1, 0, 1, C_CONV);
-        const col = ioOn(mi) ? '#b98a2c' : '#465160';
+        const col = runSpeed(run) > 0.01 ? '#b98a2c' : '#465160';
         for (let s = 0; s < 2; s++) {
           const a = (((phase[run] || 0) + s * 0.5) % 1) - 0.5;
           const px = cx + d[0] * a, py = cy + d[1] * a;
           seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
         }
         if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
-        if (headOf[y * w + x] === i) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi) }); }
+        if (headOf[y * w + x] === i && p.name) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi) }); }
       } else if (p.t === 'src') {
         box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, C_SRC);
         chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed');
@@ -313,12 +326,32 @@
     }
     // Capteurs et butées
     parts.forEach((p) => {
-      if (p.t !== 'sens' && p.t !== 'stop') return;
+      if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd') return;
       const host = parts[grid[p.y * w + p.x]];
       if (!host || host.t !== 'conv') return;
       const d = DV[host.d], q = [-d[1], d[0]];
       const ex = p.x + 0.5 + d[0] * 0.5, ey = p.y + 0.5 + d[1] * 0.5;
       const on = ioOn(ioIndex(p.name));
+      if (p.t === 'vfd') { // armoire du variateur, posée au bord du convoyeur
+        const bx = p.x + 0.5 - q[0] * 0.5, by = p.y + 0.5 - q[1] * 0.5;
+        const etat = ioVal(ioIndex(p.name + '_ETAT')), vit = ioVal(ioIndex(p.name + '_VIT')) / 16384;
+        const faultOn = (etat & 8) !== 0, running = (etat & 4) !== 0;
+        B.push({ k: dk(bx, by) + 0.2, f: () => {
+          box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, faultOn ? ['#ff6b5e', '#c0443a', '#99352d', '#0c0f12'] : ['#d9a43a', '#a87c22', '#8a6519', '#0c0f12']);
+        } });
+        labels.push({ t: p.name + ' ' + (faultOn ? 'DÉFAUT' : Math.round(vit * 100) + ' %'), p: P(bx, by, 2.15), on: running && !faultOn, bad: faultOn });
+        return;
+      }
+      if (p.t === 'sens' && p.kind === 'las') { // laser de distance : faisceau vers l'amont
+        const v = ioVal(ioIndex(p.name)), len = v / 27648 * 5;
+        B.push({ k: dk(ex, ey) + 0.3, f: () => {
+          seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.5], '#9aa4b2', 3);
+          seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1.5], [ex, ey, 1.5], '#9aa4b2', 3);
+          ctx.globalAlpha = 0.8; seg([ex, ey, 1.4], [ex - d[0] * len, ey - d[1] * len, 1.4], '#ff6b5e', 1.5); ctx.globalAlpha = 1;
+        } });
+        labels.push({ t: p.name + ' ' + Math.round(v), p: P(ex + q[0] * 0.5, ey + q[1] * 0.5, 2.0), on: v < 27648 });
+        return;
+      }
       if (p.t === 'sens') {
         B.push({ k: dk(ex, ey) + 0.3, f: () => {
           if (p.kind === 'opt') {
@@ -363,25 +396,50 @@
     for (const l of labels) {
       if (!l.t) continue;
       const tw = ctx.measureText(l.t).width + fs * 0.9, th = fs * 1.5;
-      ctx.fillStyle = l.on ? '#4ccb7f' : '#232a33'; ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = 1;
+      ctx.fillStyle = l.bad ? '#ff6b5e' : l.on ? '#4ccb7f' : '#232a33'; ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, l.p[1] - th / 2, tw, th); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = l.on ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], l.p[1] + 0.5);
+      ctx.fillStyle = l.on || l.bad ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], l.p[1] + 0.5);
     }
   }
 
   // ---------- Tables des variables ----------
   let rows = [];
-  const KIND_TXT = { rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
+  const KIND_TXT = { las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
+    dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
   function buildTables() {
     $('ins').textContent = ''; $('outs').textContent = ''; rows = [];
-    let ki = 0, kq = 0;
+    let ki = 0, kq = 0, wi = 0, wq = 0, kd = 0;
+    $('drives').textContent = '';
     IO.forEach((v, i) => {
-      const k = v.input ? ki++ : kq++;
-      const addr = (v.input ? '%I' : '%Q') + (k >> 3) + '.' + (k & 7);
+      // Adresses façon Siemens : bits %I0.0, %Q0.0 ; mots %IW64, %QW64 et suivants
+      let addr;
+      if (v.int) { const k = v.input ? wi++ : wq++; addr = (v.input ? '%IW' : '%QW') + (64 + 2 * k); }
+      else { const k = v.input ? ki++ : kq++; addr = (v.input ? '%I' : '%Q') + (k >> 3) + '.' + (k & 7); }
+      if (v.kind === 'dcmd') {
+        const k = kd++, nm = v.name.replace(/_CMD$/, '');
+        const b = mk('button', null, 'Mettre ' + nm + ' en défaut');
+        b.addEventListener('click', () => X.drive_trip(k));
+        $('drives').appendChild(b);
+      }
       const part = scene.parts[v.part];
       const desc = v.kind === 'sens' ? (part && part.kind === 'ind' ? 'Capteur inductif (métal)' : 'Capteur optique') : KIND_TXT[v.kind] || '';
       const row = mk('div', 'io'), nm = mk('div', 'nm');
       nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc));
+      if (v.int) { // un mot : valeur affichée en clair, forçage par saisie
+        row.classList.add('w');
+        const val = mk('span', 'valw mono', '0');
+        const inp = mk('input', 'mono'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 6; inp.placeholder = 'valeur';
+        inp.setAttribute('aria-label', 'Valeur à forcer pour ' + v.name);
+        const bt = mk('button', null, 'Forcer'); bt.setAttribute('aria-pressed', 'false');
+        const apply = (on) => { const n = parseInt(inp.value, 10); if (on && !(n >= -32768 && n <= 65535)) { inp.value = ''; return; } X.set_force_int(i, on ? 1 : 0, on ? n : 0); };
+        bt.addEventListener('click', () => apply(bt.getAttribute('aria-pressed') !== 'true'));
+        inp.addEventListener('change', () => { if (bt.getAttribute('aria-pressed') === 'true') apply(true); });
+        const f = mk('div', 'forcew'); f.append(inp, bt);
+        row.append(nm, val, f);
+        $(v.input ? 'ins' : 'outs').appendChild(row);
+        rows.push({ val, int: true, bt, hex: v.kind === 'dcmd' || v.kind === 'detat' });
+        return;
+      }
       const val = mk('span', 'val mono', '0');
       const f = mk('div', 'force'); f.setAttribute('role', 'group'); f.setAttribute('aria-label', 'Forçage de ' + v.name);
       const fb = ['—', '0', '1'].map((t, m) => {
@@ -395,7 +453,8 @@
       rows.push({ val, fb });
     });
     const fg = $('fGuess'); fg.textContent = '';
-    IO.forEach((d, i) => { if (d.kind !== 'lamp') { const o = mk('option', null, d.name + ' (' + (KIND_TXT[d.kind] || 'capteur').toLowerCase() + ')'); o.value = String(i); fg.appendChild(o); } });
+    IO.forEach((d, i) => { if (FTXT[d.kind]) { const o = mk('option', null, (d.kind === 'dcmd' ? d.name.replace(/_CMD$/, '') + ' (variateur)' : d.name + ' (' + (KIND_TXT[d.kind] || 'capteur').toLowerCase() + ')')); o.value = String(i); fg.appendChild(o); } });
+    $('drivesBox').hidden = !$('drives').childElementCount;
     for (const id of ['ins', 'outs']) if (!$(id).childElementCount) $(id).appendChild(mk('p', 'sub', 'Aucune pour le moment.'));
   }
 
@@ -418,9 +477,11 @@
   }
   const COLORS = ['vert', 'rouge', 'jaune', 'bleu', 'blanc'];
   const okColor = (c) => (COLORS.includes(c) ? c : 'blanc');
+  const potVals = {};
+  let disps = [];
   function buildDesk() {
-    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = [];
-    let nb = 0;
+    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = [];
+    let nb = 0, np = 0;
     scene.parts.forEach((p) => {
       if (p.t === 'btn') {
         const box = mk('div', 'pb'), b = mk('button', 'push c-' + okColor(p.color));
@@ -431,18 +492,31 @@
         const box = mk('div', 'pb'), l = mk('div', 'lamp c-' + okColor(p.color));
         box.append(l, mk('span', 'mono', p.name)); $('deskLamps').appendChild(box);
         lamps.push({ el: l, i: ioIndex(p.name) });
+      } else if (p.t === 'pot') {
+        const k = np++, box = mk('div', 'potbox'), sl = mk('input'), lab = mk('span', 'mono');
+        sl.type = 'range'; sl.min = '0'; sl.max = '27648'; sl.step = '1';
+        sl.value = String(potVals[p.name] != null ? potVals[p.name] : 13824);
+        sl.setAttribute('aria-label', 'Potentiomètre ' + p.name);
+        const set = () => { const v = Math.max(0, Math.min(27648, parseInt(sl.value, 10) || 0)); potVals[p.name] = v; X.set_analog(k, v); lab.textContent = p.name + ' ' + Math.round(v / 276.48) + ' %'; };
+        sl.addEventListener('input', set); set();
+        box.append(sl, lab); $('deskBtns').appendChild(box);
+      } else if (p.t === 'disp') {
+        const box = mk('div', 'pb'), d = mk('div', 'dispv mono', '0');
+        box.append(d, mk('span', 'mono', p.name)); $('deskLamps').appendChild(box);
+        disps.push({ el: d, i: ioIndex(p.name) });
       }
     });
   }
   function buildDeskList() {
     const box = $('deskList'); box.textContent = '';
     scene.parts.forEach((p, i) => {
-      if (p.t !== 'btn' && p.t !== 'lamp') return;
+      if (p.x != null) return;
       const row = mk('div', 'row');
-      row.appendChild(mk('span', null, p.t === 'btn' ? 'Bouton' : 'Voyant'));
+      row.appendChild(mk('span', null, { btn: 'Bouton', lamp: 'Voyant', pot: 'Potentiomètre', disp: 'Afficheur' }[p.t] || ''));
       const cs = mk('select'); cs.setAttribute('aria-label', 'Couleur');
       COLORS.forEach((c) => { const o = mk('option', null, c); o.value = c; cs.appendChild(o); });
       cs.value = okColor(p.color);
+      cs.hidden = p.t !== 'btn' && p.t !== 'lamp';
       cs.addEventListener('change', () => edit(() => { scene.parts[i].color = cs.value; }));
       const inp = mk('input', 'mono'); inp.type = 'text'; inp.maxLength = 20; inp.value = p.name; inp.spellcheck = false;
       inp.setAttribute('aria-label', 'Nom'); inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('autocomplete', 'off');
@@ -451,12 +525,12 @@
       del.addEventListener('click', () => edit(() => { scene.parts.splice(i, 1); sel = -1; }));
       row.append(cs, inp, del); box.appendChild(row);
     });
-    if (!box.childElementCount) box.appendChild(mk('p', 'sub', 'Aucun bouton ni voyant.'));
+    if (!box.childElementCount) box.appendChild(mk('p', 'sub', 'Le pupitre est vide.'));
   }
 
   // ---------- Éditeur ----------
   const TOOLS = [['move', 'Déplacer la vue', '#e6e9ed'], ['sel', 'Sélection', '#9aa4b2'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
-    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['stop', 'Butée', '#f2b53a'], ['erase', 'Gomme', '#ff6b5e']];
+    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'move', toolDir = 'E';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
@@ -489,9 +563,9 @@
     }
     return null;
   }
-  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée' };
+  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse' };
   function removeAt(g, overlaysOnly) {
-    const ov = [sensAt[g], stopAt[g]].filter((i) => i >= 0);
+    const ov = [sensAt[g], stopAt[g], vfdAt[g]].filter((i) => i >= 0);
     const kill = (overlaysOnly && ov.length) ? ov : ov.concat(grid[g] >= 0 ? [grid[g]] : []);
     kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1));
     sel = -1;
@@ -503,7 +577,7 @@
     if (tool === 'move') return;
     if (tool === 'sel') {
       if (dragging) return;
-      const here = [sensAt[g], stopAt[g], fp].filter((i) => i >= 0);
+      const here = [sensAt[g], stopAt[g], vfdAt[g], fp].filter((i) => i >= 0);
       sel = here.length ? here[(here.indexOf(sel) + 1) % here.length] : -1;
       refreshInspector(); edMsg('');
     } else if (tool === 'conv') {
@@ -528,19 +602,24 @@
         else parts.push({ t: 'push', x: c.x, y: c.y, d: toolDir, name: freeName('V') });
         sel = parts.length - 1;
       });
-    } else if (tool === 'opt' || tool === 'ind') {
+    } else if (tool === 'vfd') {
+      if (dragging) return;
+      if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
+      if (vfdAt[g] >= 0) return;
+      edit(() => { parts.push({ t: 'vfd', x: c.x, y: c.y, name: freeName('VF'), ramp: 2000 }); sel = parts.length - 1; });
+    } else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
       if (sensAt[g] >= 0) { if (parts[sensAt[g]].kind !== tool) edit(() => { parts[sensAt[g]].kind = tool; }); return; }
-      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName('S') }); sel = parts.length - 1; });
+      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'las' ? 'LASER' : 'S') }); sel = parts.length - 1; });
     } else if (tool === 'stop') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
       if (stopAt[g] >= 0) return;
       edit(() => { parts.push({ t: 'stop', x: c.x, y: c.y, name: freeName('B') }); sel = parts.length - 1; });
     } else if (tool === 'erase') {
-      if (fp < 0 && sensAt[g] < 0 && stopAt[g] < 0) return;
-      edit(() => removeAt(g, !dragging && (sensAt[g] >= 0 || stopAt[g] >= 0)));
+      if (fp < 0 && sensAt[g] < 0 && stopAt[g] < 0 && vfdAt[g] < 0) return;
+      edit(() => removeAt(g, !dragging && (sensAt[g] >= 0 || stopAt[g] >= 0 || vfdAt[g] >= 0)));
     }
   }
   // ---------- Gestes : déplacer, zoomer, tourner la vue ----------
@@ -627,9 +706,9 @@
     box.hidden = false;
     const g = p.y * scene.w + p.x;
     let type = TYPE_TXT[p.t] || '';
-    if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : ' optique';
+    if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser de distance' : ' optique';
     $('inspType').textContent = type + ' · case ' + p.x + ', ' + p.y + (p.d ? ' · direction ' + DLBL[p.d] : '');
-    const named = p.t === 'conv' || p.t === 'push' || p.t === 'sens' || p.t === 'stop';
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd';
     $('inspNameRow').hidden = !named;
     if (named) {
       const nm = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
@@ -638,10 +717,15 @@
     }
     const ks = $('inspKind'); ks.textContent = '';
     const opts = p.t === 'src' ? [['carton', 'Caisses en carton'], ['metal', 'Caisses en métal'], ['mix', 'Mélange carton et métal']]
-      : p.t === 'sens' ? [['opt', 'Optique (voit tout)'], ['ind', 'Inductif (métal seulement)']] : [];
+      : p.t === 'sens' ? [['opt', 'Optique (voit tout)'], ['ind', 'Inductif (métal seulement)'], ['las', 'Laser (mesure la distance)']]
+      : p.t === 'vfd' ? [['500', 'Rampe de 0,5 s'], ['1000', 'Rampe de 1 s'], ['2000', 'Rampe de 2 s'], ['5000', 'Rampe de 5 s']] : [];
     $('inspKindRow').hidden = !opts.length;
     opts.forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; ks.appendChild(o); });
-    if (opts.length) ks.value = p.kind;
+    if (opts.length) ks.value = p.t === 'vfd' ? String(p.ramp || 2000) : p.kind;
+    $('inspNfRow').hidden = !(p.t === 'sens' && p.kind !== 'las');
+    $('inspNf').checked = !!p.nf;
+    $('inspNote').textContent = p.t === 'vfd' ? 'Ce tronçon est piloté par ' + p.name + '_CMD (mot de commande) et ' + p.name + '_CONS (consigne). Il renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
+      : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.' : '';
     $('inspRot').hidden = !p.d;
   }
   $('inspName').addEventListener('change', () => {
@@ -651,12 +735,13 @@
     if (!target || v === target.name) return;
     if (edit(() => { target.name = v; })) edMsg('Renommé en ' + v + '. Pensez à utiliser ce nom dans le programme.');
   });
-  $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { p.kind = $('inspKind').value; }); });
+  $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'vfd') p.ramp = parseInt($('inspKind').value, 10) || 2000; else p.kind = $('inspKind').value; }); });
+  $('inspNf').addEventListener('change', () => { const p = scene.parts[sel]; if (p && p.t === 'sens') edit(() => { p.nf = $('inspNf').checked; }); });
   $('inspRot').addEventListener('click', () => { const p = scene.parts[sel]; if (p && p.d) edit(() => { p.d = DIRS[(DIRS.indexOf(p.d) + 1) % 4]; }); });
   $('inspDel').addEventListener('click', () => {
     const p = scene.parts[sel]; if (!p) return;
     edit(() => {
-      if (p.t === 'sens' || p.t === 'stop') { scene.parts.splice(sel, 1); sel = -1; } else removeAt(p.y * scene.w + p.x, false);
+      if (p.t === 'sens' || p.t === 'stop' || p.t === 'vfd') { scene.parts.splice(sel, 1); sel = -1; } else removeAt(p.y * scene.w + p.x, false);
     });
   });
   $('gridSize').addEventListener('change', () => {
@@ -665,6 +750,8 @@
   });
   $('addBtn').addEventListener('click', () => edit(() => scene.parts.push({ t: 'btn', color: 'vert', name: freeName('BP') })));
   $('addLamp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'lamp', color: 'jaune', name: freeName('H') })));
+  $('addPot').addEventListener('click', () => edit(() => scene.parts.push({ t: 'pot', name: freeName('POT') })));
+  $('addDisp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'disp', name: freeName('AFF') })));
 
   // Boutons à confirmer en deux temps (pas de fenêtre de confirmation).
   function twoStep(btn, label, confirmLabel, action) {
@@ -683,7 +770,7 @@
     return sync();
   }
   twoStep($('clearAll'), 'Tout effacer', 'Confirmer : tout effacer', () => {
-    edit(() => { scene.parts = scene.parts.filter((p) => p.t === 'btn' || p.t === 'lamp'); sel = -1; });
+    edit(() => { scene.parts = scene.parts.filter((p) => p.x == null); sel = -1; });
   });
   $('applyText').addEventListener('click', () => {
     const e = replaceScene($('sceneText').value);
@@ -716,9 +803,10 @@
     btn: ['Le bouton {n} ne transmet plus rien (contact ou fil coupé).', 'Le bouton {n} est resté collé à 1.'],
     motor: ['Le moteur {n} ne tourne pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'Le moteur {n} tourne en permanence, même sortie à 0 (contacteur collé).'],
     push: ['Le vérin {n} ne sort pas alors que sa sortie est à 1 (distributeur ou air comprimé).', 'Le vérin {n} reste sorti, même sortie à 0 (distributeur bloqué).'],
+    dcmd: ['Le variateur {n} est en défaut permanent : il ne démarre plus et refuse l\'acquittement (variateur ou moteur à contrôler).', ''],
     stop: ['La butée {n} ne se lève pas alors que sa sortie est à 1.', 'La butée {n} reste levée, même sortie à 0.'],
   };
-  const fExplain = () => (FTXT[IO[fault.i].kind] || ['', ''])[fault.kind - 1].replace('{n}', IO[fault.i].name);
+  const fExplain = () => (FTXT[IO[fault.i].kind] || ['', ''])[fault.kind - 1].replace('{n}', IO[fault.i].name.replace(/_CMD$/, ''));
   function fScore() { $('fScore').textContent = fTotal ? 'Pannes trouvées : ' + fFound + ' sur ' + fTotal + '.' : ''; }
   function endFault(msg) {
     X.clear_faults(); fault = null;
@@ -734,7 +822,7 @@
     const i = cand[Math.floor(Math.random() * cand.length)];
     const k = IO[i].kind;
     // Le plus souvent « ne répond plus » ; parfois « resté collé ».
-    const kind = (k === 'btn' || Math.random() < 0.7) ? 1 : 2;
+    const kind = (k === 'btn' || k === 'dcmd' || Math.random() < 0.7) ? 1 : 2;
     fault = { i, kind }; fTries = 0; fTotal++;
     X.set_fault(i, kind);
     $('fPlay').hidden = false; $('fNew').textContent = 'Changer de panne';
@@ -866,6 +954,9 @@
     const count = X.hist_dump(n);
     const ptr = X.hist_ptr();
     const data = new Uint32Array(X.memory.buffer, ptr, count * 2);
+    const wInt = X.hist_int_width(), cInt = wInt ? X.hist_int_dump(n) : 0, pInt = X.hist_int_ptr();
+    const dInt = new Int16Array(X.memory.buffer, pInt, cInt * wInt);
+    let kInt = 0;
     const LBL = 98, RH = 22, W = Math.max(300, c.parentNode.clientWidth - 2), H = Math.max(1, IO.length) * RH + 22;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + 'px'; c.style.height = H + 'px'; }
@@ -883,9 +974,22 @@
     IO.forEach((d, i) => {
       const y0 = i * RH, hi = y0 + 5, lo = y0 + RH - 5;
       g2.textAlign = 'left'; g2.fillStyle = TXT;
-      g2.fillText(d.name.length > 13 ? d.name.slice(0, 12) + '…' : d.name, 4, y0 + RH / 2);
+      const cut = d.int ? 9 : 13;
+      g2.fillText(d.name.length > cut ? d.name.slice(0, cut - 1) + '…' : d.name, 4, y0 + RH / 2);
       g2.strokeStyle = d.input ? '#5aa9ff' : '#f2b53a'; g2.lineWidth = 1.6;
       g2.beginPath();
+      if (d.int) { // un mot : courbe, mise à l'échelle de sa plus grande valeur sur la période
+        const col = kInt++;
+        let max = d.kind === 'las' || d.kind === 'pot' ? 27648 : d.kind === 'dvit' || d.kind === 'dcons' ? 16384 : 1;
+        for (let k = 0; k < cInt; k++) max = Math.max(max, Math.abs(dInt[k * wInt + col]));
+        for (let k = 0; k < cInt; k++) {
+          const x = LBL + (n - cInt + k) * pw, y = lo - (lo - hi) * Math.max(0, dInt[k * wInt + col]) / max;
+          if (k) g2.lineTo(x, y); else g2.moveTo(x, y);
+        }
+        g2.stroke();
+        if (cInt) { g2.fillStyle = '#9aa4b2'; g2.textAlign = 'right'; g2.fillText(String(dInt[(cInt - 1) * wInt + col]), LBL - 4, y0 + RH / 2); }
+        return;
+      }
       let prev = -1;
       for (let k = 0; k < count; k++) {
         const bit = i < 32 ? (data[k * 2] >>> i) & 1 : (data[k * 2 + 1] >>> (i - 32)) & 1;
@@ -939,9 +1043,10 @@
     const io = (i) => i >= 0 && st[ST.IO + i] > 0.5;
     const run = st[0] > 0.5, error = st[1] > 0.5;
     // Défilement des bandes
-    IO.forEach((d, i) => { if (d.kind === 'motor' && io(i)) { const p = scene.parts[d.part]; if (p) { const r = runOf[p.y * scene.w + p.x]; if (r >= 0) phase[r] = (phase[r] + 1.2 * dt / 1000) % 1; } } });
+    runIo.forEach((d, r) => { if (!d) return; const sp = d.drive ? Math.max(0, Math.min(1, st[ST.IO + d.i] / 16384)) : (io(d.i) ? 1 : 0); if (sp > 0 && !(paused && mode === 'sim')) phase[r] = (phase[r] + 1.2 * sp * dt * (mode === 'sim' ? speed : 0) / 1000) % 1; });
     render(st);
     for (const l of lamps) l.el.classList.toggle('on', io(l.i));
+    for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
       fast = now;
@@ -962,6 +1067,13 @@
       rows.forEach((r, i) => {
         const on = io(i), f = Math.round(st[ST.FORCE + i]);
         if (f) forced = true;
+        if (r.int) {
+          const v = Math.round(st[ST.IO + i]);
+          r.val.textContent = r.hex ? '16#' + ('0000' + (v & 0xFFFF).toString(16).toUpperCase()).slice(-4) : String(v);
+          r.bt.setAttribute('aria-pressed', f === 3); r.bt.textContent = f === 3 ? 'Forcé' : 'Forcer';
+          if (v !== 0 && IO[i] && !IO[i].input && IO[i].kind !== 'disp') active.push(IO[i].name);
+          return;
+        }
         if (on && IO[i] && !IO[i].input) active.push(IO[i].name);
         r.val.textContent = on ? '1' : '0'; r.val.classList.toggle('on', on);
         r.fb.forEach((b, m) => b.setAttribute('aria-pressed', m === f));

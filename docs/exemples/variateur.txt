@@ -1,0 +1,33 @@
+// Variateur de vitesse : le convoyeur suit le potentiomètre du pupitre.
+// Un variateur ne se commande pas par un simple 0 ou 1, mais par un
+// MOT DE COMMANDE (16 bits) et une CONSIGNE de vitesse. Il répond par
+// un MOT D'ÉTAT et sa vitesse réelle.
+
+VAR
+  marche : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// 1. Le mot de commande
+//    16#047E = prêt, à l'arrêt      16#047F = marche (bit 0 à 1)
+//    16#04FE = acquittement d'un défaut (bit 7 à 1)
+IF BP_ACQ THEN
+  VF1_CMD := 16#04FE;
+ELSIF marche AND NOT VF1_ETAT.%X6 AND NOT VF1_ETAT.%X3 THEN
+  VF1_CMD := 16#047F;
+ELSE
+  VF1_CMD := 16#047E;   // repasse toujours par « prêt » avant la marche
+END_IF;
+
+// 2. La consigne : le potentiomètre donne 0 à 27648, le variateur attend 0 à 16384 (100 %)
+VF1_CONS := POT1 * 16384 / 27648;
+
+// 3. Le mot d'état : bit 2 = en fonctionnement, bit 3 = défaut, bit 6 = enclenchement bloqué
+H_MARCHE := VF1_ETAT.%X2;
+H_DEFAUT := VF1_ETAT.%X3;
+
+// 4. Affichages : vitesse réelle en %, et distance mesurée par le laser en millimètres
+AFF_VITESSE := VF1_VIT * 100 / 16384;
+AFF_DISTANCE := LASER * 5000 / 27648;

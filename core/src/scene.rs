@@ -16,6 +16,14 @@ pub const MAX_BINS: usize = 16;
 const MAX_SRC_PARTS: usize = 8;
 const MAX_BTN: usize = 12;
 const MAX_LAMP: usize = 12;
+const MAX_ANALOG_DESK: usize = 8;
+pub const MAX_DRIVES: usize = 8;
+/// Pleine échelle d'une entrée analogique, comme sur un automate Siemens.
+pub const ANALOG_MAX: i32 = 27_648;
+/// Consigne de vitesse correspondant à 100 %.
+pub const SPEED_100: i32 = 16_384;
+/// Portée du capteur laser, en cases (1 case = 1 mètre).
+pub const LASER_RANGE: f32 = 5.0;
 
 pub const BELT_SPEED: f32 = 1.2; // cases par seconde
 pub const ROD_TIME: f32 = 0.5; // secondes pour une course complète du vérin
@@ -74,6 +82,8 @@ pub enum SrcKind {
 pub enum SensKind {
     Opt,
     Ind,
+    /// Laser de distance : valeur analogique
+    Las,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -88,8 +98,10 @@ enum Floor {
 pub struct IoDef {
     pub name: String,
     pub input: bool,
-    /// sens, rentre, sorti, btn, motor, push, stop, lamp
+    /// sens, las, rentre, sorti, btn, pot, detat, dvit, motor, push, stop, lamp, dcmd, dcons, disp
     pub kind: &'static str,
+    /// Vrai pour une valeur numérique (mot), faux pour un tout ou rien.
+    pub int: bool,
     /// Numéro de la pièce (dans l'ordre du texte de la scène).
     pub part: usize,
 }
@@ -110,6 +122,14 @@ pub struct Layout {
     bins: Vec<(i32, i32)>,
     pushers: Vec<Cell>,
     sensors: Vec<(Cell, SensKind)>,
+    /// Capteur à contact inversé (normalement fermé)
+    sens_nf: Vec<bool>,
+    /// Variateurs : (tronçon piloté, durée de rampe en ms)
+    pub drives: Vec<(usize, u32)>,
+    /// Tronçon de chaque moteur tout ou rien, dans l'ordre des sorties
+    pub motor_runs: Vec<usize>,
+    pub n_pot: usize,
+    pub n_disp: usize,
     stops: Vec<Cell>,
     /// Case de chaque butée, pour un accès rapide : indice de butée par case.
     stop_at: Vec<Option<usize>>,
@@ -163,7 +183,10 @@ impl Layout {
             Src(Cell, SrcKind),
             Bin(i32, i32),
             Push(Cell, String),
-            Sens(i32, i32, SensKind, String),
+            Sens(i32, i32, SensKind, String, bool),
+            Vfd(i32, i32, String, u32),
+            Pot(String),
+            Disp(String),
             Stop(i32, i32, String),
             Btn(String),
             Lamp(String),
@@ -271,12 +294,44 @@ impl Layout {
                     let k = match t.get(3).copied() {
                         Some("opt") => SensKind::Opt,
                         Some("ind") => SensKind::Ind,
-                        _ => return err(line, "type de capteur attendu : opt ou ind"),
+                        Some("las") => SensKind::Las,
+                        _ => return err(line, "type de capteur attendu : opt, ind ou las"),
                     };
-                    if t.len() != 5 {
-                        return err(line, "un capteur s'écrit : sens x y type NOM");
+                    let nf = t.len() == 6 && t[5] == "nf" && k != SensKind::Las;
+                    if t.len() != 5 && !nf {
+                        return err(line, "un capteur s'écrit : sens x y type NOM (suivi de nf pour un contact inversé)");
                     }
-                    P::Sens(x, y, k, check_name(t[4], line, &mut used)?)
+                    P::Sens(x, y, k, check_name(t[4], line, &mut used)?, nf)
+                }
+                "vfd" => {
+                    let (x, y) = xy(1)?;
+                    if t.len() != 4 && t.len() != 5 {
+                        return err(line, "un variateur s'écrit : vfd x y NOM [rampe en ms]");
+                    }
+                    let n = check_name(t[3], line, &mut used)?;
+                    for suffix in ["_CMD", "_CONS", "_ETAT", "_VIT"] {
+                        check_name(&format!("{}{}", n, suffix), line, &mut used)
+                            .map_err(|_| format!("Scène, ligne {} : nom de variateur trop long ou déjà pris", line))?;
+                    }
+                    let ramp: u32 = match t.get(4) {
+                        Some(r) => r.parse().map_err(|_| format!("Scène, ligne {} : rampe invalide", line))?,
+                        None => 2000,
+                    };
+                    if !(100..=20_000).contains(&ramp) {
+                        return err(line, "rampe de 100 à 20000 ms");
+                    }
+                    P::Vfd(x, y, n, ramp)
+                }
+                "pot" | "disp" => {
+                    if t.len() != 2 {
+                        return err(line, "potentiomètre ou afficheur : pot NOM, disp NOM");
+                    }
+                    let n = check_name(t[1], line, &mut used)?;
+                    if t[0] == "pot" {
+                        P::Pot(n)
+                    } else {
+                        P::Disp(n)
+                    }
                 }
                 "stop" => {
                     let (x, y) = xy(1)?;
@@ -315,6 +370,11 @@ impl Layout {
             bins: Vec::new(),
             pushers: Vec::new(),
             sensors: Vec::new(),
+            sens_nf: Vec::new(),
+            drives: Vec::new(),
+            motor_runs: Vec::new(),
+            n_pot: 0,
+            n_disp: 0,
             stops: Vec::new(),
             stop_at: vec![None; w * h],
             n_runs: 0,
@@ -400,7 +460,7 @@ impl Layout {
         let mut outs: Vec<IoDef> = Vec::new();
         for (pi, (p, line)) in parts.iter().enumerate() {
             match p {
-                P::Sens(x, y, k, n) => {
+                P::Sens(x, y, k, n, nf) => {
                     let i = *y as usize * w + *x as usize;
                     let d = match lay.floor[i] {
                         Some(Floor::Belt { d, .. }) => d,
@@ -411,7 +471,9 @@ impl Layout {
                     }
                     sens_at[i] = true;
                     lay.sensors.push((Cell { x: *x, y: *y, d }, *k));
-                    ins.push(IoDef { name: n.clone(), input: true, kind: "sens", part: pi });
+                    lay.sens_nf.push(*nf);
+                    let las = *k == SensKind::Las;
+                    ins.push(IoDef { name: n.clone(), input: true, kind: if las { "las" } else { "sens" }, int: las, part: pi });
                 }
                 P::Stop(x, y, n) => {
                     let i = *y as usize * w + *x as usize;
@@ -424,7 +486,7 @@ impl Layout {
                     }
                     lay.stop_at[i] = Some(lay.stops.len());
                     lay.stops.push(Cell { x: *x, y: *y, d });
-                    outs.push(IoDef { name: n.clone(), input: false, kind: "stop", part: pi });
+                    outs.push(IoDef { name: n.clone(), input: false, kind: "stop", int: false, part: pi });
                 }
                 _ => {}
             }
@@ -432,8 +494,8 @@ impl Layout {
         // 4. Entrées/sorties, dans un ordre fixe.
         for (pi, (p, _)) in parts.iter().enumerate() {
             if let P::Push(_, n) = p {
-                ins.push(IoDef { name: format!("{}_RENTRE", n), input: true, kind: "rentre", part: pi });
-                ins.push(IoDef { name: format!("{}_SORTI", n), input: true, kind: "sorti", part: pi });
+                ins.push(IoDef { name: format!("{}_RENTRE", n), input: true, kind: "rentre", int: false, part: pi });
+                ins.push(IoDef { name: format!("{}_SORTI", n), input: true, kind: "sorti", int: false, part: pi });
             }
         }
         for (pi, (p, line)) in parts.iter().enumerate() {
@@ -442,12 +504,59 @@ impl Layout {
                     return err(*line, "trop de boutons");
                 }
                 lay.n_btn += 1;
-                ins.push(IoDef { name: n.clone(), input: true, kind: "btn", part: pi });
+                ins.push(IoDef { name: n.clone(), input: true, kind: "btn", int: false, part: pi });
             }
         }
+        // Variateurs : chacun pilote le tronçon sur lequel il est posé.
+        let mut run_drive: Vec<bool> = vec![false; lay.n_runs];
+        let mut drive_out: Vec<IoDef> = Vec::new();
+        let mut drive_in: Vec<IoDef> = Vec::new();
+        let mut disps: Vec<IoDef> = Vec::new();
+        for (pi, (p, line)) in parts.iter().enumerate() {
+            match p {
+                P::Pot(n) => {
+                    if lay.n_pot >= MAX_ANALOG_DESK {
+                        return err(*line, "trop de potentiomètres");
+                    }
+                    lay.n_pot += 1;
+                    ins.push(IoDef { name: n.clone(), input: true, kind: "pot", int: true, part: pi });
+                }
+                P::Disp(n) => {
+                    if lay.n_disp >= MAX_ANALOG_DESK {
+                        return err(*line, "trop d'afficheurs");
+                    }
+                    lay.n_disp += 1;
+                    disps.push(IoDef { name: n.clone(), input: false, kind: "disp", int: true, part: pi });
+                }
+                P::Vfd(x, y, n, ramp) => {
+                    let run = match lay.floor_at(*x, *y) {
+                        Some(Floor::Belt { run, .. }) => run,
+                        _ => return err(*line, "un variateur se pose sur un convoyeur"),
+                    };
+                    if run_drive[run] {
+                        return err(*line, "ce tronçon de convoyeur a déjà un variateur");
+                    }
+                    if lay.drives.len() >= MAX_DRIVES {
+                        return err(*line, "trop de variateurs");
+                    }
+                    run_drive[run] = true;
+                    lay.drives.push((run, *ramp));
+                    drive_in.push(IoDef { name: format!("{}_ETAT", n), input: true, kind: "detat", int: true, part: pi });
+                    drive_in.push(IoDef { name: format!("{}_VIT", n), input: true, kind: "dvit", int: true, part: pi });
+                    drive_out.push(IoDef { name: format!("{}_CMD", n), input: false, kind: "dcmd", int: true, part: pi });
+                    drive_out.push(IoDef { name: format!("{}_CONS", n), input: false, kind: "dcons", int: true, part: pi });
+                }
+                _ => {}
+            }
+        }
+        ins.extend(drive_in);
         let mut motors: Vec<IoDef> = Vec::new();
         let mut auto = 1;
-        for (name, head) in run_names {
+        for (run, (name, head)) in run_names.into_iter().enumerate() {
+            if run_drive[run] {
+                continue;
+            }
+            lay.motor_runs.push(run);
             let n = match name {
                 Some(n) => n,
                 None => loop {
@@ -459,19 +568,19 @@ impl Layout {
                     }
                 },
             };
-            motors.push(IoDef { name: n, input: false, kind: "motor", part: head });
+            motors.push(IoDef { name: n, input: false, kind: "motor", int: false, part: head });
         }
         let mut pushes: Vec<IoDef> = Vec::new();
         let mut lamps: Vec<IoDef> = Vec::new();
         for (pi, (p, line)) in parts.iter().enumerate() {
             match p {
-                P::Push(_, n) => pushes.push(IoDef { name: n.clone(), input: false, kind: "push", part: pi }),
+                P::Push(_, n) => pushes.push(IoDef { name: n.clone(), input: false, kind: "push", int: false, part: pi }),
                 P::Lamp(n) => {
                     if lay.n_lamp >= MAX_LAMP {
                         return err(*line, "trop de voyants");
                     }
                     lay.n_lamp += 1;
-                    lamps.push(IoDef { name: n.clone(), input: false, kind: "lamp", part: pi });
+                    lamps.push(IoDef { name: n.clone(), input: false, kind: "lamp", int: false, part: pi });
                 }
                 _ => {}
             }
@@ -484,6 +593,8 @@ impl Layout {
         lay.io.extend(pushes);
         lay.io.extend(stops_io);
         lay.io.extend(lamps);
+        lay.io.extend(drive_out);
+        lay.io.extend(disps);
         if lay.io.len() > MAX_IO {
             return Err(format!("Trop d'entrées/sorties dans la scène (maximum {}).", MAX_IO));
         }
@@ -501,6 +612,9 @@ impl Layout {
     }
     pub fn n_bins(&self) -> usize {
         self.bins.len()
+    }
+    pub fn sensor_nf(&self, k: usize) -> bool {
+        self.sens_nf.get(k).copied().unwrap_or(false)
     }
 }
 
@@ -552,7 +666,28 @@ impl Sim {
         self.bins.iter().map(|b| b[0].saturating_add(b[1])).fold(0u32, |a, b| a.saturating_add(b))
     }
 
-    /// État du capteur n° `k`.
+    /// Mesure du capteur laser n° `k` : distance jusqu'à la caisse la plus proche en amont,
+    /// de 0 (au contact) à 27648 (rien à moins de 5 mètres).
+    pub fn laser(&self, lay: &Layout, k: usize) -> i32 {
+        let (c, _) = lay.sensors[k];
+        let (dx, dy) = c.d.v();
+        let (ex, ey) = (c.x as f32 + 0.5 + dx * 0.5, c.y as f32 + 0.5 + dy * 0.5);
+        let mut best = LASER_RANGE;
+        for b in self.boxes.iter() {
+            if b.state != BoxState::On {
+                continue;
+            }
+            let (rx, ry) = (ex - b.x, ey - b.y);
+            let a = rx * dx + ry * dy - 0.42;
+            let l = -rx * dy + ry * dx;
+            if l.abs() < 0.6 && a > -0.84 && a < best {
+                best = a.max(0.0);
+            }
+        }
+        (best / LASER_RANGE * ANALOG_MAX as f32).round() as i32
+    }
+
+    /// État du capteur tout ou rien n° `k` (avant inversion éventuelle).
     pub fn sensor(&self, lay: &Layout, k: usize) -> bool {
         let (c, kind) = lay.sensors[k];
         let (dx, dy) = c.d.v();
@@ -569,8 +704,8 @@ impl Sim {
     }
 
     /// Avance la scène de `dt` secondes.
-    /// `motors` : un état par tronçon, `push` : par vérin, `stops` : par butée.
-    pub fn step(&mut self, lay: &Layout, dt: f32, motors: &[bool], push: &[bool], stops: &[bool]) {
+    /// `motors` : la vitesse de chaque tronçon (de 0 à 1), `push` : par vérin, `stops` : par butée.
+    pub fn step(&mut self, lay: &Layout, dt: f32, motors: &[f32], push: &[bool], stops: &[bool]) {
         // Vérins
         for (k, r) in self.rods.iter_mut().enumerate() {
             let dir = if push.get(k).copied().unwrap_or(false) { 1.0 } else { -1.0 };
@@ -589,12 +724,13 @@ impl Sim {
                     let mut nb = b;
                     nb.vx = 0.0;
                     nb.vy = 0.0;
-                    if motors.get(run).copied().unwrap_or(false) {
+                    let speed = motors.get(run).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                    if speed > 0.001 {
                         let (dx, dy) = d.v();
                         let (ox, oy) = (b.x - (cx as f32 + 0.5), b.y - (cy as f32 + 0.5));
                         let a = ox * dx + oy * dy;
                         let l = -ox * dy + oy * dx;
-                        let mut step = BELT_SPEED * dt;
+                        let mut step = BELT_SPEED * speed * dt;
                         // Butée levée : la caisse s'arrête au milieu de la case.
                         if let Some(Some(s)) = lay.idx(cx, cy).map(|i| lay.stop_at[i]) {
                             if stops.get(s).copied().unwrap_or(false) && a <= 0.0 && a + step > 0.0 {
@@ -615,8 +751,8 @@ impl Sim {
                             let lat = -l.clamp(-step, step);
                             nb.x += dx * step - dy * lat;
                             nb.y += dy * step + dx * lat;
-                            nb.vx = dx * BELT_SPEED;
-                            nb.vy = dy * BELT_SPEED;
+                            nb.vx = dx * BELT_SPEED * speed;
+                            nb.vy = dy * BELT_SPEED * speed;
                         }
                     }
                     self.boxes[i] = nb;

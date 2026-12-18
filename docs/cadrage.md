@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.3, outils de diagnostic). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.4, variateurs et valeurs analogiques). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,7 +12,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.3)
+## 2. Ce qui existe (version 0.4)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
@@ -23,7 +23,10 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - **Chronogramme** : tous les signaux enregistrés à chaque cycle, sur 5, 10 ou 30 secondes.
 - **Pas à pas** : pause, vitesse réduite jusqu'à ÷ 10, avance d'un seul cycle.
 - **Mode dépannage** : une panne cachée (capteur ou bouton bloqué, moteur, vérin ou butée qui ne répond plus ou reste collé) à retrouver, avec indices et score.
-- **Cinq modèles** prêts à l'emploi (scène + programme), dont un tri du métal avec capteur inductif, virage et deux bacs.
+- **Variateurs de vitesse** : posé sur un convoyeur, un variateur remplace son moteur tout ou rien. Il se pilote par un mot de commande et une consigne, et renvoie un mot d'état et sa vitesse réelle, avec rampe, défaut et acquittement. Modèle simplifié, inspiré du télégramme standard 1 du profil PROFIdrive (`16#047E` prêt, `16#047F` marche, bit 7 pour acquitter).
+- **Valeurs analogiques** : entrées et sorties sur 16 bits (`%IW64`, `%QW64`…), pleine échelle 27648 comme sur un automate Siemens ; vitesse 100 % = 16384. Forçage d'une valeur depuis la table des variables, courbes dans le chronogramme.
+- **Langage** : nombres en hexadécimal, binaire ou octal (`16#047F`, `2#1010`), lecture d'un bit d'un mot (`VF1_ETAT.%X3`).
+- **Six modèles** prêts à l'emploi (scène + programme), dont un tri du métal avec capteur inductif, virage et deux bacs, et un convoyeur à variateur réglé au potentiomètre.
 
 ### Les pièces
 
@@ -36,7 +39,12 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 | Capteur optique | Voit toutes les caisses | 1 entrée (`S1`…) |
 | Capteur inductif | Ne voit que le métal | 1 entrée |
 | Butée | À 1, retient les caisses au milieu de sa case | 1 sortie (`B1`…) |
+| Capteur laser | Mesure la distance de la caisse la plus proche en amont (0 à 5 cases) | 1 entrée numérique, 0 à 27648 |
+| Variateur | Pilote le tronçon de convoyeur où il est posé ; rampe de 0,5 à 5 s | 2 sorties (`VF1_CMD`, `VF1_CONS`), 2 entrées (`VF1_ETAT`, `VF1_VIT`) |
 | Bouton, voyant | Sur le pupitre, couleur au choix | 1 entrée par bouton, 1 sortie par voyant |
+| Potentiomètre, afficheur | Sur le pupitre | 1 entrée numérique par potentiomètre (0 à 27648), 1 sortie numérique par afficheur |
+
+Les capteurs optiques et inductifs ont une option « contact inversé (NF) » : à 1 quand ils ne voient rien.
 
 Chaque pièce porte un nom, modifiable, que le programme utilise. Les adresses (`%I0.0`, `%Q0.0`…) sont attribuées automatiquement, entrées puis sorties.
 
@@ -105,7 +113,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.1 (fait) | Simulateur web : scène de tri, automate simulé, programme modifiable, forçage |
 | 0.2 (fait) | Éditeur d'usine : pièces sur une grille, virages, capteur inductif, butée, pupitre configurable, modèles, sauvegarde, navigation tactile (déplacer, zoomer, tourner) |
 | 0.3 (fait) | Diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
-| 0.4 | Variateurs et analogique : mot de commande et mot d'état (profil PROFIdrive), consigne de vitesse, capteurs analogiques, profils de comportement par type de matériel |
+| 0.4 (fait) | Variateurs et analogique : mot de commande et mot d'état (façon PROFIdrive), consigne de vitesse, rampe, défaut et acquittement, capteur laser, potentiomètre, afficheur, forçage de valeurs. Reportés : profils de comportement par type de matériel, marche arrière, cuves (niveau, pression) |
 | 0.5 | Éditeur ladder, GRAFCET, exercices guidés, schéma de câblage, export SCL vers TIA Portal, bouton Annuler (et Rétablir) dans le mode Édition |
 | 0.6 | Application de bureau sur le même cœur, pilotes Modbus TCP puis S7comm |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |

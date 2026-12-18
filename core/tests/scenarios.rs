@@ -22,8 +22,8 @@ fn press(w: &mut World, i: usize) {
     w.set_button(i, false);
 }
 
-fn io() -> Vec<(String, bool)> {
-    World::new().lay.io.iter().map(|d| (d.name.clone(), d.input)).collect()
+fn io() -> Vec<(String, bool, bool)> {
+    World::new().lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect()
 }
 
 #[test]
@@ -35,7 +35,7 @@ fn disposition_du_tableau_d_etat() {
 
 #[test]
 fn scene_par_defaut_a_les_bonnes_entrees_sorties() {
-    let names: Vec<String> = io().iter().map(|(n, i)| format!("{}{}", if *i { "I:" } else { "Q:" }, n)).collect();
+    let names: Vec<String> = io().iter().map(|(n, i, _)| format!("{}{}", if *i { "I:" } else { "Q:" }, n)).collect();
     assert_eq!(
         names.join(" "),
         "I:S1 I:S2 I:V1_RENTRE I:V1_SORTI I:BP_MARCHE I:BP_ARRET Q:M1 Q:V1 Q:H1"
@@ -402,4 +402,158 @@ fn historique_des_signaux() {
     assert_eq!(w.history(50).count(), 50);
     secs(&mut w, 40.0);
     assert_eq!(w.history(10_000).count(), 3000, "30 secondes au plus");
+}
+
+const SC_VF: &str = include_str!("../../docs/modeles/variateur.scene.txt");
+const VF: &str = include_str!("../../docs/exemples/variateur.txt");
+
+#[test]
+fn variateur_rampe_consigne_defaut_et_acquittement() {
+    let mut w = World::new();
+    w.load_scene(SC_VF).unwrap();
+    w.load(VF).unwrap();
+    w.set_run(true);
+    w.set_analog(0, 27648);
+    secs(&mut w, 1.0);
+    assert_eq!(w.io_int("VF1_VIT"), 0, "à l'arrêt tant qu'on n'a pas appuyé sur MARCHE");
+    assert_eq!(w.io_int("VF1_CMD"), 0x047E);
+    assert_eq!(w.io_int("VF1_ETAT") & 0b100_0101, 0b000_0001, "prêt, pas en fonctionnement, pas bloqué");
+    press(&mut w, 0);
+    secs(&mut w, 0.8);
+    let v1 = w.io_int("VF1_VIT");
+    assert!(v1 > 5000 && v1 < 11000, "rampe en cours après 1 s : {}", v1);
+    secs(&mut w, 2.0);
+    assert_eq!(w.io_int("VF1_VIT"), 16384, "pleine vitesse après la rampe de 2 s");
+    assert!(w.io("H_MARCHE") && !w.io("H_DEFAUT"));
+    assert_eq!(w.io_int("AFF_VITESSE"), 100);
+    assert_eq!(w.io_int("VF1_ETAT") & 0b101_0000_0100, 0b101_0000_0100, "en fonctionnement, vitesse atteinte");
+    // Demi-consigne
+    w.set_analog(0, 13824);
+    secs(&mut w, 2.0);
+    assert!((w.io_int("VF1_VIT") - 8192).abs() <= 2, "{}", w.io_int("VF1_VIT"));
+    // Les caisses arrivent au bac
+    w.set_analog(0, 27648);
+    secs(&mut w, 30.0);
+    assert!(w.sim.sorted() >= 3 && w.sim.lost == 0, "{} {}", w.sim.sorted(), w.sim.lost);
+    // Défaut du variateur : il s'arrête, le voyant s'allume
+    w.drive_trip(0);
+    secs(&mut w, 0.5);
+    assert!(w.io("H_DEFAUT") && !w.io("H_MARCHE"));
+    assert_eq!(w.io_int("VF1_VIT"), 0);
+    let n = w.sim.sorted();
+    secs(&mut w, 5.0);
+    assert_eq!(w.sim.sorted(), n, "plus rien n'avance");
+    // Acquittement : il repart tout seul, la marche étant restée mémorisée
+    press(&mut w, 2);
+    secs(&mut w, 3.0);
+    assert!(!w.io("H_DEFAUT") && w.io("H_MARCHE"), "état {:#x}", w.io_int("VF1_ETAT"));
+    assert_eq!(w.io_int("VF1_VIT"), 16384);
+    // Panne cachée : défaut permanent, impossible à acquitter
+    w.set_fault(w.io_index("VF1_CMD").unwrap(), 1);
+    secs(&mut w, 0.5);
+    press(&mut w, 2);
+    secs(&mut w, 2.0);
+    assert!(w.io("H_DEFAUT"));
+    assert_eq!(w.io_int("VF1_VIT"), 0);
+    // Automate en STOP : le mot de commande retombe à 0
+    w.clear_faults();
+    w.set_run(false);
+    secs(&mut w, 0.2);
+    assert_eq!(w.io_int("VF1_CMD"), 0);
+}
+
+#[test]
+fn variateur_il_faut_repasser_par_pret() {
+    // Envoyer « marche » directement ne démarre pas un variateur : il attend d'abord « prêt ».
+    let mut w = World::new();
+    w.load_scene(SC_VF).unwrap();
+    w.load("VF1_CMD := 16#047F; VF1_CONS := 16384;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 3.0);
+    assert_eq!(w.io_int("VF1_VIT"), 0);
+    assert_eq!(w.io_int("VF1_ETAT") >> 6 & 1, 1, "enclenchement bloqué");
+    w.load("VAR t : TON; END_VAR t(IN := TRUE, PT := T#100ms); IF t.Q THEN VF1_CMD := 16#047F; ELSE VF1_CMD := 16#047E; END_IF; VF1_CONS := 8192;").unwrap();
+    secs(&mut w, 3.0);
+    assert_eq!(w.io_int("VF1_VIT"), 8192);
+}
+
+#[test]
+fn laser_potentiometre_et_forcage_de_valeurs() {
+    let mut w = World::new();
+    w.load_scene(SC_VF).unwrap();
+    w.load(VF).unwrap();
+    w.set_run(true);
+    secs(&mut w, 1.0);
+    assert_eq!(w.io_int("LASER"), 27648, "rien à moins de 5 m");
+    assert_eq!(w.io_int("AFF_DISTANCE"), 5000);
+    w.set_analog(0, 27648);
+    press(&mut w, 0);
+    let mut prev = 27648;
+    let mut seen_close = false;
+    for _ in 0..500 {
+        w.step(10.0);
+        let v = w.io_int("LASER");
+        if v < 3000 {
+            seen_close = true;
+            break;
+        }
+        assert!(v <= prev + 1, "la distance diminue quand la caisse approche : {} puis {}", prev, v);
+        prev = v;
+    }
+    assert!(seen_close, "la caisse arrive au laser");
+    // Forçage d'une entrée numérique : le potentiomètre forcé à 0 arrête le convoyeur
+    let pot = w.io_index("POT1").unwrap();
+    w.set_force_int(pot, true, 0);
+    secs(&mut w, 3.0);
+    assert_eq!((w.io_int("POT1"), w.io_int("VF1_VIT")), (0, 0));
+    w.set_force_int(pot, false, 0);
+    secs(&mut w, 3.0);
+    assert_eq!(w.io_int("VF1_VIT"), 16384);
+    w.set_force(pot, 2);
+    assert_eq!(w.io_int("POT1"), 27648, "un forçage tout ou rien ne s'applique pas à un mot");
+    // Historique des valeurs
+    assert_eq!(w.n_int, 8);
+    assert_eq!(w.history_int(100).count(), 800);
+}
+
+#[test]
+fn capteur_inverse_bases_et_bits() {
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 8 4\nconv 1 1 E\nsens 1 1 opt S_NF nf\nsens 1 1 ind S_NO\npot P\ndisp D\nlamp vert L\n").unwrap_err();
+    w.load_scene("learnio-scene 1\ngrid 8 4\nconv 1 1 E\nconv 2 1 E\nsens 1 1 opt S_NF nf\nsens 2 1 opt S_NO\npot P\ndisp D\nlamp vert L\n").unwrap();
+    w.load("VAR n : INT; END_VAR n := 16#00FF + 2#101 + 8#17; D := n; L := n.%X0 AND n.%X1 AND NOT n.%X2 AND P.%X3; M1 := FALSE;").unwrap();
+    w.set_run(true);
+    w.set_analog(0, 8);
+    secs(&mut w, 0.1);
+    assert!(w.io("S_NF") && !w.io("S_NO"), "sans caisse : le contact inversé est à 1");
+    assert_eq!(w.io_int("D"), 255 + 5 + 15);
+    assert!(w.io("L"), "275 = 2#100010011 : bits 0 et 1 à 1, bit 2 à 0 ; P = 8 : bit 3 à 1");
+}
+
+#[test]
+fn messages_d_erreur_v04() {
+    let io = {
+        let mut w = World::new();
+        w.load_scene(SC_VF).unwrap();
+        w.lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect::<Vec<_>>()
+    };
+    let e = |s: &str| compile(s, &io).unwrap_err();
+    assert!(e("VF1_ETAT := 3;").contains("entrée"));
+    assert!(e("VF1_CMD := TRUE;").contains("INT"));
+    assert!(e("H_MARCHE := VF1_ETAT;").contains("BOOL"));
+    assert!(e("H_MARCHE := VF1_ETAT.%X40;").contains("bit"));
+    assert!(e("H_MARCHE := VF1_ETAT.%Y2;").contains("bit"));
+    assert!(e("VF1_CMD := 16#ZZ;").contains("base"));
+    assert!(e("VF1_CMD := 7#12;").contains("base"));
+    assert!(e("VF1_CMD := 16#FFFFFFFFF;").contains("trop grand"));
+    let s = |t: &str| Layout::parse(&format!("learnio-scene 1\ngrid 8 6\nconv 1 1 E\nconv 2 1 E\n{}", t)).unwrap_err();
+    assert!(s("vfd 5 5 V").contains("convoyeur"));
+    assert!(s("vfd 1 1 V\nvfd 2 1 W").contains("déjà un variateur"));
+    assert!(s("vfd 1 1 V 5").contains("rampe"));
+    assert!(s("vfd 1 1 UN_NOM_VRAIMENT_LONG").contains("trop long"));
+    assert!(s("sens 1 1 las L nf").contains("capteur"));
+    assert!(s("pot").contains("potentiomètre"));
+    let l = Layout::parse("learnio-scene 1\ngrid 8 6\nconv 1 1 E\nconv 2 1 E\nconv 2 2 S\nvfd 2 1 VF\n").unwrap();
+    let names: Vec<&str> = l.io.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, vec!["VF_ETAT", "VF_VIT", "M1", "VF_CMD", "VF_CONS"], "le tronçon piloté n'a plus de moteur tout ou rien");
 }

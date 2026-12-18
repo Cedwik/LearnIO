@@ -1,0 +1,22 @@
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+conv 8 3 E
+bin 9 3
+vfd 2 3 VF1 2000
+sens 6 3 las LASER
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_ACQ
+pot POT1
+lamp vert H_MARCHE
+lamp rouge H_DEFAUT
+disp AFF_VITESSE
+disp AFF_DISTANCE

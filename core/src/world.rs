@@ -1,10 +1,13 @@
 //! L'ensemble : l'automate simulé branché sur la scène.
 
-use crate::plc::{compile, Kind, Program, Slot};
-use crate::scene::{BoxState, Layout, Mat, Sim, MAX_BINS, MAX_BOXES, MAX_IO, MAX_PUSH};
+use crate::plc::{compile, is_int, Kind, Program, Slot};
+use crate::scene::{BoxState, Layout, Mat, Sim, ANALOG_MAX, MAX_BINS, MAX_BOXES, MAX_IO, MAX_PUSH, SPEED_100};
+use std::collections::VecDeque;
 
 /// Durée d'un cycle de l'automate, en millisecondes.
 pub const CYCLE_MS: i32 = 10;
+/// Nombre de cycles gardés en mémoire pour le chronogramme (30 secondes).
+pub const HIST_LEN: usize = 3000;
 
 // Disposition du tableau d'état lu par l'interface.
 pub const ST_IO: usize = 16;
@@ -17,8 +20,103 @@ pub const STATE_LEN: usize = ST_BOXES + MAX_BOXES * BOX_FIELDS;
 
 const DEFAULT_SCENE: &str = include_str!("../../docs/modeles/tri.scene.txt");
 
-/// Nombre de cycles gardés en mémoire pour le chronogramme (30 secondes).
-pub const HIST_LEN: usize = 3000;
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum DriveState {
+    /// Enclenchement bloqué : le variateur attend l'ordre « prêt » (16#047E).
+    Inhibit,
+    /// Prêt à l'enclenchement.
+    Ready,
+    /// En fonctionnement.
+    Run,
+}
+
+/// Un variateur de vitesse simplifié, piloté par un mot de commande et une consigne,
+/// à la manière du télégramme standard 1 du profil PROFIdrive.
+#[derive(Clone, Copy, Debug)]
+struct Drive {
+    state: DriveState,
+    /// Vitesse réelle, de 0 à 1.
+    speed: f32,
+    fault: bool,
+    prev_ack: bool,
+    ramp_ms: u32,
+}
+
+impl Drive {
+    fn new(ramp_ms: u32) -> Drive {
+        Drive { state: DriveState::Inhibit, speed: 0.0, fault: false, prev_ack: false, ramp_ms }
+    }
+
+    /// Avance d'un cycle. `stuck` : défaut permanent (panne cachée), impossible à acquitter.
+    /// Renvoie (mot d'état, vitesse réelle en unités de consigne).
+    fn step(&mut self, cmd: i32, cons: i32, stuck: bool, dt_ms: i32) -> (i32, i32) {
+        let bit = |n: u32| (cmd >> n) & 1 == 1;
+        let (on, off2, off3, enable) = (bit(0), bit(1), bit(2), bit(3));
+        let ramp_ok = bit(4) && bit(5) && bit(6);
+        let (ack, plc) = (bit(7), bit(10));
+        if stuck {
+            self.fault = true;
+        }
+        let mut target = 0.0f32;
+        if self.fault {
+            self.state = DriveState::Inhibit;
+            self.speed = 0.0;
+            // Acquittement sur front montant du bit 7, si la cause a disparu.
+            if ack && !self.prev_ack && !stuck {
+                self.fault = false;
+            }
+        } else {
+            let ready_cmd = off2 && off3 && plc;
+            match self.state {
+                DriveState::Inhibit => {
+                    if ready_cmd && !on {
+                        self.state = DriveState::Ready;
+                    }
+                }
+                DriveState::Ready => {
+                    if !ready_cmd {
+                        self.state = DriveState::Inhibit;
+                    } else if on && enable {
+                        self.state = DriveState::Run;
+                    }
+                }
+                DriveState::Run => {
+                    if !ready_cmd {
+                        // Arrêt en roue libre ou arrêt rapide : simplifié en arrêt immédiat.
+                        self.state = DriveState::Inhibit;
+                        self.speed = 0.0;
+                    } else if !on || !enable {
+                        self.state = DriveState::Ready;
+                    } else if ramp_ok {
+                        target = (cons as f32 / SPEED_100 as f32).clamp(0.0, 1.0);
+                    }
+                }
+            }
+            // Rampe d'accélération et de décélération
+            let step = dt_ms as f32 / self.ramp_ms as f32;
+            self.speed += (target - self.speed).clamp(-step, step);
+        }
+        self.prev_ack = ack;
+        let run = self.state == DriveState::Run;
+        let mut zsw = 0i32;
+        let mut set = |n: u32, v: bool| {
+            if v {
+                zsw |= 1 << n;
+            }
+        };
+        set(0, self.state != DriveState::Inhibit); // prêt à l'enclenchement
+        set(1, run); // prêt à fonctionner
+        set(2, run); // fonctionnement débloqué
+        set(3, self.fault); // défaut
+        set(4, off2); // pas d'arrêt en roue libre
+        set(5, off3); // pas d'arrêt rapide
+        set(6, self.state == DriveState::Inhibit); // enclenchement bloqué
+        set(8, (target - self.speed).abs() < 0.02); // vitesse dans la tolérance
+        set(9, plc); // pilotage par l'automate
+        set(10, run && self.speed >= target - 0.02 && target > 0.0); // consigne atteinte
+        (zsw, (self.speed * SPEED_100 as f32).round() as i32)
+    }
+}
 
 pub struct World {
     pub lay: Layout,
@@ -27,21 +125,27 @@ pub struct World {
     mem: Vec<Slot>,
     pub run: bool,
     pub error: Option<String>,
-    /// Par entrée/sortie. 0 : pas de forçage, 1 : forcé à 0, 2 : forcé à 1.
+    /// Par entrée/sortie. 0 : pas de forçage, 1 : forcé à 0, 2 : forcé à 1, 3 : forcé à `force_vals`.
     forces: Vec<u8>,
+    force_vals: Vec<i32>,
     buttons: Vec<bool>,
+    pots: Vec<i32>,
+    drives: Vec<Drive>,
     scans: u32,
     acc_ms: f32,
     pub state: [f32; STATE_LEN],
     // Tampons réutilisés à chaque cycle
-    motors: Vec<bool>,
+    motors: Vec<f32>,
     push: Vec<bool>,
     stops: Vec<bool>,
-    /// Pannes simulées, par entrée/sortie. 0 : aucune, 1 : bloquée à 0, 2 : bloquée à 1.
+    /// Pannes simulées, par entrée/sortie. 0 : aucune, 1 : bloquée à 0 (ou variateur en défaut), 2 : bloquée à 1.
     /// Pour une sortie, c'est l'actionneur qui est en panne : la sortie de l'automate reste visible telle quelle.
     faults: Vec<u8>,
     /// Historique des entrées/sorties : un masque de bits par cycle.
-    hist: std::collections::VecDeque<u64>,
+    hist: VecDeque<u64>,
+    /// Historique des valeurs numériques : `n_int` valeurs par cycle.
+    hist_int: VecDeque<i16>,
+    pub n_int: usize,
 }
 
 impl World {
@@ -53,15 +157,21 @@ impl World {
     fn with_layout(lay: Layout) -> World {
         let sim = Sim::new(&lay);
         let n = lay.io.len();
+        let n_int = lay.io.iter().filter(|d| d.int).count();
         World {
             mem: vec![Slot::default(); n],
             forces: vec![0; n],
+            force_vals: vec![0; n],
             buttons: vec![false; lay.n_btn],
-            motors: vec![false; lay.n_runs],
+            pots: vec![0; lay.n_pot],
+            drives: lay.drives.iter().map(|(_, ramp)| Drive::new(*ramp)).collect(),
+            motors: vec![0.0; lay.n_runs],
             push: vec![false; lay.n_pushers()],
             stops: vec![false; lay.n_stops()],
             faults: vec![0; n],
-            hist: std::collections::VecDeque::with_capacity(HIST_LEN),
+            hist: VecDeque::with_capacity(HIST_LEN),
+            hist_int: VecDeque::with_capacity(HIST_LEN * n_int.max(1)),
+            n_int,
             sim,
             lay,
             prog: None,
@@ -77,17 +187,14 @@ impl World {
     pub fn load_scene(&mut self, src: &str) -> Result<String, String> {
         let lay = Layout::parse(src)?;
         let msg = format!("Scène chargée : {} entrée(s), {} sortie(s).", lay.n_inputs, lay.io.len() - lay.n_inputs);
-        let run = self.run;
         *self = World::with_layout(lay);
-        self.run = false;
-        let _ = run;
         self.write_state();
         Ok(msg)
     }
 
     /// Charge un programme. La mémoire de l'automate est remise à zéro.
     pub fn load(&mut self, src: &str) -> Result<String, String> {
-        let io: Vec<(String, bool)> = self.lay.io.iter().map(|d| (d.name.clone(), d.input)).collect();
+        let io: Vec<(String, bool, bool)> = self.lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect();
         let p = compile(src, &io)?;
         let nv = p.vars.len() - io.len();
         let s = |n: usize| if n > 1 { "s" } else { "" };
@@ -117,7 +224,7 @@ impl World {
         self.run = on;
     }
 
-    /// Remise à zéro : mémoire de l'automate, forçages et scène.
+    /// Remise à zéro : mémoire de l'automate, forçages et scène. Les pannes cachées restent.
     pub fn reset(&mut self) {
         for m in self.mem.iter_mut() {
             *m = Slot::default();
@@ -129,16 +236,32 @@ impl World {
         for b in self.buttons.iter_mut() {
             *b = false;
         }
+        self.drives = self.lay.drives.iter().map(|(_, ramp)| Drive::new(*ramp)).collect();
         self.error = None;
         self.scans = 0;
         self.acc_ms = 0.0;
         self.hist.clear();
+        self.hist_int.clear();
         self.write_state();
     }
 
     pub fn set_button(&mut self, i: usize, on: bool) {
         if let Some(b) = self.buttons.get_mut(i) {
             *b = on;
+        }
+    }
+
+    /// Règle le potentiomètre n° `k`, de 0 à 27648.
+    pub fn set_analog(&mut self, k: usize, value: i32) {
+        if let Some(p) = self.pots.get_mut(k) {
+            *p = value.clamp(0, ANALOG_MAX);
+        }
+    }
+
+    /// Met le variateur n° `k` en défaut (défaut acquittable par le programme).
+    pub fn drive_trip(&mut self, k: usize) {
+        if let Some(d) = self.drives.get_mut(k) {
+            d.fault = true;
         }
     }
 
@@ -163,6 +286,13 @@ impl World {
         self.hist.iter().skip(skip)
     }
 
+    /// Les valeurs numériques des `n` derniers cycles (`n_int` valeurs par cycle).
+    pub fn history_int(&self, n: usize) -> impl Iterator<Item = &i16> {
+        let have = if self.n_int == 0 { 0 } else { self.hist_int.len() / self.n_int };
+        let skip = have.saturating_sub(n) * self.n_int;
+        self.hist_int.iter().skip(skip)
+    }
+
     /// Le programme en schéma à contacts (JSON), avec l'état courant.
     pub fn ladder_json(&self) -> String {
         match &self.prog {
@@ -171,19 +301,34 @@ impl World {
         }
     }
 
+    /// Force un tout ou rien. 0 : pas de forçage, 1 : forcé à 0, 2 : forcé à 1.
     pub fn set_force(&mut self, i: usize, mode: u8) {
-        if mode <= 2 {
-            if let Some(f) = self.forces.get_mut(i) {
-                *f = mode;
-            }
+        if mode <= 2 && i < self.forces.len() && !self.lay.io[i].int {
+            self.forces[i] = mode;
         }
     }
 
-    /// Valeur d'une entrée/sortie par son nom (pour les tests).
+    /// Force (ou libère) une valeur numérique.
+    pub fn set_force_int(&mut self, i: usize, on: bool, value: i32) {
+        if i < self.forces.len() && self.lay.io[i].int {
+            self.forces[i] = if on { 3 } else { 0 };
+            self.force_vals[i] = value.clamp(-32_768, 65_535);
+        }
+    }
+
+    /// Valeur d'un tout ou rien par son nom (pour les tests).
     pub fn io(&self, name: &str) -> bool {
-        match self.lay.io.iter().position(|d| d.name == name) {
+        match self.io_index(name) {
             Some(i) => self.mem[i].b,
             None => false,
+        }
+    }
+
+    /// Valeur d'un mot par son nom (pour les tests).
+    pub fn io_int(&self, name: &str) -> i32 {
+        match self.io_index(name) {
+            Some(i) => self.mem[i].i,
+            None => 0,
         }
     }
 
@@ -193,8 +338,14 @@ impl World {
 
     fn apply_forces(&mut self, inputs: bool) {
         for i in 0..self.lay.io.len() {
-            if self.lay.io[i].input == inputs && self.forces[i] != 0 {
-                self.mem[i].b = self.forces[i] == 2;
+            if self.lay.io[i].input != inputs {
+                continue;
+            }
+            match self.forces[i] {
+                1 => self.mem[i].b = false,
+                2 => self.mem[i].b = true,
+                3 => self.mem[i].i = self.force_vals[i],
+                _ => {}
             }
         }
     }
@@ -202,30 +353,47 @@ impl World {
     fn tick(&mut self) {
         let n_io = self.lay.io.len();
         // 1. Lecture des entrées
-        let (mut ks, mut kp, mut kb) = (0usize, 0usize, 0usize);
+        let (mut ks, mut kp, mut kb, mut ka, mut kd) = (0usize, 0usize, 0usize, 0usize, 0usize);
         for i in 0..self.lay.n_inputs {
-            let v = match self.lay.io[i].kind {
+            let fault = self.faults[i];
+            match self.lay.io[i].kind {
                 "sens" => {
+                    let v = self.sim.sensor(&self.lay, ks) != self.lay.sensor_nf(ks);
                     ks += 1;
-                    self.sim.sensor(&self.lay, ks - 1)
+                    self.mem[i].b = v;
                 }
-                "rentre" => self.sim.rods[kp] <= 0.02,
+                "las" => {
+                    self.mem[i].i = self.sim.laser(&self.lay, ks);
+                    ks += 1;
+                }
+                "rentre" => self.mem[i].b = self.sim.rods[kp] <= 0.02,
                 "sorti" => {
+                    self.mem[i].b = self.sim.rods[kp] >= 0.98;
                     kp += 1;
-                    self.sim.rods[kp - 1] >= 0.98
                 }
-                _ => {
+                "btn" => {
+                    self.mem[i].b = self.buttons.get(kb).copied().unwrap_or(false);
                     kb += 1;
-                    self.buttons.get(kb - 1).copied().unwrap_or(false)
                 }
-            };
+                "pot" => {
+                    self.mem[i].i = self.pots.get(ka).copied().unwrap_or(0);
+                    ka += 1;
+                }
+                // Mot d'état et vitesse du variateur : calculés au cycle précédent (étape 4).
+                "detat" => {}
+                "dvit" => kd += 1,
+                _ => {}
+            }
             // Panne d'un capteur ou d'un bouton : l'automate ne reçoit plus la bonne valeur.
-            self.mem[i].b = match self.faults[i] {
-                1 => false,
-                2 => true,
-                _ => v,
-            };
+            if !self.lay.io[i].int {
+                match fault {
+                    1 => self.mem[i].b = false,
+                    2 => self.mem[i].b = true,
+                    _ => {}
+                }
+            }
         }
+        let _ = kd;
         self.apply_forces(true);
         // 2. Exécution du programme
         if self.run {
@@ -243,21 +411,36 @@ impl World {
         if !self.run {
             for i in self.lay.n_inputs..n_io {
                 self.mem[i].b = false;
+                self.mem[i].i = 0;
             }
         }
         self.apply_forces(false);
-        // 4. La scène réagit
-        let (mut km, mut kv, mut kt) = (0usize, 0usize, 0usize);
+        // Mémoire pour le chronogramme
         let mut mask = 0u64;
         for i in 0..n_io {
-            if self.mem[i].b {
+            let d = &self.lay.io[i];
+            if d.int {
+                if self.mem[i].i != 0 {
+                    mask |= 1u64 << i;
+                }
+                self.hist_int.push_back(self.mem[i].i.clamp(-32_768, 32_767) as i16);
+            } else if self.mem[i].b {
                 mask |= 1u64 << i;
             }
         }
         if self.hist.len() >= HIST_LEN {
             self.hist.pop_front();
+            for _ in 0..self.n_int {
+                self.hist_int.pop_front();
+            }
         }
         self.hist.push_back(mask);
+        // 4. La scène réagit
+        for m in self.motors.iter_mut() {
+            *m = 0.0;
+        }
+        let (mut km, mut kv, mut kt, mut kdr) = (0usize, 0usize, 0usize, 0usize);
+        let mut cmd = 0i32;
         for i in self.lay.n_inputs..n_io {
             // Panne d'un actionneur : la sortie est bien commandée, mais rien ne se passe (ou il reste collé).
             let v = match self.faults[i] {
@@ -267,7 +450,8 @@ impl World {
             };
             match self.lay.io[i].kind {
                 "motor" => {
-                    self.motors[km] = v;
+                    let run = self.lay.motor_runs[km];
+                    self.motors[run] = if v { 1.0 } else { 0.0 };
                     km += 1;
                 }
                 "push" => {
@@ -277,6 +461,29 @@ impl World {
                 "stop" => {
                     self.stops[kt] = v;
                     kt += 1;
+                }
+                "dcmd" => cmd = self.mem[i].i,
+                "dcons" => {
+                    // La panne cachée d'un variateur est portée par son mot de commande (la sortie juste avant).
+                    let stuck = self.faults[i - 1] != 0;
+                    let (zsw, vit) = self.drives[kdr].step(cmd, self.mem[i].i, stuck, CYCLE_MS);
+                    let run = self.lay.drives[kdr].0;
+                    self.motors[run] = vit as f32 / SPEED_100 as f32;
+                    // Le mot d'état et la vitesse seront lus par le programme au cycle suivant.
+                    let mut seen = 0usize;
+                    for j in 0..self.lay.n_inputs {
+                        match self.lay.io[j].kind {
+                            "detat" if seen == kdr => self.mem[j].i = zsw,
+                            "dvit" => {
+                                if seen == kdr {
+                                    self.mem[j].i = vit;
+                                }
+                                seen += 1;
+                            }
+                            _ => {}
+                        }
+                    }
+                    kdr += 1;
                 }
                 _ => {}
             }
@@ -314,7 +521,8 @@ impl World {
         st[8] = self.sim.bins.len() as f32;
         st[9] = self.lay.n_inputs as f32;
         for i in 0..n_io {
-            st[ST_IO + i] = self.mem[i].b as u8 as f32;
+            // Tout ou rien : 0 ou 1. Mot : sa valeur.
+            st[ST_IO + i] = if self.lay.io[i].int { self.mem[i].i as f32 } else { self.mem[i].b as u8 as f32 };
             st[ST_FORCE + i] = self.forces[i] as f32;
         }
         for (k, r) in self.sim.rods.iter().enumerate() {
@@ -342,9 +550,9 @@ impl World {
                 let m = self.mem[i];
                 let (ty, val) = match v.kind {
                     Kind::MemBool => ("BOOL", (m.b as u8).to_string()),
-                    Kind::MemInt => ("INT", m.i.to_string()),
                     Kind::Ton => ("TON", format!("Q={} ET={} ms", m.b as u8, m.i)),
                     Kind::Rtrig => ("R_TRIG", format!("Q={}", m.b as u8)),
+                    k if is_int(k) => ("INT", m.i.to_string()),
                     _ => ("", String::new()),
                 };
                 out.push_str(&format!("{}\t{}\t{}\n", v.name, ty, val));
@@ -353,12 +561,12 @@ impl World {
         out
     }
 
-    /// Entrées/sorties de la scène : « NOM<TAB>I|Q<TAB>GENRE<TAB>PIÈCE » par ligne.
+    /// Entrées/sorties de la scène : « NOM<TAB>I|Q<TAB>GENRE<TAB>PIÈCE<TAB>B|W » par ligne.
     pub fn io_dump(&self) -> String {
         self.lay
             .io
             .iter()
-            .map(|d| format!("{}\t{}\t{}\t{}\n", d.name, if d.input { "I" } else { "Q" }, d.kind, d.part))
+            .map(|d| format!("{}\t{}\t{}\t{}\t{}\n", d.name, if d.input { "I" } else { "Q" }, d.kind, d.part, if d.int { "W" } else { "B" }))
             .collect()
     }
 }

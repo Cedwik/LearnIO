@@ -92,6 +92,19 @@ textarea{width:100%;min-height:320px;resize:vertical;background:#0f1216;border:1
 .io small{color:var(--mut);font-size:12.5px}
 .val{flex:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-weight:700;background:var(--btn)}
 .val.on{background:var(--green);color:#0c0f12}
+.io.w{flex-wrap:wrap}
+.io.w .nm{flex:1 1 100%}
+.io.w .valw{flex:1 1 auto;text-align:left}
+.valw{flex:none;min-width:74px;text-align:right;font-weight:700}
+.forcew{display:flex;flex:none;gap:6px}
+.forcew input{width:76px;min-height:44px}
+.forcew button{padding:0 10px}
+.forcew button[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
+.potbox{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--mut);min-width:150px}
+.potbox input{width:100%;min-height:44px;accent-color:var(--amber)}
+.dispv{min-width:74px;padding:8px 10px;border-radius:8px;background:#0b1410;color:#7dffb0;border:2px solid #0c0f12;font-size:20px;font-weight:700;text-align:right}
+label.chk{display:flex;align-items:center;gap:8px;min-height:44px}
+label.chk input{width:22px;height:22px}
 .force{display:flex;flex:none;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .force button{border:0;border-radius:0;min-width:40px;padding:0;background:transparent}
 .force button[aria-pressed=true]{background:var(--amber);color:#0c0f12;font-weight:700}
@@ -152,7 +165,9 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <h2>Pièce sélectionnée</h2>
 <p id="inspType"></p>
 <div class="row" id="inspNameRow"><label for="inspName">Nom dans le programme</label><input type="text" id="inspName" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
-<div class="row" id="inspKindRow"><label for="inspKind">Type</label><select id="inspKind"></select></div>
+<div class="row" id="inspKindRow"><label for="inspKind">Réglage</label><select id="inspKind"></select></div>
+<div class="row" id="inspNfRow"><label class="chk"><input type="checkbox" id="inspNf">Contact inversé (NF) : à 1 quand il ne voit rien</label></div>
+<p class="sub" id="inspNote"></p>
 <div class="row">
 <button id="inspRot">Tourner</button>
 <button id="inspDel" class="danger">Supprimer</button>
@@ -160,9 +175,9 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="card">
-<h2>Pupitre : boutons et voyants</h2>
+<h2>Pupitre</h2>
 <div class="list" id="deskList"></div>
-<div class="row"><button id="addBtn">+ Bouton</button><button id="addLamp">+ Voyant</button></div>
+<div class="row"><button id="addBtn">+ Bouton</button><button id="addLamp">+ Voyant</button><button id="addPot">+ Potentiomètre</button><button id="addDisp">+ Afficheur</button></div>
 </div>
 
 <div class="card">
@@ -254,6 +269,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <h2>Sorties (l'automate vers la scène)</h2>
 <div class="list" id="outs"></div>
 <p class="sub">Forçage : <b>—</b> laisse faire, <b>0</b> ou <b>1</b> impose la valeur. Automate en STOP + forçage d'une sortie = pilotage à la main.</p>
+<div id="drivesBox" hidden><h2>Variateurs</h2><div class="row" id="drives" style="margin-top:8px"></div><p class="sub" style="margin-top:8px">Un variateur en défaut s'arrête. Le programme doit l'acquitter (bit 7 du mot de commande).</p></div>
 <h2>Variables internes du programme</h2>
 <div class="list" id="mems"></div>
 </div>
@@ -287,6 +303,14 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li><b>Butée</b> : à 1, elle retient les caisses au milieu de sa case.</li>
 <li>Chaque pièce reçoit un nom (<code>S3</code>, <code>V2</code>, <code>M2</code>…) à utiliser dans le programme. Sélectionnez une pièce pour la renommer.</li>
 </ul>
+<h3>Variateurs et valeurs analogiques</h3>
+<ul>
+<li>Un <b>variateur</b> posé sur un convoyeur remplace son moteur tout ou rien. Il se pilote par un mot de commande (<code>VF1_CMD</code>) et une consigne (<code>VF1_CONS</code>, 16384 = 100 %), et renvoie un mot d'état (<code>VF1_ETAT</code>) et sa vitesse (<code>VF1_VIT</code>).</li>
+<li>Séquence : <code>16#047E</code> (prêt), puis <code>16#047F</code> (marche). Après un défaut : <code>16#04FE</code> pour acquitter, puis de nouveau prêt et marche.</li>
+<li>Bits utiles du mot d'état : <code>.%X2</code> en fonctionnement, <code>.%X3</code> défaut, <code>.%X6</code> enclenchement bloqué.</li>
+<li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
+<li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
+</ul>
 <h3>Comment marche l'automate</h3>
 <p>Toutes les 10 ms, il lit ses entrées (capteurs, boutons), exécute le programme de haut en bas, puis écrit ses sorties (moteurs, vérins, voyants).</p>
 <h3>Le langage (proche du SCL de Siemens)</h3>
@@ -301,6 +325,7 @@ front(CLK := S1);               // front montant
 IF front.Q THEN n := n + 1; END_IF;</pre>
 <ul>
 <li>Logique : <code>AND</code> <code>OR</code> <code>XOR</code> <code>NOT</code>, <code>TRUE</code> <code>FALSE</code></li>
+<li>Nombres en hexadécimal ou binaire : <code>16#047F</code>, <code>2#1010</code>. Un bit d'un nombre : <code>MOT.%X3</code></li>
 <li>Nombres : <code>+ - * / MOD</code>, comparaisons <code>= &lt;&gt; &lt; &gt; &lt;= &gt;=</code></li>
 <li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT.</li>
 <li>Une division par zéro met l'automate en STOP, voyant ERREUR allumé.</li>
@@ -311,6 +336,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.3.0"></script>
+<script src="app.js?v=0.4.0"></script>
 </body>
 </html>
