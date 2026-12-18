@@ -122,7 +122,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.3 (fait) | Diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
 | 0.4 (fait) | Variateurs et analogique : mot de commande et mot d'état (façon PROFIdrive), consigne de vitesse, rampe, défaut et acquittement, capteur laser, potentiomètre, afficheur, forçage de valeurs. Reportés : profils de comportement par type de matériel, marche arrière, cuves (niveau, pression) |
 | 0.5 (fait) | Éditeur ladder, éditeur GRAFCET, Annuler et Rétablir en mode Édition, étiquettes de la scène revues (taille fixe, posées au-dessus de la pièce), export SCL vers TIA Portal (non testé dans TIA) |
-| 0.6 (fait) | Exercices guidés, schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET, capteurs correctement cachés par les caisses, largeur du panneau de droite réglable sur grand écran |
+| 0.6 (fait) | Exercices guidés, schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET, capteurs correctement cachés par les caisses, largeur du panneau de droite réglable sur grand écran, plein écran pour l'usine ou pour les panneaux (0.6.1) |
 | 0.7 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 

@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.6.0', BUILD = '18/12/2026 17:50'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.6.1', BUILD = '18/12/2026 18:06'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -217,7 +217,10 @@
     const minX = -H * SX - 8, maxX = W * SX + 8, minY = -2.2 * SZ, maxY = (W + H) * SY + 14;
     const avail = Math.max(240, $('stage').clientWidth);
     let scale = avail / (maxX - minX);
-    const maxH = Math.max(260, window.innerHeight * 0.62);
+    // En plein écran (mode Simulation), l'usine prend toute la hauteur laissée par les barres et le pupitre.
+    const full = document.body.classList.contains('fs-scene') && !$('desk').hidden;
+    const used = full ? document.querySelector('header').offsetHeight + document.querySelector('.story').offsetHeight + document.querySelector('.viewbar').offsetHeight + $('desk').offsetHeight + 8 : 0;
+    const maxH = Math.max(260, full ? window.innerHeight - used : window.innerHeight * 0.62);
     if ((maxY - minY) * scale > maxH) scale = maxH / (maxY - minY);
     const cssW = Math.floor((maxX - minX) * scale), cssH = Math.floor((maxY - minY) * scale);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1484,7 +1487,7 @@
     if (key === wireKey) return;
     wireKey = key; wireEls = [];
     const g = $('wireSvg'); g.textContent = '';
-    const W = 344, RH = 40, MONO = 'ui-monospace,Menlo,Consolas,monospace';
+    const W = 344, RH = 58, MONO = 'ui-monospace,Menlo,Consolas,monospace';
     const txt = (x, y, t, o) => g.appendChild(svg('text', Object.assign({ x, y, fill: TXT, 'font-size': 11, 'font-family': MONO }, o || {}), t));
     const line = (x1, y1, x2, y2, o) => g.appendChild(svg('line', Object.assign({ x1, y1, x2, y2, stroke: OFF, 'stroke-width': 1.6 }, o || {})));
     let y = 18, ki = 0, kq = 0, wi = 0, wq = 0;
@@ -1511,8 +1514,8 @@
         const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
-        txt(sx, cy - 16, nm, { 'text-anchor': 'middle', 'font-weight': 700 });
-        txt(sx, cy + 23, bus ? 'par le réseau' : (WSYM[d.kind] || ''), { 'text-anchor': 'middle', 'font-size': 9, fill: '#9aa4b2' });
+        txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });
+        txt(sx, cy + 24, bus ? 'par le réseau' : (WSYM[d.kind] || ''), { 'text-anchor': 'middle', 'font-size': 9, fill: '#9aa4b2' });
         if (!bus) wireEls.push({ i, int: d.int, input, w1, w2, box });
       });
       if (!list.length) txt(W / 2, top + RH / 2 + 8, input ? 'aucune entrée' : 'aucune sortie', { 'text-anchor': 'middle', fill: '#9aa4b2' });
@@ -1527,7 +1530,8 @@
     for (const e of wireEls) {
       const on = e.int ? st[ST.IO + e.i] !== 0 : st[ST.IO + e.i] > 0.5;
       // Entrée : le courant passe du +24 V à l'automate quand le contact est fermé. Sortie : de l'automate à la charge.
-      (e.input ? e.w2 : e.w1).setAttribute('stroke', on ? ON : OFF);
+      e.w2.setAttribute('stroke', on ? ON : OFF);
+      if (!e.input) e.w1.setAttribute('stroke', on ? ON : OFF); // sortie à 1 : le courant traverse la charge jusqu'au 0 V
       e.box.setAttribute('stroke', on ? ON : TXT);
     }
   }
@@ -1548,6 +1552,7 @@
     mode = m;
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
     $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
+    if (started) layout();
     cv.classList.toggle('edit', m === 'edit');
     X.set_run(0); X.reset();
     if (m === 'sim') { sel = -1; if (progOk && wantRun) X.set_run(1); }
@@ -1579,6 +1584,31 @@
     e.preventDefault();
   });
   window.addEventListener('resize', () => { panelW = setPanel(panelW, false); });
+
+  // ---------- Plein écran : l'usine seule, ou les panneaux seuls ----------
+  // La page se réorganise elle-même ; le vrai plein écran du navigateur est demandé en plus quand il est permis.
+  let fsReal = false;
+  function setFull(which) {
+    const b = document.body, cur = b.classList.contains('fs-scene') ? 'scene' : b.classList.contains('fs-panel') ? 'panel' : '';
+    const next = cur === which ? '' : which;
+    b.classList.toggle('fs-scene', next === 'scene'); b.classList.toggle('fs-panel', next === 'panel');
+    $('fsScene').setAttribute('aria-pressed', next === 'scene'); $('fsScene').textContent = next === 'scene' ? 'Quitter le plein écran' : 'Plein écran';
+    $('fsPanel').setAttribute('aria-pressed', next === 'panel'); $('fsPanel').textContent = next === 'panel' ? 'Quitter le plein écran' : 'Agrandir les panneaux en plein écran';
+    const el = document.documentElement;
+    try {
+      if (next && !document.fullscreenElement && el.requestFullscreen) { const pr = el.requestFullscreen(); fsReal = true; if (pr && pr.catch) pr.catch(() => { fsReal = false; }); }
+      else if (!next && document.fullscreenElement && document.exitFullscreen) { const pr = document.exitFullscreen(); if (pr && pr.catch) pr.catch(() => {}); }
+    } catch (e) { fsReal = false; }
+    layout(); wireKey = ''; window.scrollTo(0, 0);
+  }
+  $('fsScene').addEventListener('click', () => setFull('scene'));
+  $('fsPanel').addEventListener('click', () => setFull('panel'));
+  document.addEventListener('fullscreenchange', () => {
+    // Sortie par la touche Échap ou le geste du système : on revient à la vue normale.
+    if (!document.fullscreenElement && fsReal) { fsReal = false; const b = document.body; if (b.classList.contains('fs-scene')) setFull('scene'); else if (b.classList.contains('fs-panel')) setFull('panel'); }
+    layout();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const b = document.body; if (b.classList.contains('fs-scene')) setFull('scene'); else if (b.classList.contains('fs-panel')) setFull('panel'); } });
 
   // ---------- Démarrage ----------
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
