@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.6.1', BUILD = '18/12/2026 18:06'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.6.2', BUILD = '18/12/2026 18:18'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1593,7 +1593,7 @@
     const next = cur === which ? '' : which;
     b.classList.toggle('fs-scene', next === 'scene'); b.classList.toggle('fs-panel', next === 'panel');
     $('fsScene').setAttribute('aria-pressed', next === 'scene'); $('fsScene').textContent = next === 'scene' ? 'Quitter le plein écran' : 'Plein écran';
-    $('fsPanel').setAttribute('aria-pressed', next === 'panel'); $('fsPanel').textContent = next === 'panel' ? 'Quitter le plein écran' : 'Agrandir les panneaux en plein écran';
+    $('fsPanel').setAttribute('aria-pressed', next === 'panel'); $('fsPanel').textContent = next === 'panel' ? 'Quitter le plein écran' : 'Agrandir le programme en plein écran';
     const el = document.documentElement;
     try {
       if (next && !document.fullscreenElement && el.requestFullscreen) { const pr = el.requestFullscreen(); fsReal = true; if (pr && pr.catch) pr.catch(() => { fsReal = false; }); }

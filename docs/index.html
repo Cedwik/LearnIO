@@ -44,6 +44,13 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .viewbar #vReset,.viewbar #fsScene{font-size:15px}
 body.fs-scene .right,body.fs-scene #split,body.fs-scene footer,body.fs-panel .left,body.fs-panel #split,body.fs-panel footer{display:none}
 body.fs-scene .left,body.fs-panel .right{flex:1 1 100%}
+body.fs-panel #src{height:calc(100vh - 230px);min-height:320px}
+body.fs-panel #tiaOut{height:calc(100vh - 320px)}
+@media (min-width:960px){
+body.fs-panel .right{display:grid;grid-template-columns:330px minmax(0,1fr);align-items:start;gap:14px}
+body.fs-panel .right>*{grid-column:1}
+body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:calc(100vh - 110px)}
+}
 #fsScene[aria-pressed=true],#fsPanel[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 .story{padding:10px 14px;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:500}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--mut)}
@@ -262,7 +269,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="err" id="plcErr" role="alert" hidden></p>
 </div>
 
-<div class="row"><button id="fsPanel" aria-pressed="false">Agrandir les panneaux en plein écran</button></div>
+<div class="row"><button id="fsPanel" aria-pressed="false">Agrandir le programme en plein écran</button></div>
 <div class="tabs" role="group" aria-label="Panneaux">
 <button data-tab="prog" aria-pressed="true">Programme</button>
 <button data-tab="lad" aria-pressed="false">Ladder</button>
@@ -444,6 +451,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.6.1"></script>
+<script src="app.js?v=0.6.2"></script>
 </body>
 </html>
