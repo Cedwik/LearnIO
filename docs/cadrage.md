@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.6, exercices guidés et schéma de câblage). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.7, éditeur ladder par glisser-déposer). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,14 +12,14 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.6)
+## 2. Ce qui existe (version 0.7)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
 - **Automate simulé** : RUN, STOP, remise à zéro, voyants RUN / STOP / ERREUR, cycle de 10 ms.
 - **Programme modifiable**, dans un langage proche du SCL de Siemens.
 - **Table des variables** : valeurs en direct et forçage de chaque entrée et sortie.
-- **Éditeur ladder** : on construit le programme réseau par réseau (contacts en série et en parallèle, contacts inversés, bobine, mise à 1, mise à 0, temporisation). « Appliquer » écrit le programme texte correspondant ; un nom inconnu de la scène devient une mémoire interne. « Reprendre le programme chargé » redessine un programme existant et signale les instructions qui ne se dessinent pas.
+- **Éditeur ladder** : un vrai schéma, avec une palette. On glisse un contact ou une bobine sur le fil, ou on touche l'élément puis l'endroit où le poser ; on touche un élément posé pour le nommer, l'inverser, le déplacer ou le supprimer (contacts en série et en parallèle, bobine, mise à 1, mise à 0, temporisation). À la souris, les contacts posés se déplacent aussi en les glissant ; au doigt, seule la palette se glisse, pour que la page puisse défiler. « Appliquer » écrit le programme texte correspondant ; un nom inconnu de la scène devient une mémoire interne. « Reprendre le programme chargé » redessine un programme existant et signale les instructions qui ne se dessinent pas.
 - **Éditeur GRAFCET** : étapes, sorties actives par étape, transitions avec condition et délai, sauts vers n'importe quelle étape. Le dessin montre en direct l'étape active. Une transition peut lancer plusieurs étapes ensemble (divergence en ET) et attendre plusieurs étapes (convergence en ET).
 - **Exercices guidés** : cinq exercices (du convoyeur simple au variateur). Chacun installe sa scène et un programme de départ, donne des objectifs qui se cochent tout seuls, des indices et une solution. Les objectifs sont vérifiés par le cœur ; un forçage les annule jusqu'à la remise à zéro. Un test vérifie que chaque solution réussit.
 - **Schéma de câblage** : schéma de principe des entrées et sorties de la scène (alimentation, organe, borne et adresse de l'automate), avec en vert ce qui est sous tension.
@@ -123,7 +123,8 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.4 (fait) | Variateurs et analogique : mot de commande et mot d'état (façon PROFIdrive), consigne de vitesse, rampe, défaut et acquittement, capteur laser, potentiomètre, afficheur, forçage de valeurs. Reportés : profils de comportement par type de matériel, marche arrière, cuves (niveau, pression) |
 | 0.5 (fait) | Éditeur ladder, éditeur GRAFCET, Annuler et Rétablir en mode Édition, étiquettes de la scène revues (taille fixe, posées au-dessus de la pièce), export SCL vers TIA Portal (non testé dans TIA) |
 | 0.6 (fait) | Exercices guidés, schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET, capteurs correctement cachés par les caisses, largeur du panneau de droite réglable sur grand écran, plein écran pour l'usine ou pour le programme, qui occupe alors toute la hauteur (0.6.2) |
-| 0.7 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm |
+| 0.7 (fait) | Éditeur ladder refait en schéma, avec palette et glisser-déposer |
+| 0.8 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 
 Marques de matériel : Learn I/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.

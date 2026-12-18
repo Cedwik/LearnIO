@@ -139,6 +139,40 @@ button.chip[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-colo
 .goals li.done::before{content:"✓";color:var(--green)}
 .hint{margin:0;padding:8px 10px;border-left:3px solid var(--amber);background:var(--bg);border-radius:0 8px 8px 0}
 .win{font-weight:700;font-size:16px}
+.lpal{position:sticky;top:0;z-index:3;background:var(--panel);padding:6px 0;display:flex;flex-direction:column;gap:6px}
+#ladPal{display:flex;flex-wrap:wrap;gap:6px}
+#ladPal button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;padding:4px 8px;flex:1 1 86px;touch-action:none;cursor:grab;font-size:12px;user-select:none;-webkit-user-select:none}
+#ladPal button b{font-size:15px;color:var(--green)}
+#ladPal button[aria-pressed=true]{border-color:var(--amber);background:#2b2718}
+.ltrash{display:none;position:absolute;inset:0;z-index:4;align-items:center;justify-content:center;border:2px dashed var(--red);border-radius:8px;color:#ffb4ab;background:var(--panel)}
+#ladEdit[data-lmove="1"] .ltrash{display:flex}
+.ltrash.over{background:#3a1d1a}
+.lscroll{overflow-x:auto;padding-bottom:4px}
+.lr{display:flex;align-items:flex-start;min-width:max-content;border-left:4px solid var(--txt);border-right:4px solid var(--txt)}
+.lbr{position:relative;display:flex;flex-direction:column;flex:1 0 auto}
+.lrow{display:flex;height:64px}
+.lslot{border:0;border-radius:0;padding:0;min-height:0;min-width:12px;height:64px;background:linear-gradient(var(--txt),var(--txt)) left 0 bottom 12px/100% 2px no-repeat;cursor:default}
+.lslot.last{flex:1 0 24px}
+.lc,.lcoil{border:0;border-radius:6px;padding:0;min-height:0;height:64px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;background:transparent;user-select:none;-webkit-user-select:none}
+.lc{width:84px;cursor:grab}
+.lcoil{width:110px}
+.lnm{font-size:12px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 4px}
+.lc.bad .lnm,.lcoil.bad .lnm{color:var(--red)}
+.lc.sel,.lcoil.sel{outline:2px solid var(--amber);outline-offset:-2px;background:#2b2718}
+.lwire{flex:1 1 20px;min-width:20px;height:2px;margin-top:51px;background:var(--txt)}
+.ljoin{position:absolute;right:0;top:51px;width:2px;background:var(--txt)}
+.lnewbr{height:36px;min-height:0;margin:4px 8px 4px 16px;border-style:dashed;color:var(--mut);font-size:12px;align-self:flex-start}
+.lnew{border-style:dashed;color:var(--mut);min-height:56px}
+/* Les cibles s'élargissent par-dessus leurs voisins sans rien déplacer : ce qu'on vise ne bouge pas quand on commence à glisser. */
+.lslot{position:relative}
+#ladEdit[data-ltool=contact] .lslot{z-index:1;cursor:copy}
+#ladEdit[data-ltool=contact] .lslot::before{content:"";position:absolute;top:2px;bottom:2px;left:-11px;right:-11px;border:2px dashed var(--amber);border-radius:6px;background:rgba(242,181,58,.16)}
+#ladEdit[data-ltool=contact] .lslot.last::before{left:-11px;right:0}
+#ladEdit[data-ltool=contact] .lnewbr,#ladEdit[data-ltool=contact] .lnew,#ladEdit[data-ltool=coil] .lnew,#ladEdit[data-ltool=coil] .lcoil{outline:2px dashed var(--amber);outline-offset:-3px;color:var(--txt);cursor:copy}
+.lnewbr.over,.lnew.over,.lcoil.over{background-color:rgba(242,181,58,.45)!important}
+#ladEdit .lslot.over::before{background:rgba(242,181,58,.6)}
+.linsp{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--amber);border-radius:8px;background:var(--panel)}
+.lghost{position:fixed;z-index:50;pointer-events:none;transform:translate(-50%,-130%);padding:6px 10px;border-radius:8px;background:var(--amber);color:#0c0f12;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.5)}
 .valw{flex:none;min-width:74px;text-align:right;font-weight:700}
 .forcew{display:flex;flex:none;gap:6px}
 .forcew input{width:76px;min-height:44px}
@@ -302,7 +336,11 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="sub">Contact <b class="mono">┤ ├</b> : passant quand la variable est à 1. Contact <b class="mono">┤/├</b> : passant quand elle est à 0. Bobine <b class="mono">( )</b> : écrit la variable ; <b class="mono">(S)</b> la met à 1, <b class="mono">(R)</b> la remet à 0.</p>
 </div>
 <div id="ladEdit" class="stack" hidden>
-<p class="sub">Construisez le programme réseau par réseau. Sur une ligne, les contacts sont en série (ET) ; les lignes d'un même réseau sont en parallèle (OU). Touchez <b class="mono">┤ ├</b> pour inverser un contact.</p>
+<p class="sub">Glissez un élément de la palette sur le schéma, ou touchez-le puis touchez l'endroit où le poser. Touchez un élément posé pour lui donner un nom. Sur une ligne, les contacts sont en série (ET) ; les lignes d'un réseau sont en parallèle (OU).</p>
+<div class="lpal">
+<div id="ladPal" role="group" aria-label="Palette"></div>
+<div class="ltrash" data-d="trash">Déposez ici pour supprimer</div>
+</div>
 <div id="ladEd" class="stack"></div>
 <div class="row"><button id="ladAdd">+ Réseau</button><button id="ladImport">Reprendre le programme chargé</button><button id="ladClear" class="danger">Tout vider</button></div>
 <div class="row"><button class="primary" id="ladApply">Appliquer au programme</button></div>
@@ -421,7 +459,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </ul>
 <h3>Ladder et GRAFCET</h3>
 <ul>
-<li>Onglet <b>Ladder</b>, « Modifier en ladder » : chaque réseau a des contacts et une bobine. « Appliquer » écrit le programme correspondant.</li>
+<li>Onglet <b>Ladder</b>, « Modifier en ladder » : glissez les contacts et les bobines de la palette sur le schéma (ou touchez l'élément, puis l'endroit où le poser). Touchez un élément posé pour le nommer, l'inverser ou le supprimer. « Appliquer » écrit le programme correspondant.</li>
 <li>Onglet <b>Grafcet</b> : des étapes (E0 est l'étape initiale), leurs sorties, et des transitions avec une condition et, si l'on veut, un délai.</li>
 <li>Le ladder et le GRAFCET écrivent chacun le programme entier : le dernier appliqué remplace l'autre.</li>
 <li>En mode Édition, <b>Annuler</b> et <b>Rétablir</b> reviennent sur les dernières modifications de la scène.</li>
@@ -451,6 +489,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.6.2"></script>
+<script src="app.js?v=0.7.0"></script>
 </body>
 </html>
