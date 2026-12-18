@@ -15,6 +15,7 @@ struct Host {
     world: World,
     input: Vec<u8>,
     out: String,
+    hist: Vec<u32>,
 }
 
 static mut HOST: Option<Host> = None;
@@ -23,7 +24,7 @@ fn host() -> &'static mut Host {
     // Le WebAssembly du navigateur n'a qu'un seul fil d'exécution.
     unsafe {
         let p = std::ptr::addr_of_mut!(HOST);
-        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new() })
+        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new() })
     }
 }
 
@@ -157,4 +158,44 @@ pub extern "C" fn io_dump() -> usize {
     let h = host();
     h.out = h.world.io_dump();
     h.out.len()
+}
+
+/// Écrit dans le tampon de sortie le programme en schéma à contacts (JSON), avec l'état courant.
+#[no_mangle]
+pub extern "C" fn ladder_dump() -> usize {
+    let h = host();
+    h.out = h.world.ladder_json();
+    h.out.len()
+}
+
+/// Crée (1 : bloquée à 0, 2 : bloquée à 1) ou retire (0) une panne cachée sur une entrée/sortie.
+#[no_mangle]
+pub extern "C" fn set_fault(i: i32, kind: i32) {
+    if i >= 0 && (0..=2).contains(&kind) {
+        host().world.set_fault(i as usize, kind as u8);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn clear_faults() {
+    host().world.clear_faults();
+}
+
+/// Prépare les `n` derniers cycles de l'historique (deux mots de 32 bits par cycle, bits faibles d'abord).
+/// Renvoie le nombre de cycles disponibles ; les données se lisent à `hist_ptr`.
+#[no_mangle]
+pub extern "C" fn hist_dump(n: usize) -> usize {
+    let h = host();
+    let n = n.min(world::HIST_LEN);
+    h.hist.clear();
+    for m in h.world.history(n) {
+        h.hist.push(*m as u32);
+        h.hist.push((*m >> 32) as u32);
+    }
+    h.hist.len() / 2
+}
+
+#[no_mangle]
+pub extern "C" fn hist_ptr() -> *const u32 {
+    host().hist.as_ptr()
 }

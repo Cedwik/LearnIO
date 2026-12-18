@@ -114,6 +114,8 @@ enum Stmt {
 pub struct Program {
     pub vars: Vec<Var>,
     stmts: Vec<Stmt>,
+    /// Première et dernière ligne de chaque instruction de premier niveau.
+    lines: Vec<(u32, u32)>,
     pub n_stmts: usize,
 }
 
@@ -260,6 +262,7 @@ struct Parser {
     vars: Vec<Var>,
     depth: usize,
     n_stmts: usize,
+    last_line: u32,
 }
 
 impl Parser {
@@ -271,6 +274,7 @@ impl Parser {
     }
     fn next(&mut self) -> Tok {
         let t = self.toks[self.pos].0.clone();
+        self.last_line = self.toks[self.pos].1;
         if self.pos + 1 < self.toks.len() {
             self.pos += 1;
         }
@@ -698,15 +702,22 @@ pub fn compile(src: &str, io: &[(String, bool)]) -> Result<Program, String> {
         .iter()
         .map(|(n, inp)| Var { name: n.clone(), kind: if *inp { Kind::Input } else { Kind::Output } })
         .collect();
-    let mut p = Parser { toks, pos: 0, vars, depth: 0, n_stmts: 0 };
+    let mut p = Parser { toks, pos: 0, vars, depth: 0, n_stmts: 0, last_line: 1 };
     while p.eat_kw("VAR") {
         p.decls()?;
     }
-    let stmts = p.block(&[])?;
-    if *p.peek() != Tok::Eof {
-        return err(p.line(), "texte inattendu");
+    let mut stmts = Vec::new();
+    let mut lines = Vec::new();
+    while *p.peek() != Tok::Eof {
+        if *p.peek() == Tok::Semi {
+            p.next();
+            continue;
+        }
+        let l0 = p.line();
+        stmts.push(p.stmt()?);
+        lines.push((l0, p.last_line));
     }
-    Ok(Program { vars: p.vars, stmts, n_stmts: p.n_stmts })
+    Ok(Program { vars: p.vars, stmts, lines, n_stmts: p.n_stmts })
 }
 
 fn eval(e: &Expr, mem: &[Slot], vars: &[Var]) -> Result<Val, String> {
@@ -831,5 +842,200 @@ impl Program {
             return Err("mémoire incohérente".to_string());
         }
         run(&self.stmts, mem, &self.vars, dt_ms)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Vue en schéma à contacts (ladder) du programme, avec l'état en direct.
+// ---------------------------------------------------------------------------
+
+enum Net {
+    /// Contact : nom, inversé (contact à ouverture), passant
+    C(String, bool, bool),
+    /// Bloc de texte (comparaison, XOR...) : texte, vrai
+    X(String, bool),
+    /// Simple fil
+    W,
+    S(Vec<Net>),
+    P(Vec<Net>),
+}
+
+fn js(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                o.push('\\');
+                o.push(c);
+            }
+            c if (c as u32) < 0x20 => o.push(' '),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+impl Net {
+    fn json(&self, out: &mut String) {
+        match self {
+            Net::C(n, neg, v) => out.push_str(&format!("{{\"t\":\"c\",\"s\":{},\"n\":{},\"v\":{}}}", js(n), *neg as u8, *v as u8)),
+            Net::X(t, v) => out.push_str(&format!("{{\"t\":\"x\",\"s\":{},\"v\":{}}}", js(t), *v as u8)),
+            Net::W => out.push_str("{\"t\":\"w\"}"),
+            Net::S(k) | Net::P(k) => {
+                out.push_str(if matches!(self, Net::S(_)) { "{\"t\":\"s\",\"k\":[" } else { "{\"t\":\"p\",\"k\":[" });
+                for (i, c) in k.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    c.json(out);
+                }
+                out.push_str("]}");
+            }
+        }
+    }
+}
+
+impl Program {
+    fn text(&self, e: &Expr, top: bool) -> String {
+        match e {
+            Expr::B(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
+            Expr::I(i) => i.to_string(),
+            Expr::Var(i) => self.vars[*i].name.clone(),
+            Expr::FbQ(i) => format!("{}.Q", self.vars[*i].name),
+            Expr::FbEt(i) => format!("{}.ET", self.vars[*i].name),
+            Expr::Not(a) => format!("NOT {}", self.text(a, false)),
+            Expr::Neg(a, _) => format!("-{}", self.text(a, false)),
+            Expr::Bin(op, a, b, _) => {
+                let o = match op {
+                    Op::And => "AND",
+                    Op::Or => "OR",
+                    Op::Xor => "XOR",
+                    Op::Eq => "=",
+                    Op::Ne => "<>",
+                    Op::Lt => "<",
+                    Op::Le => "<=",
+                    Op::Gt => ">",
+                    Op::Ge => ">=",
+                    Op::Add => "+",
+                    Op::Sub => "-",
+                    Op::Mul => "*",
+                    Op::Div => "/",
+                    Op::Mod => "MOD",
+                };
+                let t = format!("{} {} {}", self.text(a, false), o, self.text(b, false));
+                if top {
+                    t
+                } else {
+                    format!("({})", t)
+                }
+            }
+        }
+    }
+
+    fn truth(&self, e: &Expr, mem: &[Slot]) -> bool {
+        matches!(eval(e, mem, &self.vars), Ok(Val::B(true)))
+    }
+
+    fn net(&self, e: &Expr, neg: bool, mem: &[Slot]) -> Net {
+        let group = |series: bool, a: Net, b: Net| {
+            let mut k = Vec::new();
+            for n in [a, b] {
+                match (series, n) {
+                    (true, Net::S(v)) | (false, Net::P(v)) => k.extend(v),
+                    (_, n) => k.push(n),
+                }
+            }
+            if series {
+                Net::S(k)
+            } else {
+                Net::P(k)
+            }
+        };
+        match e {
+            Expr::Var(i) => Net::C(self.vars[*i].name.clone(), neg, mem[*i].b != neg),
+            Expr::FbQ(i) => Net::C(format!("{}.Q", self.vars[*i].name), neg, mem[*i].b != neg),
+            Expr::B(b) => {
+                if *b != neg {
+                    Net::W
+                } else {
+                    Net::X("FALSE".to_string(), false)
+                }
+            }
+            Expr::Not(a) => self.net(a, !neg, mem),
+            // NOT (a AND b) = (NOT a) OR (NOT b), et inversement
+            Expr::Bin(Op::And, a, b, _) => group(!neg, self.net(a, neg, mem), self.net(b, neg, mem)),
+            Expr::Bin(Op::Or, a, b, _) => group(neg, self.net(a, neg, mem), self.net(b, neg, mem)),
+            _ => {
+                let t = self.text(e, !neg);
+                Net::X(if neg { format!("NOT {}", t) } else { t }, self.truth(e, mem) != neg)
+            }
+        }
+    }
+
+    /// Le programme sous forme de réseaux ladder, en JSON, avec l'état courant.
+    /// Les instructions sans équivalent simple sont renvoyées comme texte (lignes du programme).
+    pub fn ladder_json(&self, mem: &[Slot]) -> String {
+        let mut out = String::from("[");
+        if mem.len() != self.vars.len() {
+            return "[]".to_string();
+        }
+        for (k, s) in self.stmts.iter().enumerate() {
+            let (l0, l1) = self.lines[k];
+            if k > 0 {
+                out.push(',');
+            }
+            let mut rung = |net: Net, outs: String, out: &mut String| {
+                out.push_str(&format!("{{\"l\":{},\"n\":", l0));
+                net.json(out);
+                out.push_str(&format!(",\"o\":[{}]}}", outs));
+            };
+            let coil = |kind: &str, i: usize| format!("{{\"t\":\"{}\",\"s\":{},\"v\":{}}}", kind, js(&self.vars[i].name), mem[i].b as u8);
+            let text = |v: i32, out: &mut String| out.push_str(&format!("{{\"l\":{},\"e\":{},\"z\":1,\"v\":{}}}", l0, l1, v));
+            match s {
+                Stmt::Assign(i, e) if self.vars[*i].kind != Kind::MemInt => rung(self.net(e, false, mem), coil("=", *i), &mut out),
+                Stmt::Ton { idx, inp, pt } => {
+                    let ptv = match eval(pt, mem, &self.vars) {
+                        Ok(Val::I(v)) => v,
+                        _ => 0,
+                    };
+                    let b = format!(
+                        "{{\"t\":\"TON\",\"s\":{},\"pt\":{},\"q\":{},\"et\":{}}}",
+                        js(&self.vars[*idx].name),
+                        ptv,
+                        mem[*idx].b as u8,
+                        mem[*idx].i
+                    );
+                    rung(self.net(inp, false, mem), b, &mut out)
+                }
+                Stmt::Rtrig { idx, clk } => {
+                    let b = format!("{{\"t\":\"R_TRIG\",\"s\":{},\"q\":{}}}", js(&self.vars[*idx].name), mem[*idx].b as u8);
+                    rung(self.net(clk, false, mem), b, &mut out)
+                }
+                Stmt::If(br, other) => {
+                    // IF simple : uniquement des mises à 1 (S) ou à 0 (R)
+                    let mut coils: Vec<String> = Vec::new();
+                    let simple = br.len() == 1
+                        && other.is_empty()
+                        && !br[0].1.is_empty()
+                        && br[0].1.iter().all(|st| match st {
+                            Stmt::Assign(i, Expr::B(v)) if self.vars[*i].kind != Kind::MemInt => {
+                                coils.push(coil(if *v { "S" } else { "R" }, *i));
+                                true
+                            }
+                            _ => false,
+                        });
+                    if simple {
+                        rung(self.net(&br[0].0, false, mem), coils.join(","), &mut out)
+                    } else {
+                        text(self.truth(&br[0].0, mem) as i32, &mut out)
+                    }
+                }
+                _ => text(-1, &mut out),
+            }
+        }
+        out.push(']');
+        out
     }
 }

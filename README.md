@@ -1,4 +1,4 @@
-# LearnI/O
+# Learn I/O
 
 Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec son **propre automate simulé** : aucun matériel, aucune licence, tout dans le navigateur.
 
@@ -9,6 +9,7 @@ Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec s
 - **Construire son usine** sur une grille : convoyeurs avec virages, arrivées de caisses (carton ou métal), bacs, vérins, capteurs optiques et inductifs, butées, boutons et voyants.
 - **La programmer** : chaque pièce crée ses entrées/sorties, et le programme de l'automate (langage proche du SCL de Siemens) se modifie et se recharge à volonté.
 - **La faire tourner** : RUN / STOP, suivi des entrées/sorties en direct, forçage à 0 ou à 1.
+- **La comprendre et la dépanner** : programme affiché en ladder animé, chronogramme des signaux, pause et pas à pas, pannes cachées à retrouver.
 - Partir d'un des cinq modèles, et sauvegarder ou partager une scène sous forme de texte.
 
 Détails, choix et feuille de route : [docs/cadrage.md](docs/cadrage.md).
@@ -32,7 +33,7 @@ Le site ne communique avec rien : pas de serveur, pas de compte, aucun automate 
 
 ## Mentions
 
-LearnI/O est un projet indépendant. Il n'est affilié ni à Real Games (Factory I/O), ni à Siemens. SIMATIC, TIA Portal, PLCSIM et S7 sont des marques de Siemens AG.
+Learn I/O est un projet indépendant. Il n'est affilié ni à Real Games (Factory I/O), ni à Siemens. SIMATIC, TIA Portal, PLCSIM et S7 sont des marques de Siemens AG.
 
 ## Licence
 

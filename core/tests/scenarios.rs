@@ -294,6 +294,7 @@ fn texte_quelconque_ne_fait_jamais_planter() {
             for _ in 0..3 {
                 let _ = p.scan(&mut mem, 10);
             }
+            assert!(p.ladder_json(&mem).starts_with('['));
         }
         let mut sc = String::from("learnio-scene 1\ngrid 8 6\n");
         for _ in 0..next(60) {
@@ -311,4 +312,94 @@ fn texte_quelconque_ne_fait_jamais_planter() {
             }
         }
     }
+}
+
+#[test]
+fn ladder_du_programme_de_tri() {
+    let mut w = World::new();
+    w.load(TRI).unwrap();
+    w.set_run(true);
+    secs(&mut w, 0.5);
+    let j = w.ladder_json();
+    // 7 instructions : 4 IF simples (S/R) et 3 affectations
+    assert_eq!(j.matches("\"l\":").count(), 7, "{}", j);
+    assert!(j.contains(r#"{"t":"S","s":"MARCHE","v":0}"#), "{}", j);
+    assert!(j.contains(r#"{"t":"R","s":"POUSSE","v":0}"#));
+    // M1 := marche AND NOT pousse AND V1_RENTRE : trois contacts en série, le deuxième à ouverture
+    assert!(j.contains(r#"{"t":"s","k":[{"t":"c","s":"MARCHE","n":0,"v":0},{"t":"c","s":"POUSSE","n":1,"v":1},{"t":"c","s":"V1_RENTRE","n":0,"v":1}]}"#), "{}", j);
+    press(&mut w, 0);
+    secs(&mut w, 0.2);
+    let j = w.ladder_json();
+    assert!(j.contains(r#"{"t":"c","s":"MARCHE","n":0,"v":1}"#));
+    assert!(j.contains(r#"{"t":"=","s":"M1","v":1}"#));
+}
+
+#[test]
+fn ladder_cas_particuliers() {
+    let mut w = World::new();
+    w.load("VAR n : INT; t : TON; f : R_TRIG; a : BOOL; END_VAR\n n := n + 1;\n t(IN := S1 OR NOT (S2 AND a), PT := T#2s);\n f(CLK := t.Q);\n IF n > 3 THEN a := TRUE; ELSE a := FALSE; END_IF;\n M1 := (n MOD 2) = 0 AND (S1 XOR S2);\n H1 := TRUE; V1 := FALSE;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 0.05);
+    let j = w.ladder_json();
+    assert!(j.contains(r#"{"l":2,"e":2,"z":1,"v":-1}"#), "calcul sur un nombre : texte. {}", j);
+    assert!(j.contains(r#""t":"TON","s":"T","pt":2000"#), "{}", j);
+    // S1 OR NOT (S2 AND a) = S1 en parallèle avec (NOT S2) en parallèle avec (NOT a)
+    assert!(j.contains(r#"{"t":"p","k":[{"t":"c","s":"S1","n":0,"v":0},{"t":"c","s":"S2","n":1,"v":1},{"t":"c","s":"A","n":1"#), "{}", j);
+    assert!(j.contains(r#"{"t":"c","s":"T.Q","n":0,"v":0}"#));
+    assert!(j.contains(r#"{"l":5,"e":5,"z":1,"v":"#), "IF avec ELSE : texte");
+    assert!(j.contains(r#"{"t":"x","s":"(N MOD 2) = 0","v":"#), "{}", j);
+    assert!(j.contains(r#"{"t":"x","s":"S1 XOR S2","v":0}"#));
+    assert!(j.contains(r#"{"t":"w"}"#) && j.contains(r#"{"t":"x","s":"FALSE","v":0}"#));
+}
+
+#[test]
+fn pannes_cachees() {
+    let mut w = World::new();
+    w.load(TRI).unwrap();
+    w.set_run(true);
+    // Moteur en panne : la sortie M1 est à 1, mais aucune caisse n'avance.
+    w.set_fault(w.io_index("M1").unwrap(), 1);
+    press(&mut w, 0);
+    secs(&mut w, 15.0);
+    assert!(w.io("M1"), "l'automate commande bien le moteur");
+    assert_eq!(w.sim.sorted(), 0);
+    assert!(w.sim.boxes.iter().all(|b| b.x < 2.0), "les caisses restent au départ");
+    w.clear_faults();
+    secs(&mut w, 15.0);
+    assert!(w.sim.sorted() >= 1, "réparé : le tri reprend");
+    // Capteur S2 collé à 0 : les caisses ne sont plus vues, elles tombent au bout.
+    w.set_fault(w.io_index("S2").unwrap(), 1);
+    let lost = w.sim.lost;
+    secs(&mut w, 20.0);
+    assert!(!w.io("S2"));
+    assert!(w.sim.lost > lost);
+    // La remise à zéro ne répare pas la panne ; changer de scène, si.
+    w.reset();
+    press(&mut w, 0);
+    secs(&mut w, 20.0);
+    assert_eq!(w.sim.sorted(), 0);
+    w.load_scene(include_str!("../../docs/modeles/tri.scene.txt")).unwrap();
+    w.load(TRI).unwrap();
+    w.set_run(true);
+    press(&mut w, 0);
+    secs(&mut w, 20.0);
+    assert!(w.sim.sorted() >= 1);
+}
+
+#[test]
+fn historique_des_signaux() {
+    let mut w = World::new();
+    w.load(TRI).unwrap();
+    w.set_run(true);
+    secs(&mut w, 1.0);
+    press(&mut w, 0);
+    secs(&mut w, 1.0);
+    let h: Vec<u64> = w.history(10_000).copied().collect();
+    assert_eq!(h.len(), 220);
+    let bit = |m: u64, name: &str| m >> w.io_index(name).unwrap() & 1 == 1;
+    assert!(!bit(h[50], "M1") && bit(h[219], "M1"), "M1 passe à 1 après l'appui");
+    assert!(bit(h[105], "BP_MARCHE") && !bit(h[219], "BP_MARCHE"), "l'appui est visible, puis relâché");
+    assert_eq!(w.history(50).count(), 50);
+    secs(&mut w, 40.0);
+    assert_eq!(w.history(10_000).count(), 3000, "30 secondes au plus");
 }

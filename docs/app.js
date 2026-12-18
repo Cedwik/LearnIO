@@ -1,9 +1,9 @@
-// LearnI/O : interface web. Toute la logique (automate simulé, physique de la
+// Learn I/O : interface web. Toute la logique (automate simulé, physique de la
 // scène, vérification des textes) est dans le cœur Rust compilé en WebAssembly ;
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.2.2', BUILD = '18/12/2026 16:27'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.3.0', BUILD = '18/12/2026 16:35'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -128,6 +128,7 @@
 
   // ---------- Synchronisation avec le cœur ----------
   let mode = 'sim', wantRun = true, progOk = false, sel = -1;
+  let loadedSrc = '', paused = false, speed = 1, fault = null, fFound = 0, fTotal = 0, fTries = 0;
   const src = $('src');
   function compile(announce) {
     const [ok, msg] = send(X.load, src.value);
@@ -135,7 +136,7 @@
     const m = $('loadMsg');
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
-    if (ok) store.set(K_PROG, src.value);
+    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
     return [ok, msg];
@@ -148,7 +149,7 @@
     IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10) }; });
     scene.parts.forEach((p) => { if (p.t === 'conv') delete p.name; });
     IO.forEach((d) => { if (d.kind === 'motor' && scene.parts[d.part]) scene.parts[d.part].name = d.name; });
-    indexScene(); layout(); buildTables(); buildDesk(); buildDeskList(); refreshInspector();
+    indexScene(); layout(); buildTables(); buildDesk(); buildDeskList(); refreshInspector(); endFault('');
     const text = toText(scene);
     $('sceneText').value = text; store.set(K_SCENE, text);
     $('gridSize').value = scene.w + 'x' + scene.h;
@@ -393,6 +394,8 @@
       $(v.input ? 'ins' : 'outs').appendChild(row);
       rows.push({ val, fb });
     });
+    const fg = $('fGuess'); fg.textContent = '';
+    IO.forEach((d, i) => { if (d.kind !== 'lamp') { const o = mk('option', null, d.name + ' (' + (KIND_TXT[d.kind] || 'capteur').toLowerCase() + ')'); o.value = String(i); fg.appendChild(o); } });
     for (const id of ['ins', 'outs']) if (!$(id).childElementCount) $(id).appendChild(mk('p', 'sub', 'Aucune pour le moment.'));
   }
 
@@ -698,13 +701,211 @@
   mSel.addEventListener('change', disarmModel);
 
   // ---------- Commandes de l'automate et onglets ----------
+  const TABS = ['prog', 'lad', 'vars', 'chrono', 'fault', 'help'];
+  // Pas à pas : pause, vitesse réduite, un cycle à la fois.
+  function setPaused(v) { paused = v; $('bPause').setAttribute('aria-pressed', v); $('bPause').textContent = v ? 'Reprendre' : 'Pause'; }
+  $('bPause').addEventListener('click', () => setPaused(!paused));
+  $('bStep').addEventListener('click', () => { if (mode !== 'sim') return; setPaused(true); X.step(10); });
+  $('speed').addEventListener('change', () => { const v = parseFloat($('speed').value); speed = v > 0 && v <= 1 ? v : 1; });
+
+  // ---------- Mode dépannage ----------
+  const FTXT = {
+    sens: ['Le capteur {n} reste à 0 : il ne voit plus les caisses (capteur hors service ou fil coupé).', 'Le capteur {n} reste à 1 même sans caisse (capteur encrassé ou court-circuit).'],
+    rentre: ['Le capteur de position {n} reste à 0 : l\'automate ne sait plus que le vérin est rentré.', 'Le capteur de position {n} reste à 1, même vérin sorti.'],
+    sorti: ['Le capteur de position {n} reste à 0 : l\'automate ne voit jamais le vérin arriver au bout.', 'Le capteur de position {n} reste à 1, même vérin rentré.'],
+    btn: ['Le bouton {n} ne transmet plus rien (contact ou fil coupé).', 'Le bouton {n} est resté collé à 1.'],
+    motor: ['Le moteur {n} ne tourne pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'Le moteur {n} tourne en permanence, même sortie à 0 (contacteur collé).'],
+    push: ['Le vérin {n} ne sort pas alors que sa sortie est à 1 (distributeur ou air comprimé).', 'Le vérin {n} reste sorti, même sortie à 0 (distributeur bloqué).'],
+    stop: ['La butée {n} ne se lève pas alors que sa sortie est à 1.', 'La butée {n} reste levée, même sortie à 0.'],
+  };
+  const fExplain = () => (FTXT[IO[fault.i].kind] || ['', ''])[fault.kind - 1].replace('{n}', IO[fault.i].name);
+  function fScore() { $('fScore').textContent = fTotal ? 'Pannes trouvées : ' + fFound + ' sur ' + fTotal + '.' : ''; }
+  function endFault(msg) {
+    X.clear_faults(); fault = null;
+    $('fPlay').hidden = true; $('fNew').textContent = 'Créer une panne cachée';
+    $('fMsg').textContent = msg; $('fMsg').className = '';
+    fScore();
+  }
+  $('fNew').addEventListener('click', () => {
+    const cand = IO.map((d, i) => i).filter((i) => FTXT[IO[i].kind]);
+    if (!cand.length) { $('fMsg').textContent = "Cette scène n'a rien qui puisse tomber en panne."; return; }
+    if (fault) fTotal--; // une panne remplacée sans réponse ne compte pas
+    X.clear_faults();
+    const i = cand[Math.floor(Math.random() * cand.length)];
+    const k = IO[i].kind;
+    // Le plus souvent « ne répond plus » ; parfois « resté collé ».
+    const kind = (k === 'btn' || Math.random() < 0.7) ? 1 : 2;
+    fault = { i, kind }; fTries = 0; fTotal++;
+    X.set_fault(i, kind);
+    $('fPlay').hidden = false; $('fNew').textContent = 'Changer de panne';
+    $('fMsg').textContent = "Une panne est en place. Faites tourner l'usine et observez."; $('fMsg').className = '';
+    fScore();
+  });
+  $('fCheck').addEventListener('click', () => {
+    if (!fault) return;
+    const gi = parseInt($('fGuess').value, 10);
+    if (gi === fault.i) { fFound++; const e = fExplain(); endFault('Bien vu. ' + e + ' La panne est réparée.'); $('fMsg').className = 'okmsg'; return; }
+    fTries++;
+    const hint = fTries === 1 ? "Indice : comparez ce que montre la scène avec les valeurs de l'onglet Variables."
+      : 'Indice : la panne touche ' + (IO[fault.i].input ? "une entrée (ce que l'automate lit)." : "une sortie (ce que l'automate commande).");
+    $('fMsg').textContent = "Ce n'est pas " + (IO[gi] ? IO[gi].name : 'cet élément') + '. ' + hint; $('fMsg').className = 'err';
+  });
+  $('fGive').addEventListener('click', () => { if (fault) endFault('Réponse : ' + fExplain() + ' La panne est réparée.'); });
+
+  // ---------- Vue ladder ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const CW = 86, CH = 50, RX = 34, ON = '#4ccb7f', OFF = '#5b6573', TXT = '#e6e9ed';
+  let ladLast = null;
+  function renderLadder() {
+    X.ladder_dump();
+    const raw = out();
+    if (raw === ladLast) return;
+    ladLast = raw;
+    let rungs;
+    try { rungs = JSON.parse(raw); } catch (e) { return; }
+    const svg = $('lad');
+    svg.textContent = '';
+    const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+    const wire = (x1, y1, x2, y2, on) => add('line', { x1, y1, x2, y2, stroke: on ? ON : OFF, 'stroke-width': on ? 2.5 : 1.5 });
+    const label = (x, y, t, color, size) => { const s = String(t); const e = add('text', { x, y, 'text-anchor': 'middle', fill: color || TXT, 'font-size': size || 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, s.length > 12 ? s.slice(0, 11) + '…' : s); if (s.length > 12) { const tt = document.createElementNS(NS, 'title'); tt.textContent = s; e.appendChild(tt); } return e; };
+    const size = (n) => {
+      if (n.t === 'c') return { w: 1, h: 1 };
+      if (n.t === 'x') return { w: Math.max(1, Math.ceil((n.s.length * 6.8 + 30) / CW)), h: 1 };
+      if (n.t === 'w') return { w: 0, h: 1 };
+      const k = (n.k || []).map(size);
+      return n.t === 's' ? { w: k.reduce((a, b) => a + b.w, 0), h: k.reduce((a, b) => Math.max(a, b.h), 1) }
+        : { w: k.reduce((a, b) => Math.max(a, b.w), 0), h: k.reduce((a, b) => a + b.h, 0) };
+    };
+    // Dessine un réseau dans la largeur donnée ; renvoie vrai si le courant en sort.
+    const draw = (n, x, y, w, pin) => {
+      const wy = y + 30;
+      if (n.t === 'c') {
+        wire(x, wy, x + 30, wy, pin);
+        const col = n.v ? ON : OFF;
+        add('line', { x1: x + 30, y1: wy - 11, x2: x + 30, y2: wy + 11, stroke: col, 'stroke-width': 3 });
+        add('line', { x1: x + 56, y1: wy - 11, x2: x + 56, y2: wy + 11, stroke: col, 'stroke-width': 3 });
+        if (n.n) add('line', { x1: x + 34, y1: wy + 10, x2: x + 52, y2: wy - 10, stroke: col, 'stroke-width': 2 });
+        label(x + 43, y + 13, n.s);
+        const o = pin && !!n.v;
+        wire(x + 56, wy, x + w, wy, o);
+        return o;
+      }
+      if (n.t === 'x') {
+        const bw = size(n).w * CW;
+        wire(x, wy, x + 6, wy, pin);
+        add('rect', { x: x + 6, y: wy - 13, width: bw - 12, height: 26, rx: 4, fill: '#1c2128', stroke: n.v ? ON : OFF, 'stroke-width': n.v ? 2 : 1 });
+        add('text', { x: x + bw / 2, y: wy + 4, 'text-anchor': 'middle', fill: TXT, 'font-size': 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, n.s);
+        const o = pin && !!n.v;
+        wire(x + bw - 6, wy, x + w, wy, o);
+        return o;
+      }
+      if (n.t === 'w') { wire(x, wy, x + w, wy, pin); return pin; }
+      if (n.t === 's') {
+        let cx = x, p = pin;
+        for (const c of n.k) { const cw = size(c).w * CW; p = draw(c, cx, y, cw, p); cx += cw; }
+        if (cx < x + w) wire(cx, wy, x + w, wy, p);
+        return p;
+      }
+      let cy = y, any = false, lastY = wy;
+      for (const c of n.k) { const o = draw(c, x, cy, w, pin); any = any || o; lastY = cy + 30; cy += size(c).h * CH; }
+      wire(x, wy, x, lastY, pin); wire(x + w, wy, x + w, lastY, any);
+      return any;
+    };
+    const cols = Math.max(2, rungs.reduce((m, r) => (r.n ? Math.max(m, size(r.n).w) : m), 0));
+    const ox = RX + cols * CW, right = ox + 2 * CW + 8;
+    const lines = loadedSrc.split('\n');
+    let y = 8;
+    rungs.forEach((r, k) => {
+      label(15, y + 26, k + 1, '#9aa4b2', 12);
+      label(15, y + 39, 'l.' + r.l, '#5b6573', 9);
+      if (r.z) {
+        const txt = lines.slice(r.l - 1, r.e).map((l) => l.trim()).filter(Boolean);
+        const shown = txt.slice(0, 6); if (txt.length > 6) shown.push('…');
+        const h = shown.length * 15 + 14;
+        wire(RX, y + 20, RX + 10, y + 20, true);
+        add('rect', { x: RX + 10, y: y + 4, width: right - RX - 20, height: h, rx: 4, fill: '#161a20', stroke: r.v === 1 ? ON : OFF, 'stroke-dasharray': '4 3' });
+        shown.forEach((t, i) => add('text', { x: RX + 18, y: y + 20 + i * 15, fill: TXT, 'font-size': 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, t.length > 62 ? t.slice(0, 61) + '…' : t));
+        y += Math.max(CH, h + 10);
+        return;
+      }
+      const sz = size(r.n), outs = r.o || [];
+      const p = draw(r.n, RX, y, cols * CW, true);
+      outs.forEach((o, i) => {
+        const oy = y + i * CH, wy = oy + 30;
+        if (i > 0) wire(ox, y + 30, ox, wy, p);
+        if (o.t === 'TON' || o.t === 'R_TRIG') {
+          wire(ox, wy, ox + 6, wy, p);
+          add('rect', { x: ox + 6, y: oy + 6, width: 2 * CW - 12, height: 40, rx: 4, fill: '#1c2128', stroke: o.q ? ON : OFF, 'stroke-width': o.q ? 2 : 1 });
+          label(ox + CW, oy + 22, o.t + ' ' + o.s);
+          label(ox + CW, oy + 38, o.t === 'TON' ? o.et + ' / ' + o.pt + ' ms' : 'front montant', '#9aa4b2', 10);
+          add('circle', { cx: ox + 2 * CW - 16, cy: oy + 16, r: 5, fill: o.q ? ON : '#333b46' });
+        } else {
+          wire(ox, wy, ox + 34, wy, p);
+          const col = p ? ON : OFF;
+          add('path', { d: 'M' + (ox + 40) + ' ' + (wy - 12) + ' q-9 12 0 24 M' + (ox + 62) + ' ' + (wy - 12) + ' q9 12 0 24', fill: 'none', stroke: col, 'stroke-width': 3 });
+          if (o.t !== '=') label(ox + 51, wy + 4, o.t, col, 12);
+          label(ox + 51, oy + 13, o.s);
+          wire(ox + 68, wy, ox + 2 * CW - 34, wy, p);
+          add('rect', { x: ox + 2 * CW - 32, y: wy - 10, width: 20, height: 20, rx: 4, fill: o.v ? ON : '#232a33' });
+          label(ox + 2 * CW - 22, wy + 4, o.v ? '1' : '0', o.v ? '#0c0f12' : TXT, 12);
+        }
+      });
+      y += Math.max(sz.h, outs.length, 1) * CH + 6;
+    });
+    if (!rungs.length) { add('text', { x: RX + 10, y: 30, fill: '#9aa4b2', 'font-size': 13 }, 'Aucune instruction dans le programme chargé.'); y = 50; }
+    add('line', { x1: RX, y1: 4, x2: RX, y2: y, stroke: ON, 'stroke-width': 3 });
+    add('line', { x1: right, y1: 4, x2: right, y2: y, stroke: OFF, 'stroke-width': 3 });
+    svg.setAttribute('width', right + 12); svg.setAttribute('height', y + 6);
+    svg.setAttribute('viewBox', '0 0 ' + (right + 12) + ' ' + (y + 6));
+  }
+
+  // ---------- Chronogramme ----------
+  function renderChrono() {
+    const c = $('chrono'), g2 = c.getContext('2d');
+    const n = parseInt($('chWin').value, 10) || 1000;
+    const count = X.hist_dump(n);
+    const ptr = X.hist_ptr();
+    const data = new Uint32Array(X.memory.buffer, ptr, count * 2);
+    const LBL = 98, RH = 22, W = Math.max(300, c.parentNode.clientWidth - 2), H = Math.max(1, IO.length) * RH + 22;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + 'px'; c.style.height = H + 'px'; }
+    g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g2.clearRect(0, 0, W, H);
+    const pw = (W - LBL - 6) / n;
+    g2.font = '11px ui-monospace,Menlo,Consolas,monospace'; g2.textBaseline = 'middle';
+    // Repères de temps : une ligne par seconde
+    g2.strokeStyle = '#222932'; g2.lineWidth = 1; g2.fillStyle = '#5b6573'; g2.textAlign = 'center';
+    for (let t = 0; t <= n; t += 100) {
+      const x = LBL + (n - t) * pw;
+      g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H - 18); g2.stroke();
+      if (t % (n > 1000 ? 500 : 100) === 0) g2.fillText(t === 0 ? '0 s' : '-' + t / 100, x, H - 9);
+    }
+    IO.forEach((d, i) => {
+      const y0 = i * RH, hi = y0 + 5, lo = y0 + RH - 5;
+      g2.textAlign = 'left'; g2.fillStyle = TXT;
+      g2.fillText(d.name.length > 13 ? d.name.slice(0, 12) + '…' : d.name, 4, y0 + RH / 2);
+      g2.strokeStyle = d.input ? '#5aa9ff' : '#f2b53a'; g2.lineWidth = 1.6;
+      g2.beginPath();
+      let prev = -1;
+      for (let k = 0; k < count; k++) {
+        const bit = i < 32 ? (data[k * 2] >>> i) & 1 : (data[k * 2 + 1] >>> (i - 32)) & 1;
+        const x = LBL + (n - count + k) * pw, y = bit ? hi : lo;
+        if (prev < 0) g2.moveTo(x, y); else if (bit !== prev) { g2.lineTo(x, prev ? hi : lo); g2.lineTo(x, y); }
+        prev = bit;
+      }
+      if (prev >= 0) g2.lineTo(LBL + n * pw, prev ? hi : lo);
+      g2.stroke();
+    });
+    if (!IO.length) { g2.fillStyle = '#9aa4b2'; g2.textAlign = 'left'; g2.fillText("Cette scène n'a encore aucune entrée ni sortie.", 8, 12); }
+  }
+
   $('bRun').addEventListener('click', () => { wantRun = true; if (mode === 'sim' && progOk) X.set_run(1); });
   $('bStop').addEventListener('click', () => { wantRun = false; X.set_run(0); });
   $('bReset').addEventListener('click', () => { X.reset(); });
   $('bLoad').addEventListener('click', () => { const [ok] = compile(true); if (!ok) $('loadMsg').textContent += " L'automate est arrêté en attendant la correction."; });
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
-    ['prog', 'vars', 'help'].forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
+    TABS.forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
   }));
   function setMode(m) {
     mode = m;
@@ -730,10 +931,10 @@
   setMode('sim');
 
   // ---------- Boucle d'affichage ----------
-  let last = performance.now(), slow = 0, lastErr = null;
+  let last = performance.now(), slow = 0, fast = 0, lastErr = null;
   function frame(now) {
     const dt = Math.min(100, now - last); last = now;
-    if (mode === 'sim') X.step(dt);
+    if (mode === 'sim' && !paused) X.step(dt * speed);
     const st = state();
     const io = (i) => i >= 0 && st[ST.IO + i] > 0.5;
     const run = st[0] > 0.5, error = st[1] > 0.5;
@@ -742,6 +943,11 @@
     render(st);
     for (const l of lamps) l.el.classList.toggle('on', io(l.i));
 
+    if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
+      fast = now;
+      if (!$('tab-lad').hidden) renderLadder();
+      if (!$('tab-chrono').hidden) renderChrono();
+    }
     if (now - slow > 200) { // les panneaux : 5 fois par seconde suffisent
       slow = now;
       $('cSorted').textContent = Math.round(st[3]);
@@ -776,6 +982,7 @@
       if (mode === 'edit') { s = "Mode Édition : l'usine est à l'arrêt. Revenez en Simulation pour la faire tourner."; c = '#f2b53a'; }
       else if (error) { s = "L'automate s'est arrêté sur une erreur. Corrigez le programme, puis touchez RUN."; c = '#ff6b5e'; }
       else if (!progOk) { s = "Le programme contient une erreur : voir l'onglet Programme."; c = '#ff6b5e'; }
+      else if (paused && run) { s = 'Simulation en pause. « +1 cycle » avance d\'un seul cycle de 10 ms.'; c = '#f2b53a'; }
       else if (!run) { s = forced ? 'Automate en STOP : vous pilotez à la main avec les forçages.' : 'Automate en STOP : toutes les sorties sont à 0. Touchez RUN.'; c = '#f2b53a'; }
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
       else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";

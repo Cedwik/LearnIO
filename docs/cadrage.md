@@ -1,10 +1,10 @@
-# LearnI/O : document de cadrage
+# Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.2, éditeur d'usine). LearnI/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.3, outils de diagnostic). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
-Nom affiché : **LearnI/O**. Le dépôt et les adresses gardent « LearnIO », la barre oblique n'y étant pas permise.
+Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO », la barre oblique n'y étant pas permise.
 
 Un simulateur d'usine **libre**, pour apprendre la programmation d'automates sans aucun matériel ni licence : on écrit un programme, l'automate simulé l'exécute, et l'usine réagit à l'écran.
 
@@ -12,13 +12,17 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.2)
+## 2. Ce qui existe (version 0.3)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
 - **Automate simulé** : RUN, STOP, remise à zéro, voyants RUN / STOP / ERREUR, cycle de 10 ms.
 - **Programme modifiable**, dans un langage proche du SCL de Siemens.
 - **Table des variables** : valeurs en direct et forçage de chaque entrée et sortie.
+- **Vue ladder animée** : le programme chargé est affiché en schéma à contacts, avec en vert ce qui laisse passer le courant. Lecture seule. Les instructions sans équivalent simple (calculs, IF avec ELSE) apparaissent en texte.
+- **Chronogramme** : tous les signaux enregistrés à chaque cycle, sur 5, 10 ou 30 secondes.
+- **Pas à pas** : pause, vitesse réduite jusqu'à ÷ 10, avance d'un seul cycle.
+- **Mode dépannage** : une panne cachée (capteur ou bouton bloqué, moteur, vérin ou butée qui ne répond plus ou reste collé) à retrouver, avec indices et score.
 - **Cinq modèles** prêts à l'emploi (scène + programme), dont un tri du métal avec capteur inductif, virage et deux bacs.
 
 ### Les pièces
@@ -100,13 +104,13 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 |---|---|
 | 0.1 (fait) | Simulateur web : scène de tri, automate simulé, programme modifiable, forçage |
 | 0.2 (fait) | Éditeur d'usine : pièces sur une grille, virages, capteur inductif, butée, pupitre configurable, modèles, sauvegarde, navigation tactile (déplacer, zoomer, tourner) |
-| 0.3 | Lot diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
+| 0.3 (fait) | Diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
 | 0.4 | Variateurs et analogique : mot de commande et mot d'état (profil PROFIdrive), consigne de vitesse, capteurs analogiques, profils de comportement par type de matériel |
 | 0.5 | Éditeur ladder, GRAFCET, exercices guidés, schéma de câblage, export SCL vers TIA Portal |
 | 0.6 | Application de bureau sur le même cœur, pilotes Modbus TCP puis S7comm |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 
-Marques de matériel : LearnI/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
+Marques de matériel : Learn I/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
 
 ## 8. Questions ouvertes
 

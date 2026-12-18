@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>LearnI/O : simulateur d'usine et d'automate</title>
+<title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#14181d;--panel:#1c2128;--line:#2c333d;--btn:#232a33;--txt:#e6e9ed;--mut:#9aa4b2;--amber:#f2b53a;--green:#4ccb7f;--red:#ff6b5e}
@@ -76,8 +76,13 @@ select{min-height:44px;border:1px solid var(--line);border-radius:8px;background
 #ledErr.on i{background:var(--red);box-shadow:0 0 10px var(--red)}
 #bRun[aria-pressed=true]{background:var(--green);color:#0c0f12;border-color:var(--green);font-weight:700}
 #bStop[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
-.tabs{display:flex;gap:6px}
-.tabs button{flex:1}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button{flex:1 1 30%;padding:0 6px}
+.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:8px;background:#0f1216}
+#lad{display:block}
+#chrono{display:block}
+.speed{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#bPause[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
 .tabs button[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 textarea{width:100%;min-height:320px;resize:vertical;background:#0f1216;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13.5px;line-height:1.5;tab-size:2;white-space:pre;overflow:auto}
 #sceneText{min-height:160px}
@@ -102,7 +107,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </head>
 <body>
 <header>
-<div class="logo"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="6" fill="#f2b53a"/><path d="M8 8v12h6M18 8v12" stroke="#14181d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>LearnI/O</div>
+<div class="logo"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="6" fill="#f2b53a"/><path d="M8 8v12h6M18 8v12" stroke="#14181d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Learn I/O</div>
 <span class="sub mono" id="ver"></span>
 <div class="sp"></div>
 <div class="seg" role="group" aria-label="Mode">
@@ -192,13 +197,22 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <button id="bStop" aria-pressed="true">STOP</button>
 <button id="bReset">Remise à zéro</button>
 </div>
+<div class="speed" role="group" aria-label="Vitesse de la simulation">
+<button id="bPause" aria-pressed="false">Pause</button>
+<button id="bStep">+1 cycle</button>
+<label for="speed" class="sub">Vitesse</label>
+<select id="speed"><option value="1">normale</option><option value="0.5">÷ 2</option><option value="0.25">÷ 4</option><option value="0.1">÷ 10</option></select>
+</div>
 <p class="sub">Cycle de 10 ms · cycle n° <span id="scan" class="mono">0</span></p>
 <p class="err" id="plcErr" role="alert" hidden></p>
 </div>
 
 <div class="tabs" role="group" aria-label="Panneaux">
 <button data-tab="prog" aria-pressed="true">Programme</button>
+<button data-tab="lad" aria-pressed="false">Ladder</button>
 <button data-tab="vars" aria-pressed="false">Variables</button>
+<button data-tab="chrono" aria-pressed="false">Chronogramme</button>
+<button data-tab="fault" aria-pressed="false">Dépannage</button>
 <button data-tab="help" aria-pressed="false">Aide</button>
 </div>
 
@@ -207,6 +221,31 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="16000"></textarea>
 <div class="row"><button class="primary" id="bLoad">Charger dans l'automate</button></div>
 <p id="loadMsg" role="status"></p>
+</div>
+
+<div class="card" id="tab-lad" hidden>
+<p class="sub">Le programme chargé, vu en schéma à contacts. En vert : ce qui laisse passer le courant en ce moment. Lecture seule pour l'instant.</p>
+<div class="scroll"><svg id="lad" role="img" aria-label="Programme en schéma à contacts"></svg></div>
+<p class="sub">Contact <b class="mono">┤ ├</b> : passant quand la variable est à 1. Contact <b class="mono">┤/├</b> : passant quand elle est à 0. Bobine <b class="mono">( )</b> : écrit la variable ; <b class="mono">(S)</b> la met à 1, <b class="mono">(R)</b> la remet à 0.</p>
+</div>
+
+<div class="card" id="tab-chrono" hidden>
+<div class="row"><label for="chWin" class="sub">Durée affichée</label><select id="chWin"><option value="500">5 secondes</option><option value="1000" selected>10 secondes</option><option value="3000">30 secondes</option></select></div>
+<div class="scroll"><canvas id="chrono" role="img" aria-label="Chronogramme des entrées et sorties"></canvas></div>
+<p class="sub">Chaque ligne est une entrée (bleu) ou une sortie (orange), enregistrée à chaque cycle. Le présent est à droite. Mettez en Pause pour lire tranquillement.</p>
+</div>
+
+<div class="card" id="tab-fault" hidden>
+<h2>Mode dépannage</h2>
+<p>Le simulateur cache une panne dans l'usine : un capteur, un bouton, un moteur ou un vérin. À vous de trouver lequel, comme sur une vraie machine.</p>
+<div class="row"><button class="primary" id="fNew">Créer une panne cachée</button></div>
+<div id="fPlay" hidden>
+<div class="row"><label for="fGuess">L'élément en panne est</label><select id="fGuess"></select></div>
+<div class="row" style="margin-top:10px"><button id="fCheck">Vérifier</button><button id="fGive">Voir la réponse</button></div>
+</div>
+<p id="fMsg" role="status"></p>
+<p class="sub" id="fScore"></p>
+<p class="sub">Méthode : comparez ce que vous <b>voyez</b> dans la scène avec ce que l'automate <b>lit</b> (onglet Variables) et <b>commande</b>. Le ladder montre où le courant s'arrête, le chronogramme montre ce qui a changé et quand.</p>
 </div>
 
 <div class="card" id="tab-vars" hidden>
@@ -230,6 +269,13 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Un doigt (ou la souris) : déplacer la vue. En Édition, c'est l'outil <b>Sélection</b> qui déplace.</li>
 <li>Deux doigts : écarter pour zoomer, tourner les doigts pour pivoter la vue d'un quart de tour. À la souris : la molette et les boutons sous la scène.</li>
 <li><b>Recentrer</b> remet la vue de départ.</li>
+</ul>
+<h3>Comprendre et dépanner</h3>
+<ul>
+<li><b>Ladder</b> : le programme en schéma à contacts, avec le courant en vert, en direct.</li>
+<li><b>Chronogramme</b> : l'enregistrement de tous les signaux, cycle par cycle.</li>
+<li><b>Pause</b>, <b>+1 cycle</b> et la vitesse réduite permettent de suivre l'automate pas à pas.</li>
+<li><b>Dépannage</b> : une panne cachée à retrouver.</li>
 </ul>
 <h3>Construire son usine (mode Édition)</h3>
 <ul>
@@ -264,7 +310,7 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </div>
 </section>
 </div>
-<footer>LearnI/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.2.2"></script>
+<footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
+<script src="app.js?v=0.3.0"></script>
 </body>
 </html>

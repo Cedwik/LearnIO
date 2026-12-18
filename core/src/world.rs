@@ -17,6 +17,9 @@ pub const STATE_LEN: usize = ST_BOXES + MAX_BOXES * BOX_FIELDS;
 
 const DEFAULT_SCENE: &str = include_str!("../../docs/modeles/tri.scene.txt");
 
+/// Nombre de cycles gardés en mémoire pour le chronogramme (30 secondes).
+pub const HIST_LEN: usize = 3000;
+
 pub struct World {
     pub lay: Layout,
     pub sim: Sim,
@@ -34,6 +37,11 @@ pub struct World {
     motors: Vec<bool>,
     push: Vec<bool>,
     stops: Vec<bool>,
+    /// Pannes simulées, par entrée/sortie. 0 : aucune, 1 : bloquée à 0, 2 : bloquée à 1.
+    /// Pour une sortie, c'est l'actionneur qui est en panne : la sortie de l'automate reste visible telle quelle.
+    faults: Vec<u8>,
+    /// Historique des entrées/sorties : un masque de bits par cycle.
+    hist: std::collections::VecDeque<u64>,
 }
 
 impl World {
@@ -52,6 +60,8 @@ impl World {
             motors: vec![false; lay.n_runs],
             push: vec![false; lay.n_pushers()],
             stops: vec![false; lay.n_stops()],
+            faults: vec![0; n],
+            hist: std::collections::VecDeque::with_capacity(HIST_LEN),
             sim,
             lay,
             prog: None,
@@ -122,12 +132,42 @@ impl World {
         self.error = None;
         self.scans = 0;
         self.acc_ms = 0.0;
+        self.hist.clear();
         self.write_state();
     }
 
     pub fn set_button(&mut self, i: usize, on: bool) {
         if let Some(b) = self.buttons.get_mut(i) {
             *b = on;
+        }
+    }
+
+    /// Crée ou retire une panne cachée sur une entrée/sortie.
+    pub fn set_fault(&mut self, i: usize, kind: u8) {
+        if kind <= 2 {
+            if let Some(f) = self.faults.get_mut(i) {
+                *f = kind;
+            }
+        }
+    }
+
+    pub fn clear_faults(&mut self) {
+        for f in self.faults.iter_mut() {
+            *f = 0;
+        }
+    }
+
+    /// Les `n` derniers cycles de l'historique, du plus ancien au plus récent.
+    pub fn history(&self, n: usize) -> impl Iterator<Item = &u64> {
+        let skip = self.hist.len().saturating_sub(n);
+        self.hist.iter().skip(skip)
+    }
+
+    /// Le programme en schéma à contacts (JSON), avec l'état courant.
+    pub fn ladder_json(&self) -> String {
+        match &self.prog {
+            Some(p) => p.ladder_json(&self.mem),
+            None => "[]".to_string(),
         }
     }
 
@@ -179,7 +219,12 @@ impl World {
                     self.buttons.get(kb - 1).copied().unwrap_or(false)
                 }
             };
-            self.mem[i].b = v;
+            // Panne d'un capteur ou d'un bouton : l'automate ne reçoit plus la bonne valeur.
+            self.mem[i].b = match self.faults[i] {
+                1 => false,
+                2 => true,
+                _ => v,
+            };
         }
         self.apply_forces(true);
         // 2. Exécution du programme
@@ -203,8 +248,23 @@ impl World {
         self.apply_forces(false);
         // 4. La scène réagit
         let (mut km, mut kv, mut kt) = (0usize, 0usize, 0usize);
+        let mut mask = 0u64;
+        for i in 0..n_io {
+            if self.mem[i].b {
+                mask |= 1u64 << i;
+            }
+        }
+        if self.hist.len() >= HIST_LEN {
+            self.hist.pop_front();
+        }
+        self.hist.push_back(mask);
         for i in self.lay.n_inputs..n_io {
-            let v = self.mem[i].b;
+            // Panne d'un actionneur : la sortie est bien commandée, mais rien ne se passe (ou il reste collé).
+            let v = match self.faults[i] {
+                1 => false,
+                2 => true,
+                _ => self.mem[i].b,
+            };
             match self.lay.io[i].kind {
                 "motor" => {
                     self.motors[km] = v;
