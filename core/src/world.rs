@@ -125,7 +125,7 @@ enum Goal {
     Sorted(Cmp, u32),
     /// Caisses tombées par terre.
     Lost(Cmp, u32),
-    /// Caisses d'une matière (0 carton, 1 métal) dans le bac n° `usize`.
+    /// Caisses d'une matière (0 carton, 1 métal) ou d'une taille (2 petite, 3 moyenne, 4 grande) dans le bac n° `usize`.
     Bin(usize, usize, Cmp, u32),
     /// Le tout ou rien n° `usize` a été vu à 1.
     Seen(usize),
@@ -393,7 +393,10 @@ impl World {
                     let m = match t.get(2).copied() {
                         Some("carton") => 0,
                         Some("metal") => 1,
-                        _ => return bad("matière attendue : carton ou metal"),
+                        Some("petit") => 2,
+                        Some("moyen") => 3,
+                        Some("grand") => 4,
+                        _ => return bad("matière ou taille attendue : carton, metal, petit, moyen ou grand"),
                     };
                     let (c, v) = cmp(3)?;
                     Goal::Bin(k, m, c, v)
@@ -439,7 +442,7 @@ impl World {
                 && match *g {
                     Goal::Sorted(c, v) => c.test(self.sim.sorted(), v),
                     Goal::Lost(c, v) => c.test(self.sim.lost, v),
-                    Goal::Bin(b, m, c, v) => c.test(self.sim.bins[b][m], v),
+                    Goal::Bin(b, m, c, v) => c.test(if m < 2 { self.sim.bins[b][m] } else { self.sim.bin_sizes[b][m - 2] }, v),
                     Goal::Seen(_) | Goal::Reach(_, _) => self.goal_done[k],
                 };
             s.push(if ok { '1' } else { '0' });
@@ -693,7 +696,8 @@ impl World {
             st[o + 1] = b.y;
             st[o + 2] = b.z;
             st[o + 3] = if b.state == BoxState::On { 1.0 } else { (1.2 - b.t).clamp(0.0, 0.4) / 0.4 };
-            st[o + 4] = if b.mat == Mat::Metal { 1.0 } else { 0.0 };
+            // Matière (bit 0 : métal) et taille (0 petite, 1 moyenne, 2 grande) dans le même nombre.
+            st[o + 4] = (if b.mat == Mat::Metal { 1.0 } else { 0.0 }) + 2.0 * b.size.min(2) as f32;
         }
     }
 

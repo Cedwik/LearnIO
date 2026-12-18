@@ -246,6 +246,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p id="inspType"></p>
 <div class="row" id="inspNameRow"><label for="inspName">Nom dans le programme</label><input type="text" id="inspName" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
 <div class="row" id="inspKindRow"><label for="inspKind">Réglage</label><select id="inspKind"></select></div>
+<div class="row" id="inspLvlRow"><label for="inspLvl" id="inspLvlLbl">Hauteur</label><select id="inspLvl"></select></div>
 <div class="row" id="inspNfRow"><label class="chk"><input type="checkbox" id="inspNf">Contact inversé (NF) : à 1 quand il ne voit rien</label></div>
 <p class="sub" id="inspNote"></p>
 <div class="row">
@@ -452,9 +453,15 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Tailles de caisses et cellules en hauteur</h3>
+<ul>
+<li>En mode Édition, touchez une <b>arrivée de caisses</b> pour choisir la taille : petites, moyennes, grandes, ou variées au hasard.</li>
+<li>Une <b>cellule</b> se règle sur trois hauteurs. Basse : elle voit toutes les caisses. Moyenne : les moyennes et les grandes. Haute : les grandes seulement.</li>
+<li>On peut monter jusqu'à trois cellules sur la même case, une par hauteur : reposez un capteur sur une case qui en a déjà un. Avec l'outil Sélection, touchez plusieurs fois la case pour passer de l'une à l'autre.</li>
+</ul>
 <h3>Exercices et câblage</h3>
 <ul>
-<li>Onglet <b>Exercices</b> : cinq exercices, du plus simple au variateur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
+<li>Onglet <b>Exercices</b> : six exercices, du plus simple au tri par hauteur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
 <li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
 </ul>
 <h3>Ladder et GRAFCET</h3>
@@ -489,6 +496,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.7.0"></script>
+<script src="app.js?v=0.8.0"></script>
 </body>
 </html>

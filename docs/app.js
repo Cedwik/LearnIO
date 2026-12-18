@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.7.0', BUILD = '18/12/2026 18:27'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.8.0', BUILD = '18/12/2026 18:55'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -19,6 +19,7 @@
     ['compteur', 'Une caisse sur deux, compteur', 'tri', 'compteur'],
     ['metal', 'Tri du métal : capteur inductif, virage, 2 bacs', 'metal', 'metal'],
     ['variateur', 'Variateur : vitesse au potentiomètre, laser de distance', 'variateur', 'variateur'],
+    ['hauteur', 'Tri par hauteur : trois tailles de caisses, cellules superposées', 'hauteur', 'hauteur'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -57,9 +58,9 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
-    [1, 2, 3, 4, 5].map((n) => grab('exercices/' + n + '.txt'))));
+    ['tri', 'metal', 'variateur', 'hauteur', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    [1, 2, 3, 4, 5, 6].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -77,10 +78,10 @@
     const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
     for (const p of sc.parts) {
       if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : ''));
-      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind);
+      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : ''));
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
-      else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : ''));
+      else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : '') + (p.lvl && p.lvl !== 'bas' && p.kind !== 'las' ? ' ' + p.lvl : ''));
       else if (p.t === 'vfd') L.push('vfd ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.ramp || 2000));
       else if (p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
       else if (p.t === 'stop') L.push('stop ' + p.x + ' ' + p.y + ' ' + p.name);
@@ -99,10 +100,10 @@
       if (!t[0] || t[0][0] === '#') continue;
       if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
       else if (t[0] === 'conv') sc.parts.push({ t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: t[4] ? U(t[4]) : undefined });
-      else if (t[0] === 'src') sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4] });
+      else if (t[0] === 'src') sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4], size: ['petit', 'grand', 'varie'].indexOf(t[5]) >= 0 ? t[5] : 'moyen' });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
-      else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]), nf: t[5] === 'nf' });
+      else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]), nf: t.slice(5).indexOf('nf') >= 0, lvl: t.slice(5).indexOf('haut') >= 0 ? 'haut' : t.slice(5).indexOf('milieu') >= 0 ? 'milieu' : 'bas' });
       else if (t[0] === 'vfd') sc.parts.push({ t: 'vfd', x: n(t[1]), y: n(t[2]), name: U(t[3]), ramp: n(t[4]) || 2000 });
       else if (t[0] === 'pot' || t[0] === 'disp') sc.parts.push({ t: t[0], name: U(t[1]) });
       else if (t[0] === 'stop') sc.parts.push({ t: 'stop', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
@@ -112,12 +113,12 @@
   }
   function indexScene() {
     const { w, h, parts } = scene, N = w * h;
-    grid = new Array(N).fill(-1); sensAt = new Array(N).fill(-1); stopAt = new Array(N).fill(-1); vfdAt = new Array(N).fill(-1);
+    grid = new Array(N).fill(-1); sensAt = Array.from({ length: N }, () => []); stopAt = new Array(N).fill(-1); vfdAt = new Array(N).fill(-1);
     runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1);
     parts.forEach((p, i) => {
       if (p.x == null) return;
       const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g] = i; else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i; else grid[g] = i;
+      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i; else grid[g] = i;
     });
     const beltAt = (x, y, d) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d;
     nRuns = 0;
@@ -370,24 +371,25 @@
       }
       if (p.t === 'sens') {
         // Chaque poteau est dessiné à sa propre profondeur : celui du fond passe derrière la caisse, celui de devant passe devant.
+        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv; // hauteur du faisceau
         const post = (sd, h) => { const x2 = ex + q[0] * sd, y2 = ey + q[1] * sd; return { k: dk(x2, y2), x2, y2, h }; };
         if (p.kind === 'opt') {
-          const a2 = post(-0.5, 1.6), b2 = post(0.5, 1.6), far = a2.k <= b2.k ? a2 : b2, near = far === a2 ? b2 : a2;
+          const a2 = post(-0.5, zb + 0.15), b2 = post(0.5, zb + 0.15), far = a2.k <= b2.k ? a2 : b2, near = far === a2 ? b2 : a2;
           B.push({ k: far.k - 0.02, f: () => {
-            seg([far.x2, far.y2, 1], [far.x2, far.y2, 1.6], '#9aa4b2', 3);
+            seg([far.x2, far.y2, 1], [far.x2, far.y2, zb + 0.15], '#9aa4b2', 3);
             ctx.globalAlpha = on ? 1 : 0.55;
-            seg([far.x2, far.y2, 1.45], [near.x2, near.y2, 1.45], on ? '#4ccb7f' : '#e0584c', 2);
+            seg([far.x2, far.y2, zb], [near.x2, near.y2, zb], on ? '#4ccb7f' : '#e0584c', 2);
             ctx.globalAlpha = 1;
           } });
-          B.push({ k: near.k + 0.02, f: () => seg([near.x2, near.y2, 1], [near.x2, near.y2, 1.6], '#9aa4b2', 3) });
+          B.push({ k: near.k + 0.02, f: () => seg([near.x2, near.y2, 1], [near.x2, near.y2, zb + 0.15], '#9aa4b2', 3) });
         } else {
-          const c2 = post(0.5, 1.55);
+          const c2 = post(0.5, zb);
           B.push({ k: c2.k + (c2.k > dk(ex, ey) ? 0.02 : -0.02), f: () => {
-            seg([c2.x2, c2.y2, 1], [c2.x2, c2.y2, 1.55], '#9aa4b2', 3);
-            seg([c2.x2, c2.y2, 1.55], [ex + q[0] * 0.05, ey + q[1] * 0.05, 1.55], on ? '#4ccb7f' : '#5aa9ff', 6);
+            seg([c2.x2, c2.y2, 1], [c2.x2, c2.y2, zb], '#9aa4b2', 3);
+            seg([c2.x2, c2.y2, zb], [ex + q[0] * 0.05, ey + q[1] * 0.05, zb], on ? '#4ccb7f' : '#5aa9ff', 6);
           } });
         }
-        labels.push({ t: p.name, p: P(ex + q[0] * 0.5, ey + q[1] * 0.5, 2.0), on });
+        labels.push({ t: p.name, p: P(ex + q[0] * 0.5, ey + q[1] * 0.5, 2.25), on, up: lv });
       } else {
         B.push({ k: dk(ex, ey) + 0.28, f: () => {
           const zt = on ? 1.4 : 1.06;
@@ -401,8 +403,8 @@
     // Caisses
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
-      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], m = st[o + 4] > 0.5 ? 1 : 0;
-      B.push({ k: dk(x, y), f: () => { ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - 0.42, y - 0.42, x + 0.42, y + 0.42, z, z + 0.75, C_BOX[m]); ctx.globalAlpha = 1; } });
+      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][code >> 1] || 0.75;
+      B.push({ k: dk(x, y), f: () => { ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - 0.42, y - 0.42, x + 0.42, y + 0.42, z, z + bh, C_BOX[m]); ctx.globalAlpha = 1; } });
     }
     B.sort((a, b) => a.k - b.k);
     for (const it of B) it.f();
@@ -421,7 +423,7 @@
       const tw = ctx.measureText(l.t).width + fs * 0.9, th = fs * 1.5;
       ctx.fillStyle = l.bad ? '#ff6b5e' : l.on ? '#4ccb7f' : '#232a33'; ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = 1;
       // Posée au-dessus de son point d'attache, reliée par un trait : elle ne cache plus la pièce.
-      const cy = l.flat ? l.p[1] : l.p[1] - th / 2 - 9 * px;
+      const cy = l.flat ? l.p[1] : l.p[1] - th / 2 - (9 + 19 * (l.up || 0)) * px; // les cellules superposées ont leurs étiquettes l'une au-dessus de l'autre
       if (!l.flat) { ctx.beginPath(); ctx.moveTo(l.p[0], l.p[1]); ctx.lineTo(l.p[0], cy); ctx.lineWidth = px; ctx.strokeStyle = '#9aa4b2'; ctx.stroke(); }
       ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = px; ctx.globalAlpha = l.on || l.bad ? 1 : 0.85;
       ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, cy - th / 2, tw, th); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
@@ -591,8 +593,9 @@
     return null;
   }
   const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse' };
+  const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
-    const ov = [sensAt[g], stopAt[g], vfdAt[g]].filter((i) => i >= 0);
+    const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
     const kill = (overlaysOnly && ov.length) ? ov : ov.concat(grid[g] >= 0 ? [grid[g]] : []);
     kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1));
     sel = -1;
@@ -604,7 +607,7 @@
     if (tool === 'move') return;
     if (tool === 'sel') {
       if (dragging) return;
-      const here = [sensAt[g], stopAt[g], vfdAt[g], fp].filter((i) => i >= 0);
+      const here = sensAt[g].concat([stopAt[g], vfdAt[g], fp]).filter((i) => i >= 0);
       sel = here.length ? here[(here.indexOf(sel) + 1) % here.length] : -1;
       refreshInspector(); edMsg('');
     } else if (tool === 'conv') {
@@ -637,16 +640,21 @@
     } else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
-      if (sensAt[g] >= 0) { if (parts[sensAt[g]].kind !== tool) edit(() => { parts[sensAt[g]].kind = tool; }); return; }
-      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'las' ? 'LASER' : 'S') }); sel = parts.length - 1; });
+      const cells = sensAt[g];
+      // Un seul capteur d'un autre type : on change son type. Sinon on en ajoute un, à la première hauteur libre.
+      if (cells.length === 1 && parts[cells[0]].kind !== tool) { edit(() => { parts[cells[0]].kind = tool; if (tool === 'las') { parts[cells[0]].lvl = 'bas'; parts[cells[0]].nf = false; } }); return; }
+      const lvl = LEVELS.find((l) => !cells.some((i) => (parts[i].lvl || 'bas') === l));
+      if (!lvl || (cells.length && (tool === 'las' || parts[cells[0]].kind === 'las'))) { edMsg(tool === 'las' || (cells.length && parts[cells[0]].kind === 'las') ? 'Le laser se pose seul sur sa case.' : 'Cette case a déjà ses trois cellules : basse, moyenne et haute.', true); return; }
+      const stacked = cells.length > 0;
+      if (edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'las' ? 'LASER' : 'S'), lvl }); sel = parts.length - 1; }) && stacked) edMsg('Cellule ajoutée au-dessus, à la hauteur « ' + LVL_TXT[lvl] + ' ».', false);
     } else if (tool === 'stop') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
       if (stopAt[g] >= 0) return;
       edit(() => { parts.push({ t: 'stop', x: c.x, y: c.y, name: freeName('B') }); sel = parts.length - 1; });
     } else if (tool === 'erase') {
-      if (fp < 0 && sensAt[g] < 0 && stopAt[g] < 0 && vfdAt[g] < 0) return;
-      edit(() => removeAt(g, !dragging && (sensAt[g] >= 0 || stopAt[g] >= 0 || vfdAt[g] >= 0)));
+      if (fp < 0 && !sensAt[g].length && stopAt[g] < 0 && vfdAt[g] < 0) return;
+      edit(() => removeAt(g, !dragging && (sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0)));
     }
   }
   // ---------- Gestes : déplacer, zoomer, tourner la vue ----------
@@ -750,6 +758,13 @@
     opts.forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; ks.appendChild(o); });
     if (opts.length) ks.value = p.t === 'vfd' ? String(p.ramp || 2000) : p.kind;
     $('inspNfRow').hidden = !(p.t === 'sens' && p.kind !== 'las');
+    const lo = p.t === 'src' ? [['petit', 'Petites caisses'], ['moyen', 'Caisses moyennes'], ['grand', 'Grandes caisses'], ['varie', 'Tailles variées, au hasard']]
+      : p.t === 'sens' && p.kind !== 'las' ? [['bas', 'Cellule basse : voit toutes les caisses'], ['milieu', 'Cellule moyenne : moyennes et grandes'], ['haut', 'Cellule haute : grandes seulement']] : [];
+    const ls = $('inspLvl'); ls.textContent = '';
+    lo.forEach(([v, l]) => { const o = mk('option', null, l); o.value = v; ls.appendChild(o); });
+    $('inspLvlRow').hidden = !lo.length;
+    $('inspLvlLbl').textContent = p.t === 'src' ? 'Taille' : 'Hauteur';
+    if (lo.length) ls.value = p.t === 'src' ? (p.size || 'moyen') : (p.lvl || 'bas');
     $('inspNf').checked = !!p.nf;
     $('inspNote').textContent = p.t === 'vfd' ? 'Ce tronçon est piloté par ' + p.name + '_CMD (mot de commande) et ' + p.name + '_CONS (consigne). Il renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.' : '';
@@ -762,7 +777,8 @@
     if (!target || v === target.name) return;
     if (edit(() => { target.name = v; })) edMsg('Renommé en ' + v + '. Pensez à utiliser ce nom dans le programme.');
   });
-  $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'vfd') p.ramp = parseInt($('inspKind').value, 10) || 2000; else p.kind = $('inspKind').value; }); });
+  $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'vfd') p.ramp = parseInt($('inspKind').value, 10) || 2000; else { p.kind = $('inspKind').value; if (p.t === 'sens' && p.kind === 'las') { p.lvl = 'bas'; p.nf = false; } } }); });
+  $('inspLvl').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'src') p.size = $('inspLvl').value; else if (p.t === 'sens') p.lvl = $('inspLvl').value; }); });
   $('inspNf').addEventListener('change', () => { const p = scene.parts[sel]; if (p && p.t === 'sens') edit(() => { p.nf = $('inspNf').checked; }); });
   $('inspRot').addEventListener('click', () => { const p = scene.parts[sel]; if (p && p.d) edit(() => { p.d = DIRS[(DIRS.indexOf(p.d) + 1) % 4]; }); });
   $('inspDel').addEventListener('click', () => {
@@ -1576,7 +1592,7 @@
     });
     return x.scene && x.labels.length ? x : null;
   }
-  const EXOS = [1, 2, 3, 4, 5].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
+  const EXOS = [1, 2, 3, 4, 5, 6].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
   const exoSel = $('exoSel');
   EXOS.forEach((x, k) => { const o = mk('option', null, x.title); o.value = String(k); exoSel.appendChild(o); });
   let exoKey = '';

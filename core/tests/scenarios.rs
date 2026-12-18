@@ -728,6 +728,7 @@ fn exercices_la_solution_reussit_et_le_depart_non() {
         include_str!("../../docs/exercices/3.txt"),
         include_str!("../../docs/exercices/4.txt"),
         include_str!("../../docs/exercices/5.txt"),
+        include_str!("../../docs/exercices/6.txt"),
     ];
     for (n, f) in files.iter().enumerate() {
         assert!(f.starts_with("titre: "), "exercice {}", n + 1);
@@ -750,4 +751,85 @@ fn exercices_la_solution_reussit_et_le_depart_non() {
         assert_eq!(play(section(f, "solution")), format!("-{}", "1".repeat(n_goals)), "exercice {} : la solution doit réussir", n + 1);
         assert!(play(section(f, "depart")).contains('0'), "exercice {} : le programme de départ ne doit pas réussir", n + 1);
     }
+}
+
+// ----- v0.8 -----
+
+const SC_H: &str = include_str!("../../docs/modeles/hauteur.scene.txt");
+const HAUT: &str = include_str!("../../docs/exemples/hauteur.txt");
+
+#[test]
+fn caisses_de_trois_tailles_et_cellules_a_trois_hauteurs() {
+    let mut w = World::new();
+    w.load_scene(SC_H).unwrap();
+    // Sans programme de tri : on regarde seulement ce que voient les trois cellules superposées.
+    w.load("M1 := TRUE;").unwrap();
+    w.set_run(true);
+    let (mut seen, mut combos) = ([false; 3], std::collections::BTreeSet::new());
+    for _ in 0..12_000 {
+        w.step(10.0);
+        let (b, m, h) = (w.io("S_BAS"), w.io("S_MILIEU"), w.io("S_HAUT"));
+        combos.insert((b, m, h));
+        assert!(!m || b, "une cellule du milieu coupée sans celle du bas");
+        assert!(!h || m, "une cellule du haut coupée sans celle du milieu");
+        // La caisse sous les cellules a bien la taille annoncée
+        if b {
+            let under: Vec<u8> = w.sim.boxes.iter().filter(|c| (c.x - 5.5).abs() < 0.9 && (c.y - 3.5).abs() < 0.3).map(|c| c.size).collect();
+            if under.len() == 1 {
+                assert_eq!((m, h), (under[0] >= 1, under[0] >= 2));
+                seen[under[0] as usize] = true;
+            }
+        }
+    }
+    assert_eq!(seen, [true, true, true], "les trois tailles sont passées");
+    assert_eq!(combos.len(), 4, "rien, petite, moyenne, grande : {:?}", combos);
+    // Le programme du modèle trie les grandes
+    let mut w = World::new();
+    w.load_scene(SC_H).unwrap();
+    w.load(HAUT).unwrap();
+    w.set_run(true);
+    press(&mut w, 0);
+    secs(&mut w, 120.0);
+    assert!(w.sim.bin_sizes[1][2] >= 3, "{:?}", w.sim.bin_sizes);
+    assert_eq!((w.sim.bin_sizes[1][0], w.sim.bin_sizes[1][1], w.sim.bin_sizes[0][2], w.sim.lost), (0, 0, 0, 0), "{:?}", w.sim.bin_sizes);
+    assert!(w.sim.bin_sizes[0][0] >= 1 && w.sim.bin_sizes[0][1] >= 1);
+    // La taille voyage dans le tableau d'état avec la matière
+    let codes: Vec<i32> = (0..24).map(|k| w.state[192 + k * 5 + 4] as i32).collect();
+    assert!(codes.iter().all(|c| (0..6).contains(c)));
+}
+
+#[test]
+fn tailles_fixes_metal_et_inductif_en_hauteur() {
+    let sc = |size: &str, extra: &str| format!("learnio-scene 1\ngrid 8 4\nsrc 0 1 E metal {}\nconv 1 1 E\nconv 2 1 E\nconv 3 1 E\nbin 4 1\nsens 2 1 ind I_BAS\nsens 2 1 ind I_HAUT haut nf\n{}", size, extra);
+    for (size, idx, high) in [("petit", 0usize, false), ("moyen", 1, false), ("grand", 2, true), ("", 1, false)] {
+        let mut w = World::new();
+        w.load_scene(&sc(size, "")).unwrap();
+        w.load("M1 := TRUE;").unwrap();
+        w.set_run(true);
+        let (mut low_seen, mut high_seen) = (false, false);
+        for _ in 0..3000 {
+            w.step(10.0);
+            low_seen |= w.io("I_BAS");
+            high_seen |= !w.io("I_HAUT"); // contact inversé : à 0 quand il voit
+        }
+        assert!(low_seen, "taille {}", size);
+        assert_eq!(high_seen, high, "taille {}", size);
+        assert!(w.sim.bin_sizes[0][idx] >= 3 && w.sim.bin_sizes[0].iter().sum::<u32>() == w.sim.bin_sizes[0][idx]);
+        assert_eq!(w.sim.bins[0][0], 0, "tout est en métal");
+    }
+    let e = |t: &str| Layout::parse(t).unwrap_err();
+    assert!(e(&sc("enorme", "")).contains("taille"));
+    assert!(e(&sc("grand trop", "")).contains("trop"));
+    assert!(e(&sc("", "sens 2 1 opt X\n")).contains("déjà un capteur à cette hauteur"));
+    assert!(e(&sc("", "sens 2 1 opt X haut\n")).contains("déjà un capteur à cette hauteur"));
+    assert!(e(&sc("", "sens 3 1 opt X haut milieu\n")).contains("un capteur s'écrit"));
+    assert!(e(&sc("", "sens 3 1 opt X nf nf\n")).contains("un capteur s'écrit"));
+    assert!(e(&sc("", "sens 3 1 las X haut\n")).contains("un capteur s'écrit"));
+    assert!(e(&sc("", "sens 3 1 opt X tres_haut\n")).contains("un capteur s'écrit"));
+    Layout::parse(&sc("", "sens 2 1 opt X milieu\nsens 3 1 opt Y nf haut\nsens 3 1 opt Z bas nf\n")).unwrap();
+    // Objectifs par taille
+    let mut w = World::new();
+    w.load_scene(SC_H).unwrap();
+    assert!(w.load_goals("bin 1 grand >= 2\nbin 0 petit = 0\nbin 0 moyen <= 3").is_ok());
+    assert!(w.load_goals("bin 1 geant >= 2").unwrap_err().contains("taille"));
 }

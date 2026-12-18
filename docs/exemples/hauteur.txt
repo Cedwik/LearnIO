@@ -1,0 +1,22 @@
+// Tri par hauteur : les grandes caisses sont poussées dans le bac du vérin,
+// les petites et les moyennes continuent jusqu'au bac du bout.
+// Trois cellules sont montées au même endroit, à trois hauteurs :
+//   S_BAS    voit toutes les caisses
+//   S_MILIEU voit les moyennes et les grandes
+//   S_HAUT   ne voit que les grandes
+
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Une grande caisse est devant le vérin : on la pousse
+IF S_HAUT AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+IF V1_SORTI THEN pousse := FALSE; END_IF;
+
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE;
+H1 := marche;

@@ -1,0 +1,68 @@
+titre: 6. Trier par hauteur
+--- enonce
+Les caisses arrivent en trois tailles. Trois cellules sont montées au même endroit, devant le vérin, à trois hauteurs : S_BAS voit toutes les caisses, S_MILIEU voit les moyennes et les grandes, S_HAUT ne voit que les grandes. Poussez les grandes caisses dans le bac du vérin et laissez les autres aller jusqu'au bac du bout.
+--- indice
+C'est l'exercice 3, mais la poussée ne démarre que pour une grande caisse.
+--- indice
+Une grande caisse coupe les trois cellules à la fois : il suffit de regarder S_HAUT.
+--- indice
+Pour aller plus loin : une caisse moyenne, c'est S_MILIEU AND NOT S_HAUT.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton varie
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+conv 8 3 E
+bin 9 3
+push 5 2 S V1
+bin 5 4
+sens 5 3 opt S_BAS
+sens 5 3 opt S_MILIEU milieu
+sens 5 3 opt S_HAUT haut
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp jaune H1
+--- depart
+// Exercice 6 : les grandes caisses dans le bac du vérin.
+// Entrées : BP_MARCHE, BP_ARRET, S_BAS, S_MILIEU, S_HAUT, V1_RENTRE, V1_SORTI. Sorties : M1, V1, H1.
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+--- objectifs
+bin 1 grand >= 2 | Deux grandes caisses sont dans le bac du vérin
+bin 1 petit = 0 | Aucune petite caisse dans le bac du vérin
+bin 1 moyen = 0 | Aucune caisse moyenne dans le bac du vérin
+bin 0 grand = 0 | Aucune grande caisse dans le bac du bout
+sorted >= 6 | Six caisses triées en tout
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Tri par hauteur : les grandes caisses sont poussées dans le bac du vérin,
+// les petites et les moyennes continuent jusqu'au bac du bout.
+// Trois cellules sont montées au même endroit, à trois hauteurs :
+//   S_BAS    voit toutes les caisses
+//   S_MILIEU voit les moyennes et les grandes
+//   S_HAUT   ne voit que les grandes
+
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Une grande caisse est devant le vérin : on la pousse
+IF S_HAUT AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+IF V1_SORTI THEN pousse := FALSE; END_IF;
+
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE;
+H1 := marche;

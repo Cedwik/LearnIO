@@ -118,12 +118,14 @@ pub struct Layout {
     pub w: usize,
     pub h: usize,
     floor: Vec<Option<Floor>>,
-    srcs: Vec<(Cell, SrcKind)>,
+    srcs: Vec<(Cell, SrcKind, u8)>,
     bins: Vec<(i32, i32)>,
     pushers: Vec<Cell>,
     sensors: Vec<(Cell, SensKind)>,
     /// Capteur à contact inversé (normalement fermé)
     sens_nf: Vec<bool>,
+    /// Hauteur de chaque capteur : 0 bas (voit toutes les caisses), 1 milieu (moyennes et grandes), 2 haut (grandes seulement).
+    sens_lvl: Vec<u8>,
     /// Variateurs : (tronçon piloté, durée de rampe en ms)
     pub drives: Vec<(usize, u32)>,
     /// Tronçon de chaque moteur tout ou rien, dans l'ordre des sorties
@@ -180,10 +182,10 @@ impl Layout {
         }
         enum P {
             Conv(Cell, Option<String>),
-            Src(Cell, SrcKind),
+            Src(Cell, SrcKind, u8),
             Bin(i32, i32),
             Push(Cell, String),
-            Sens(i32, i32, SensKind, String, bool),
+            Sens(i32, i32, SensKind, String, bool, u8),
             Vfd(i32, i32, String, u32),
             Pot(String),
             Disp(String),
@@ -266,10 +268,18 @@ impl Layout {
                         Some("mix") => SrcKind::Mix,
                         _ => return err(line, "type de caisses attendu : carton, metal ou mix"),
                     };
-                    if t.len() != 5 {
+                    // Taille des caisses : 0 petite, 1 moyenne, 2 grande, 3 variable (tirée au hasard).
+                    let size = match t.get(5).copied() {
+                        None | Some("moyen") => 1,
+                        Some("petit") => 0,
+                        Some("grand") => 2,
+                        Some("varie") => 3,
+                        _ => return err(line, "taille de caisses attendue : petit, moyen, grand ou varie"),
+                    };
+                    if t.len() > 6 {
                         return err(line, "trop d'éléments sur la ligne");
                     }
-                    P::Src(Cell { x, y, d }, k)
+                    P::Src(Cell { x, y, d }, k, size)
                 }
                 "bin" => {
                     let (x, y) = xy(1)?;
@@ -297,11 +307,26 @@ impl Layout {
                         Some("las") => SensKind::Las,
                         _ => return err(line, "type de capteur attendu : opt, ind ou las"),
                     };
-                    let nf = t.len() == 6 && t[5] == "nf" && k != SensKind::Las;
-                    if t.len() != 5 && !nf {
-                        return err(line, "un capteur s'écrit : sens x y type NOM (suivi de nf pour un contact inversé)");
+                    let bad = "un capteur s'écrit : sens x y type NOM, suivi si besoin de nf (contact inversé) et de bas, milieu ou haut (hauteur)";
+                    if t.len() < 5 || t.len() > 7 {
+                        return err(line, bad);
                     }
-                    P::Sens(x, y, k, check_name(t[4], line, &mut used)?, nf)
+                    let (mut nf, mut lvl, mut seen_lvl) = (false, 0u8, false);
+                    for opt in &t[5..] {
+                        match *opt {
+                            "nf" if !nf && k != SensKind::Las => nf = true,
+                            "bas" | "milieu" | "haut" if !seen_lvl && k != SensKind::Las => {
+                                seen_lvl = true;
+                                lvl = match *opt {
+                                    "milieu" => 1,
+                                    "haut" => 2,
+                                    _ => 0,
+                                };
+                            }
+                            _ => return err(line, bad),
+                        }
+                    }
+                    P::Sens(x, y, k, check_name(t[4], line, &mut used)?, nf, lvl)
                 }
                 "vfd" => {
                     let (x, y) = xy(1)?;
@@ -371,6 +396,7 @@ impl Layout {
             pushers: Vec::new(),
             sensors: Vec::new(),
             sens_nf: Vec::new(),
+            sens_lvl: Vec::new(),
             drives: Vec::new(),
             motor_runs: Vec::new(),
             n_pot: 0,
@@ -391,11 +417,11 @@ impl Layout {
                     belts.push((*c, n.clone(), pi));
                     (c.x, c.y, Floor::Belt { d: c.d, run: usize::MAX })
                 }
-                P::Src(c, k) => {
+                P::Src(c, k, size) => {
                     if lay.srcs.len() >= MAX_SRC_PARTS {
                         return err(*line, "trop d'arrivées de caisses");
                     }
-                    lay.srcs.push((*c, *k));
+                    lay.srcs.push((*c, *k, *size));
                     (c.x, c.y, Floor::Src)
                 }
                 P::Bin(x, y) => {
@@ -455,23 +481,25 @@ impl Layout {
         }
         lay.n_runs = run_names.len();
         // 3. Capteurs et butées : toujours sur un convoyeur.
-        let mut sens_at = vec![false; w * h];
+        // Par case : les hauteurs déjà occupées par un capteur (un bit par hauteur).
+        let mut sens_at = vec![0u8; w * h];
         let mut ins: Vec<IoDef> = Vec::new();
         let mut outs: Vec<IoDef> = Vec::new();
         for (pi, (p, line)) in parts.iter().enumerate() {
             match p {
-                P::Sens(x, y, k, n, nf) => {
+                P::Sens(x, y, k, n, nf, lvl) => {
                     let i = *y as usize * w + *x as usize;
                     let d = match lay.floor[i] {
                         Some(Floor::Belt { d, .. }) => d,
                         _ => return err(*line, "un capteur se pose sur un convoyeur"),
                     };
-                    if sens_at[i] {
-                        return err(*line, "il y a déjà un capteur sur cette case");
+                    if sens_at[i] & (1 << *lvl) != 0 {
+                        return err(*line, "il y a déjà un capteur à cette hauteur sur cette case");
                     }
-                    sens_at[i] = true;
+                    sens_at[i] |= 1 << *lvl;
                     lay.sensors.push((Cell { x: *x, y: *y, d }, *k));
                     lay.sens_nf.push(*nf);
+                    lay.sens_lvl.push(*lvl);
                     let las = *k == SensKind::Las;
                     ins.push(IoDef { name: n.clone(), input: true, kind: if las { "las" } else { "sens" }, int: las, part: pi });
                 }
@@ -631,6 +659,8 @@ pub struct Crate {
     pub y: f32,
     pub z: f32,
     pub mat: Mat,
+    /// Taille : 0 petite, 1 moyenne, 2 grande.
+    pub size: u8,
     pub state: BoxState,
     pub t: f32,
     vx: f32,
@@ -646,6 +676,8 @@ pub struct Sim {
     src_timers: Vec<f32>,
     /// Par bac : nombre de caisses en carton et en métal reçues.
     pub bins: Vec<[u32; 2]>,
+    /// Par bac : nombre de caisses petites, moyennes et grandes reçues.
+    pub bin_sizes: Vec<[u32; 3]>,
     pub lost: u32,
     rng: u32,
 }
@@ -657,6 +689,7 @@ impl Sim {
             rods: vec![0.0; lay.pushers.len()],
             src_timers: vec![0.5; lay.srcs.len()],
             bins: vec![[0, 0]; lay.bins.len()],
+            bin_sizes: vec![[0, 0, 0]; lay.bins.len()],
             lost: 0,
             rng: 0x2545_F491,
         }
@@ -690,10 +723,12 @@ impl Sim {
     /// État du capteur tout ou rien n° `k` (avant inversion éventuelle).
     pub fn sensor(&self, lay: &Layout, k: usize) -> bool {
         let (c, kind) = lay.sensors[k];
+        let lvl = lay.sens_lvl.get(k).copied().unwrap_or(0);
         let (dx, dy) = c.d.v();
         let (cx, cy) = (c.x as f32 + 0.5, c.y as f32 + 0.5);
         self.boxes.iter().any(|b| {
-            if b.state != BoxState::On || (kind == SensKind::Ind && b.mat != Mat::Metal) {
+            // Un capteur monté plus haut ne voit que les caisses assez grandes pour l'atteindre.
+            if b.state != BoxState::On || b.size < lvl || (kind == SensKind::Ind && b.mat != Mat::Metal) {
                 return false;
             }
             let (rx, ry) = (b.x - cx, b.y - cy);
@@ -760,6 +795,8 @@ impl Sim {
                 Some(Floor::Bin { idx }) => {
                     let m = if b.mat == Mat::Metal { 1 } else { 0 };
                     self.bins[idx][m] = self.bins[idx][m].saturating_add(1);
+                    let sz = (b.size as usize).min(2);
+                    self.bin_sizes[idx][sz] = self.bin_sizes[idx][sz].saturating_add(1);
                     self.boxes[i].state = BoxState::ToBin(idx);
                     self.boxes[i].t = 0.0;
                 }
@@ -814,7 +851,7 @@ impl Sim {
         }
         self.boxes.retain(|b| b.state == BoxState::On || b.t < 1.2);
         // Arrivées de caisses : une nouvelle dès que la case devant est libre.
-        for (k, (c, kind)) in lay.srcs.iter().enumerate() {
+        for (k, (c, kind, size)) in lay.srcs.iter().enumerate() {
             let (sx, sy) = c.d.step();
             let (tx, ty) = (c.x + sx, c.y + sy);
             let ok = matches!(lay.floor_at(tx, ty), Some(Floor::Belt { .. }));
@@ -836,7 +873,13 @@ impl Sim {
                             }
                         }
                     };
-                    self.boxes.push(Crate { x: fx, y: fy, z: 1.0, mat, state: BoxState::On, t: 0.0, vx: 0.0, vy: 0.0 });
+                    let size = if *size >= 3 {
+                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        ((self.rng >> 20) % 3) as u8
+                    } else {
+                        *size
+                    };
+                    self.boxes.push(Crate { x: fx, y: fy, z: 1.0, mat, size, state: BoxState::On, t: 0.0, vx: 0.0, vy: 0.0 });
                 }
             } else {
                 self.src_timers[k] = 0.0;

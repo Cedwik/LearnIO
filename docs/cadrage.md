@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.7, éditeur ladder par glisser-déposer). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.8, caisses de trois tailles et cellules en hauteur). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,7 +12,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.7)
+## 2. Ce qui existe (version 0.8)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
@@ -21,7 +21,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - **Table des variables** : valeurs en direct et forçage de chaque entrée et sortie.
 - **Éditeur ladder** : un vrai schéma, avec une palette. On glisse un contact ou une bobine sur le fil, ou on touche l'élément puis l'endroit où le poser ; on touche un élément posé pour le nommer, l'inverser, le déplacer ou le supprimer (contacts en série et en parallèle, bobine, mise à 1, mise à 0, temporisation). À la souris, les contacts posés se déplacent aussi en les glissant ; au doigt, seule la palette se glisse, pour que la page puisse défiler. « Appliquer » écrit le programme texte correspondant ; un nom inconnu de la scène devient une mémoire interne. « Reprendre le programme chargé » redessine un programme existant et signale les instructions qui ne se dessinent pas.
 - **Éditeur GRAFCET** : étapes, sorties actives par étape, transitions avec condition et délai, sauts vers n'importe quelle étape. Le dessin montre en direct l'étape active. Une transition peut lancer plusieurs étapes ensemble (divergence en ET) et attendre plusieurs étapes (convergence en ET).
-- **Exercices guidés** : cinq exercices (du convoyeur simple au variateur). Chacun installe sa scène et un programme de départ, donne des objectifs qui se cochent tout seuls, des indices et une solution. Les objectifs sont vérifiés par le cœur ; un forçage les annule jusqu'à la remise à zéro. Un test vérifie que chaque solution réussit.
+- **Exercices guidés** : six exercices (du convoyeur simple au tri par hauteur). Chacun installe sa scène et un programme de départ, donne des objectifs qui se cochent tout seuls, des indices et une solution. Les objectifs sont vérifiés par le cœur ; un forçage les annule jusqu'à la remise à zéro. Un test vérifie que chaque solution réussit.
 - **Schéma de câblage** : schéma de principe des entrées et sorties de la scène (alimentation, organe, borne et adresse de l'automate), avec en vert ce qui est sous tension.
 - **Annuler / Rétablir** en mode Édition (80 dernières modifications de la scène).
 - **Export vers TIA Portal** : le programme en fichier source SCL, avec la liste des variables à créer. Non testé dans TIA Portal.
@@ -32,18 +32,19 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - **Variateurs de vitesse** : posé sur un convoyeur, un variateur remplace son moteur tout ou rien. Il se pilote par un mot de commande et une consigne, et renvoie un mot d'état et sa vitesse réelle, avec rampe, défaut et acquittement. Modèle simplifié, inspiré du télégramme standard 1 du profil PROFIdrive (`16#047E` prêt, `16#047F` marche, bit 7 pour acquitter).
 - **Valeurs analogiques** : entrées et sorties sur 16 bits (`%IW64`, `%QW64`…), pleine échelle 27648 comme sur un automate Siemens ; vitesse 100 % = 16384. Forçage d'une valeur depuis la table des variables, courbes dans le chronogramme.
 - **Langage** : nombres en hexadécimal, binaire ou octal (`16#047F`, `2#1010`), lecture d'un bit d'un mot (`VF1_ETAT.%X3`).
-- **Six modèles** prêts à l'emploi (scène + programme), dont un tri du métal avec capteur inductif, virage et deux bacs, et un convoyeur à variateur réglé au potentiomètre.
+- **Caisses de trois tailles** (petite, moyenne, grande, ou variées au hasard), au choix sur chaque arrivée. **Cellules réglables sur trois hauteurs** : basse (voit tout), moyenne (moyennes et grandes), haute (grandes seulement), avec jusqu'à trois cellules sur la même case, une par hauteur.
+- **Sept modèles** prêts à l'emploi (scène + programme), dont un tri du métal avec capteur inductif, virage et deux bacs, et un convoyeur à variateur réglé au potentiomètre.
 
 ### Les pièces
 
 | Pièce | Rôle | Entrées / sorties créées |
 |---|---|---|
 | Convoyeur | Transporte les caisses ; les cases alignées forment un tronçon | 1 sortie moteur par tronçon (`M1`, `M2`…) |
-| Arrivée de caisses | Dépose des caisses (carton, métal ou mélange) sur le convoyeur devant elle | aucune |
+| Arrivée de caisses | Dépose des caisses (carton, métal ou mélange ; petites, moyennes, grandes ou variées) sur le convoyeur devant elle | aucune |
 | Bac | Reçoit et compte les caisses | aucune |
 | Vérin | Pousse la caisse placée devant lui jusqu'à la case suivante | 1 sortie (`V1`), 2 entrées (`V1_RENTRE`, `V1_SORTI`) |
-| Capteur optique | Voit toutes les caisses | 1 entrée (`S1`…) |
-| Capteur inductif | Ne voit que le métal | 1 entrée |
+| Capteur optique | Voit les caisses assez hautes pour couper son faisceau (hauteur basse, moyenne ou haute) | 1 entrée (`S1`…) |
+| Capteur inductif | Ne voit que le métal, à sa hauteur | 1 entrée |
 | Butée | À 1, retient les caisses au milieu de sa case | 1 sortie (`B1`…) |
 | Capteur laser | Mesure la distance de la caisse la plus proche en amont (0 à 5 cases) | 1 entrée numérique, 0 à 27648 |
 | Variateur | Pilote le tronçon de convoyeur où il est posé ; rampe de 0,5 à 5 s | 2 sorties (`VF1_CMD`, `VF1_CONS`), 2 entrées (`VF1_ETAT`, `VF1_VIT`) |
@@ -124,7 +125,8 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.5 (fait) | Éditeur ladder, éditeur GRAFCET, Annuler et Rétablir en mode Édition, étiquettes de la scène revues (taille fixe, posées au-dessus de la pièce), export SCL vers TIA Portal (non testé dans TIA) |
 | 0.6 (fait) | Exercices guidés, schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET, capteurs correctement cachés par les caisses, largeur du panneau de droite réglable sur grand écran, plein écran pour l'usine ou pour le programme, qui occupe alors toute la hauteur (0.6.2) |
 | 0.7 (fait) | Éditeur ladder refait en schéma, avec palette et glisser-déposer |
-| 0.8 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
+| 0.8 (fait) | Caisses de trois tailles, cellules sur trois hauteurs et superposées sur une même case, modèle et exercice de tri par hauteur |
+| 0.9 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 
 Marques de matériel : Learn I/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
