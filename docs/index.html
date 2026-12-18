@@ -54,15 +54,15 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px
 <aside class="pal" aria-label="Palette de pièces" id="pal">
 <h2>Palette</h2>
 <p class="lock" id="lock">Palette verrouillée pendant l'exécution.</p>
-<h3>Convoyeurs</h3><div class="grid2"><button>À bande</button><button>À rouleaux</button></div>
-<h3>Capteurs</h3><div class="grid2"><button class="sel">Optique</button><button>Inductif</button></div>
-<h3>Actionneurs</h3><div class="grid2"><button>Vérin poussoir</button><button>Butée</button></div>
-<h3>Pièces et commande</h3><div class="grid2"><button>Caisse</button><button>Bac</button><button>Bouton</button><button>Voyant</button></div>
+<h3>Convoyeurs</h3><div class="grid2"><button data-p="bande">À bande</button><button data-p="rouleaux">À rouleaux</button></div>
+<h3>Capteurs</h3><div class="grid2"><button data-p="optique">Optique</button><button data-p="inductif">Inductif</button></div>
+<h3>Actionneurs</h3><div class="grid2"><button data-p="verin">Vérin poussoir</button><button data-p="butee">Butée</button></div>
+<h3>Pièces et commande</h3><div class="grid2"><button data-p="caisse">Caisse</button><button data-p="bac">Bac</button><button data-p="bouton">Bouton</button><button data-p="voyant">Voyant</button></div>
 </aside>
 
 <main class="vp">
-<div class="vbar"><span class="pill" id="pill">Mode édition</span><span id="hint" style="color:var(--mut)">Glissez une pièce de la palette vers la scène.</span></div>
-<svg role="img" aria-label="Vue de la scène : convoyeur à bande, caisse, deux capteurs, vérin poussoir et bac" viewBox="90 90 690 400" style="width:100%;height:auto;display:block">
+<div class="vbar"><span class="pill" id="pill">Mode édition</span><span id="hint" style="color:var(--mut)">Touchez une pièce de la palette pour voir sa fiche.</span></div>
+<svg id="scene" role="img" aria-label="Vue de la scène : convoyeur à bande, caisse, deux capteurs, vérin poussoir et bac" viewBox="90 90 690 400" style="width:100%;height:auto;display:block">
 <polygon points="400,110 746,310 469,470 123,270" fill="#1b2027" stroke="#2c333d"/>
 <path d="M330.8 150L676.8 350M261.6 190L607.6 390M192.4 230L538.4 430M469.2 150L192.4 310M538.4 190L261.6 350M607.6 230L330.8 390M676.8 270L400 430" stroke="#262d36" fill="none"/>
 <path d="M540 236v44M552 242v44" stroke="#3a4350" stroke-width="4"/>
@@ -91,7 +91,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px
 <rect id="rV1" x="552" y="160" width="104" height="24" rx="5" fill="#232a33" stroke="#14181d"/><text id="tV1" x="604" y="176" text-anchor="middle" fill="#e6e9ed">V1 %Q0.1</text>
 </g>
 </svg>
-<div class="cams" role="group" aria-label="Caméra"><button class="on" aria-pressed="true">Orbite</button><button aria-pressed="false">Vol libre</button><button aria-pressed="false">Première personne</button></div>
+<div class="cams" role="group" aria-label="Caméra"><button data-c="orbite">Orbite</button><button data-c="vol">Vol libre</button><button data-c="fp">Première personne</button><span id="camHint" style="align-self:center;color:var(--mut)"></span></div>
 </main>
 
 <style>
@@ -109,7 +109,8 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px}dt{color:va
 <p id="ioHint" style="margin:0;color:#c3cad4">Passez en Exécution pour forcer les entrées et les sorties.</p>
 <div id="tags" style="display:flex;flex-direction:column;gap:8px"></div>
 <h2 style="margin-top:6px">Pièce sélectionnée</h2>
-<dl><dt>Type</dt><dd>Capteur optique</dd><dt>Tag</dt><dd class="mono">S1</dd><dt>Adresse</dt><dd class="mono">%I0.0</dd><dt>Panne</dt><dd>Aucune</dd></dl>
+<dl><dt>Type</dt><dd id="pType"></dd><dt>Rôle</dt><dd id="pRole"></dd><dt>Signal</dt><dd id="pSig"></dd><dt>Exemple</dt><dd id="pEx" class="mono"></dd></dl>
+<p id="pDesc" style="margin:0;color:#c3cad4"></p>
 </aside>
 </div>
 
@@ -143,6 +144,7 @@ input{min-height:44px;padding:0 10px;border:1px solid #3a4350;border-radius:8px;
 <label style="grid-column:1/-1">Adresse IP de l'automate<input id="ip" inputmode="decimal" placeholder="192.168.0.1"></label>
 <label>Rack<input id="rack" inputmode="numeric" placeholder="0"></label>
 <label>Emplacement<input id="slot" inputmode="numeric" placeholder="1"></label>
+<p id="netMsg" role="status" style="margin:0;grid-column:1/-1;color:var(--mut)">Saisissez l'adresse de l'automate.</p>
 </div>
 <h3 style="margin:4px 0 0;font-size:14px">Mappage des E/S</h3>
 <div class="map"><div class="row" style="border:0;color:var(--mut)"><span>Tag</span><span>Pièce</span><span>Adresse</span><span>Sens</span></div><div id="mapRows"></div></div>
@@ -158,16 +160,31 @@ const D=[['manuel','Forçage manuel','Version 0.1','Aucun automate : vous forcez
 ['s7','S7comm','Prévu en 0.3','Automates Siemens S7-300/400, et S7-1200/1500 avec PUT/GET activé. Valable aussi pour PLCSIM Advanced.',1,1],
 ['opcua','OPC UA','Prévu en 0.4','S7-1500 et S7-1200 récents. Connexion signée et chiffrée par défaut.',0,1],
 ['plcsim','PLCSIM classique','Prévu en 0.6','Automate simulé de TIA Portal, joint par une passerelle locale.',0,0]];
-let S={run:false,on:{S1:true},drv:'manuel',dlg:false};
+const P={bande:['Convoyeur à bande','Transporte les pièces','Sortie : marche / arrêt du moteur','M1 %Q0.0','Une bande sans fin entraînée par un moteur. L\'automate l\'allume ou l\'éteint.'],
+rouleaux:['Convoyeur à rouleaux','Transporte les pièces lourdes','Sortie : marche / arrêt du moteur','M2 %Q0.2','Des rouleaux motorisés. Même logique que la bande.'],
+optique:['Capteur optique','Détecte le passage d\'une pièce','Entrée : 1 = pièce vue, 0 = rien','S1 %I0.0','Un faisceau lumineux coupé par la pièce. C\'est le capteur le plus courant sur un convoyeur.'],
+inductif:['Capteur inductif','Détecte le métal de près','Entrée : 1 = métal présent','S3 %I0.2','Ne voit que les pièces métalliques, à quelques millimètres. Sert à trier.'],
+verin:['Vérin poussoir','Pousse une pièce hors du convoyeur','Sortie : 1 = tige sortie, 0 = rentrée','V1 %Q0.1','Un piston pneumatique commandé par un distributeur.'],
+butee:['Butée','Bloque une pièce à un endroit','Sortie : 1 = butée levée','B1 %Q0.3','Arrête une pièce le temps d\'une opération, puis la libère.'],
+caisse:['Caisse','La pièce à transporter','Aucun signal','—','L\'objet qui circule dans l\'usine. Elle n\'est reliée à aucune entrée ni sortie.'],
+bac:['Bac','Reçoit les pièces triées','Aucun signal','—','Le point d\'arrivée des pièces poussées par le vérin.'],
+bouton:['Bouton-poussoir','Commande par l\'opérateur','Entrée : 1 = appuyé','BP1 %I0.3','Départ cycle, arrêt, arrêt d\'urgence : ce que l\'opérateur actionne.'],
+voyant:['Voyant','Informe l\'opérateur','Sortie : 1 = allumé','H1 %Q0.4','Signale qu\'une machine tourne, attend ou est en défaut.']};
+const C={orbite:['90 90 690 400','Vue d\'ensemble de la scène.'],vol:['200 140 460 267','Vue rapprochée, librement déplacée.'],fp:['330 170 300 174','À hauteur d\'homme, devant le poussoir.']};
+let S={run:false,on:{S1:true},drv:'manuel',dlg:false,piece:'optique',cam:'orbite'};
 const $=i=>document.getElementById(i);
 function draw(){
  const run=S.run;
  $('bEdit').setAttribute('aria-pressed',!run);$('bRun').setAttribute('aria-pressed',run);
  $('lock').style.display=run?'block':'none';
+ document.querySelectorAll('#pal button').forEach(b=>{const on=b.dataset.p===S.piece;b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on)});
+ const pc=P[S.piece];$('pType').textContent=pc[0];$('pRole').textContent=pc[1];$('pSig').textContent=pc[2];$('pEx').textContent=pc[3];$('pDesc').textContent=pc[4];
+ document.querySelectorAll('.cams button').forEach(b=>{const on=b.dataset.c===S.cam;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+ $('scene').setAttribute('viewBox',C[S.cam][0]);$('camHint').textContent=C[S.cam][1];
  document.querySelectorAll('#pal button').forEach(b=>b.disabled=run);
  $('pill').textContent=run?'Simulation en cours':'Mode édition';
  $('pill').style.background=run?'#4ccb7f':'#2b2718';$('pill').style.color=run?'#14181d':'#ffd27a';
- $('hint').textContent=run?'Forcez les E/S dans le panneau pour voir la scène réagir.':'Glissez une pièce de la palette vers la scène.';
+ $('hint').textContent=run?'Forcez les E/S dans le panneau pour voir la scène réagir.':'Touchez une pièce de la palette pour voir sa fiche.';
  $('ioHint').textContent=run?'Touchez une valeur pour la forcer à 0 ou à 1.':'Passez en Exécution pour forcer les entrées et les sorties.';
  const box=$('tags');box.textContent='';
  T.forEach(([id,lab,ad,dir])=>{const on=!!S.on[id];
@@ -197,7 +214,22 @@ $('bEdit').onclick=()=>{S.run=false;draw()};
 $('bRun').onclick=()=>{S.run=true;draw()};
 $('bDrv').onclick=()=>{S.dlg=true;draw();$('bClose').focus()};
 $('bClose').onclick=()=>{S.dlg=false;draw();$('bDrv').focus()};
-$('ov').onclick=e=>{if(e.target.id==='ov'){S.dlg=false;draw()}};
+$('ov').onclick=e=>{if(e.target.id==='ov'){S.dlg=false;draw();$('bDrv').focus()}};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.dlg){S.dlg=false;draw();$('bDrv').focus()}});
+document.querySelectorAll('#pal button').forEach(b=>b.onclick=()=>{S.piece=b.dataset.p;draw()});
+document.querySelectorAll('.cams button').forEach(b=>b.onclick=()=>{S.cam=b.dataset.c;draw()});
+function checkNet(){
+ const ip=$('ip').value.trim(),r=$('rack').value.trim(),sl=$('slot').value.trim(),m=$('netMsg');
+ const okIp=/^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(ip);
+ const n=v=>v===''||(/^\d{1,2}$/.test(v)&&+v<=31);
+ let t='Saisissez l\'adresse de l\'automate.',c='var(--mut)';
+ if(ip&&!okIp){t='Adresse IP invalide : quatre nombres de 0 à 255 séparés par des points.';c='#ff9b8a'}
+ else if(!n(r)||!n(sl)){t='Rack et emplacement : un nombre de 0 à 31.';c='#ff9b8a'}
+ else if(okIp){t='Adresse valide. La connexion réelle arrivera avec le pilote.';c='#4ccb7f'}
+ m.textContent=t;m.style.color=c;
+ $('ip').setAttribute('aria-invalid',!!(ip&&!okIp));
+}
+['ip','rack','slot'].forEach(i=>$(i).addEventListener('input',checkNet));
 draw();
 </script>
 </body>
