@@ -296,6 +296,22 @@ fn texte_quelconque_ne_fait_jamais_planter() {
             }
             assert!(p.ladder_json(&mem).starts_with('['));
         }
+        // L'export et les objectifs encaissent eux aussi n'importe quel texte.
+        if let Ok(t) = learnio_core::export::export_scl(&s, &io) {
+            assert!(t.ends_with("END_FUNCTION_BLOCK\n"));
+        }
+        let gbits = ["sorted", "lost", "bin", "seen", "reach", ">=", "=", "<=", "0", "3", "99999", "-1", "carton", "metal", "M1", "S1", "\n", "é"];
+        let mut g = String::new();
+        for _ in 0..next(14) {
+            g.push_str(gbits[next(gbits.len())]);
+            g.push(' ');
+        }
+        let mut wg = World::new();
+        if wg.load_goals(&g).is_ok() {
+            wg.set_run(true);
+            wg.step(50.0);
+            assert!(wg.goals_dump().len() <= 9);
+        }
         let mut sc = String::from("learnio-scene 1\ngrid 8 6\n");
         for _ in 0..next(60) {
             sc.push_str(sbits[next(sbits.len())]);
@@ -556,4 +572,141 @@ fn messages_d_erreur_v04() {
     let l = Layout::parse("learnio-scene 1\ngrid 8 6\nconv 1 1 E\nconv 2 1 E\nconv 2 2 S\nvfd 2 1 VF\n").unwrap();
     let names: Vec<&str> = l.io.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, vec!["VF_ETAT", "VF_VIT", "M1", "VF_CMD", "VF_CONS"], "le tronçon piloté n'a plus de moteur tout ou rien");
+}
+
+// ----- v0.5 -----
+
+/// Un programme tel que l'éditeur GRAFCET l'écrit : étapes, transitions calculées avant l'évolution, actions.
+const GRAF: &str = "VAR\n  X0, X1, X2 : BOOL;\n  G_INIT : BOOL;\n  F0_0, F1_0, F2_0 : BOOL;\n  T1_0 : TON;\nEND_VAR\n\
+IF NOT G_INIT THEN X0 := TRUE; G_INIT := TRUE; END_IF;\n\
+T1_0(IN := X1, PT := T#2000ms);\n\
+F0_0 := X0 AND (BP_MARCHE);\nF1_0 := X1 AND T1_0.Q;\nF2_0 := X2 AND (NOT BP_MARCHE);\n\
+IF F0_0 THEN X0 := FALSE; END_IF;\nIF F1_0 THEN X1 := FALSE; END_IF;\nIF F2_0 THEN X2 := FALSE; END_IF;\n\
+IF F0_0 THEN X1 := TRUE; END_IF;\nIF F1_0 THEN X2 := TRUE; END_IF;\nIF F2_0 THEN X0 := TRUE; END_IF;\n\
+M1 := X1;\nH1 := X1 OR X2;\n";
+
+#[test]
+fn grafcet_genere_une_etape_a_la_fois() {
+    let mut w = World::new();
+    w.load(GRAF).unwrap();
+    w.set_run(true);
+    secs(&mut w, 0.5);
+    let steps = |w: &World| -> Vec<bool> {
+        w.vars_dump().lines().take(3).map(|l| l.ends_with("\t1")).collect()
+    };
+    assert_eq!(steps(&w), vec![true, false, false], "étape initiale active");
+    assert!(!w.io("M1"));
+    press(&mut w, 0);
+    secs(&mut w, 0.3);
+    assert_eq!(steps(&w), vec![false, true, false]);
+    assert!(w.io("M1") && w.io("H1"));
+    secs(&mut w, 2.2);
+    assert_eq!(steps(&w), vec![true, false, false], "après 2 s : E2, puis retour en E0 car le bouton est relâché");
+    assert!(!w.io("M1"));
+    // Remise à zéro : le GRAFCET repart de l'étape initiale
+    press(&mut w, 0);
+    secs(&mut w, 0.3);
+    w.reset();
+    w.set_run(true);
+    secs(&mut w, 0.2);
+    assert_eq!(steps(&w), vec![true, false, false]);
+}
+
+#[test]
+fn beaucoup_de_variables_internes() {
+    let mut src = String::from("VAR\n");
+    for i in 0..120 {
+        src.push_str(&format!("  ZZ{} : BOOL;\n", i));
+    }
+    src.push_str("END_VAR\nM1 := ZZ0;\n");
+    let mut w = World::new();
+    w.load(&src).unwrap();
+    for i in 120..200 {
+        src = src.replacen("END_VAR", &format!("  ZZ{} : BOOL;\nEND_VAR", i), 1);
+    }
+    assert!(w.load(&src).unwrap_err().contains("trop de variables"));
+}
+
+#[test]
+fn objectifs_d_exercice() {
+    let mut w = World::new();
+    w.load_scene(SC_VF).unwrap();
+    w.load(VF).unwrap();
+    assert_eq!(w.load_goals("sorted >= 2\nlost = 0\nbin 0 carton >= 2\nbin 0 metal = 0\nseen H_MARCHE\nreach VF1_VIT 16000\n").unwrap(), "6 objectif(s)");
+    assert_eq!(w.goals_dump(), "-010100");
+    w.set_run(true);
+    w.set_analog(0, 27648);
+    press(&mut w, 0);
+    secs(&mut w, 4.0);
+    assert_eq!(w.goals_dump(), "-010111", "voyant vu et vitesse atteinte, pas encore de caisse au bac");
+    secs(&mut w, 25.0);
+    assert_eq!(w.goals_dump(), "-111111");
+    // Un forçage annule tout jusqu'à la remise à zéro
+    let i = w.io_index("H_MARCHE").unwrap();
+    w.set_force(i, 2);
+    assert_eq!(w.goals_dump(), "F000000");
+    w.set_force(i, 0);
+    assert_eq!(w.goals_dump(), "F000000");
+    w.reset();
+    assert_eq!(w.goals_dump(), "-010100");
+    // Sans RUN, rien n'est validé
+    w.set_run(false);
+    secs(&mut w, 1.0);
+    assert_eq!(w.goals_dump(), "-010100");
+    // Erreurs
+    for (bad, part) in [
+        ("sorted > 2", "comparaison"),
+        ("sorted >= beaucoup", "nombre"),
+        ("sorted >= 2 3", "nombre"),
+        ("bin 4 carton >= 1", "bac"),
+        ("bin 0 bois >= 1", "matière"),
+        ("seen RIEN", "inconnue"),
+        ("seen VF1_VIT", "inconnue"),
+        ("reach H_MARCHE 3", "inconnue"),
+        ("reach VF1_VIT 99999999", "inconnue"),
+        ("danse", "inconnu"),
+        ("lost = 0\nlost = 0\nlost = 0\nlost = 0\nlost = 0\nlost = 0\nlost = 0\nlost = 0\nlost = 0", "trop"),
+    ] {
+        let e = w.load_goals(bad).unwrap_err();
+        assert!(e.contains(part), "{} -> {}", bad, e);
+    }
+    assert!(w.load_goals(&"x".repeat(2000)).is_err());
+    assert_eq!(w.load_goals("").unwrap(), "0 objectif(s)");
+    assert_eq!(w.goals_dump(), "-");
+    // Changer de scène retire les objectifs
+    w.load_goals("lost = 0").unwrap();
+    w.load_scene(SC_VIDE).unwrap();
+    assert_eq!(w.goals_dump(), "-");
+}
+
+#[test]
+fn export_scl_pour_tia() {
+    let mut w = World::new();
+    w.load_scene(SC_VF).unwrap();
+    let t = w.export_scl(VF).unwrap();
+    assert!(t.contains("FUNCTION_BLOCK \"LearnIO_Programme\"") && t.trim_end().ends_with("END_FUNCTION_BLOCK"));
+    assert!(t.contains("      MARCHE : Bool;"));
+    assert!(t.contains("IF \"BP_MARCHE\" THEN #MARCHE := TRUE; END_IF;"), "{}", t);
+    assert!(t.contains("\"VF1_CMD\" := 16#04FE;"));
+    assert!(t.contains("ELSIF #MARCHE AND NOT \"VF1_ETAT\".%X6 AND NOT \"VF1_ETAT\".%X3 THEN"));
+    assert!(t.contains("\"VF1_CONS\" := \"POT1\" * 16384 / 27648;"));
+    assert!(t.contains("//   VF1_ETAT") && t.contains("Int   %IW") && t.contains("//   BP_MARCHE") && t.contains("Bool  %I0.0"));
+    assert!(t.contains("// 1. Le mot de commande"), "les commentaires du corps sont gardés");
+    assert_eq!(t.matches("VAR").count() - t.matches("END_VAR").count(), 1, "un seul bloc VAR : {}", t);
+    // Temporisation, front, minuscules, commentaire en bloc, durée
+    let mut w = World::new();
+    let src = "(* essai *)\nvar t : TON; f : R_TRIG; n : INT; end_var;\nt(IN := bp_marche, PT := T#500ms);\nf(CLK := t.Q);\nIF f.Q THEN n := n + 1; END_IF; // compte\nM1 := t.q AND n < 3;\n";
+    w.load(src).unwrap();
+    let t = w.export_scl(src).unwrap();
+    assert!(t.contains("T {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;"));
+    assert!(t.contains("F {InstructionName := 'R_TRIG'; LibVersion := '1.0'} : R_TRIG;"));
+    assert!(t.contains("      N : DInt;"));
+    assert!(t.contains("#T(IN := \"BP_MARCHE\", PT := T#500ms);"), "{}", t);
+    assert!(t.contains("#F(CLK := #T.Q);"));
+    assert!(t.contains("IF #F.Q THEN #N := #N + 1; END_IF; // compte"));
+    assert!(t.contains("\"M1\" := #T.Q AND #N < 3;"));
+    assert!(t.contains("(* essai *)"));
+    // Un programme faux n'est pas exporté
+    assert!(w.export_scl("M1 := ;").is_err());
+    assert!(w.export_scl(&"M1 := TRUE;\n".repeat(2000)).is_err());
 }

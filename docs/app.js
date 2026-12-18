@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.4.0', BUILD = '18/12/2026 16:56'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.5.0', BUILD = '18/12/2026 17:19'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -12,7 +12,7 @@
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
   const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 5 };
-  const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1';
+  const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
     ['tri', 'Tri automatique (départ conseillé)', 'tri', 'tri'],
     ['simple', 'Convoyeur simple', 'tri', 'simple'],
@@ -170,11 +170,19 @@
   }
   function edMsg(text, bad) { const m = $('edMsg'); m.textContent = text || ''; m.className = 'msg' + (bad && text ? ' err' : ''); }
   // Applique une modification ; si le cœur la refuse, on revient en arrière.
+  const undo = [], redo = [];
+  let started = false;
+  function undoBtns() { $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length; }
+  function pushUndo(text) {
+    if (undo[undo.length - 1] !== text) { undo.push(text); if (undo.length > 80) undo.shift(); }
+    redo.length = 0; undoBtns();
+  }
   function edit(fn) {
-    const snap = JSON.stringify(scene), selSnap = sel;
+    const snap = JSON.stringify(scene), selSnap = sel, before = toText(scene);
     fn();
     const e = sync();
     if (e) { scene = JSON.parse(snap); sel = selSnap; sync(); edMsg(e, true); return false; }
+    if (toText(scene) !== before) pushUndo(before);
     return true;
   }
   function freeName(prefix) {
@@ -284,7 +292,7 @@
           seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
         }
         if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
-        if (headOf[y * w + x] === i && p.name) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi) }); }
+        if (headOf[y * w + x] === i && p.name) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi), flat: true }); }
       } else if (p.t === 'src') {
         box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, C_SRC);
         chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed');
@@ -391,14 +399,18 @@
       ctx.lineWidth = 1;
     }
     // Étiquettes
-    const fs = Math.max(11, 10.5 / (view.scale * cam.zoom));
+    const px = 1 / (view.scale * cam.zoom), fs = 11 * px; // taille constante à l'écran, quel que soit le zoom
     ctx.font = 'bold ' + fs + 'px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const l of labels) {
       if (!l.t) continue;
       const tw = ctx.measureText(l.t).width + fs * 0.9, th = fs * 1.5;
       ctx.fillStyle = l.bad ? '#ff6b5e' : l.on ? '#4ccb7f' : '#232a33'; ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, l.p[1] - th / 2, tw, th); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = l.on || l.bad ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], l.p[1] + 0.5);
+      // Posée au-dessus de son point d'attache, reliée par un trait : elle ne cache plus la pièce.
+      const cy = l.flat ? l.p[1] : l.p[1] - th / 2 - 9 * px;
+      if (!l.flat) { ctx.beginPath(); ctx.moveTo(l.p[0], l.p[1]); ctx.lineTo(l.p[0], cy); ctx.lineWidth = px; ctx.strokeStyle = '#9aa4b2'; ctx.stroke(); }
+      ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = px; ctx.globalAlpha = l.on || l.bad ? 1 : 0.85;
+      ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, cy - th / 2, tw, th); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.fillStyle = l.on || l.bad ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], cy + 0.5 * px);
     }
   }
 
@@ -763,12 +775,29 @@
     });
     return disarm;
   }
-  function replaceScene(text) {
+  function setScene(text) {
     const [ok, msg] = send(X.load_scene, text);
     if (!ok) { sync(); return msg; }
     scene = fromText(text); sel = -1; phase = [];
     return sync();
   }
+  function replaceScene(text) {
+    const before = started ? toText(scene) : null;
+    const e = setScene(text);
+    if (!e && before != null && toText(scene) !== before) pushUndo(before);
+    return e;
+  }
+  // Annuler / Rétablir : on revient au texte de scène précédent (le programme n'est pas touché).
+  function stepHistory(from, to, word) {
+    if (!from.length) return;
+    const cur = toText(scene), t = from.pop();
+    const e = setScene(t);
+    if (e) { setScene(cur); edMsg(e, true); } else { to.push(cur); edMsg(word, false); }
+    undoBtns();
+  }
+  $('bUndo').addEventListener('click', () => stepHistory(undo, redo, 'Modification annulée.'));
+  $('bRedo').addEventListener('click', () => stepHistory(redo, undo, 'Modification rétablie.'));
+  undoBtns();
   twoStep($('clearAll'), 'Tout effacer', 'Confirmer : tout effacer', () => {
     edit(() => { scene.parts = scene.parts.filter((p) => p.x == null); sel = -1; });
   });
@@ -788,7 +817,7 @@
   mSel.addEventListener('change', disarmModel);
 
   // ---------- Commandes de l'automate et onglets ----------
-  const TABS = ['prog', 'lad', 'vars', 'chrono', 'fault', 'help'];
+  const TABS = ['prog', 'lad', 'graf', 'vars', 'chrono', 'fault', 'help'];
   // Pas à pas : pause, vitesse réduite, un cycle à la fois.
   function setPaused(v) { paused = v; $('bPause').setAttribute('aria-pressed', v); $('bPause').textContent = v ? 'Reprendre' : 'Pause'; }
   $('bPause').addEventListener('click', () => setPaused(!paused));
@@ -1003,6 +1032,302 @@
     if (!IO.length) { g2.fillStyle = '#9aa4b2'; g2.textAlign = 'left'; g2.fillText("Cette scène n'a encore aucune entrée ni sortie.", 8, 12); }
   }
 
+
+  // ---------- Éditeurs ladder et GRAFCET ----------
+  // Les deux éditeurs produisent du texte de programme, que le cœur vérifie comme n'importe quel autre.
+  const REF_RE = /^[A-Z_][A-Z0-9_]{0,23}(\.(Q|%X([0-9]|[12][0-9]|3[01])))?$/;
+  const NAME_RE = /^[A-Z_][A-Z0-9_]{0,23}$/;
+  const COND_RE = /^[A-Za-z0-9_ .%()<>=+\-*\/#]{0,120}$/;
+  const okCond = (c) => typeof c === 'string' && COND_RE.test(c) && c.indexOf('//') < 0 && c.indexOf('(*') < 0;
+  const okMs = (v) => Number.isInteger(v) && v >= 0 && v <= 3600000;
+  const boolIO = (input) => IO.filter((d) => !d.int && d.input === input).map((d) => d.name);
+  function fillList(id, names) { const dl = $(id); dl.textContent = ''; names.forEach((n) => { const o = mk('option'); o.value = n; dl.appendChild(o); }); }
+  function nameField(value, listId, label, re, onChange) {
+    const inp = mk('input', 'mono nm'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 30; inp.setAttribute('list', listId);
+    inp.setAttribute('aria-label', label); inp.autocapitalize = 'characters'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.placeholder = 'nom';
+    const check = () => { inp.value = inp.value.trim().toUpperCase(); const ok = re.test(inp.value); inp.classList.toggle('bad', !ok); if (ok) onChange(inp.value); else onChange(''); };
+    inp.addEventListener('change', check); inp.classList.toggle('bad', !re.test(inp.value));
+    return inp;
+  }
+  function msField(value, label, onChange) {
+    const inp = mk('input', 'mono ms'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 7; inp.value = String(value || 0); inp.setAttribute('aria-label', label);
+    inp.addEventListener('change', () => { const v = parseInt(inp.value, 10); const ok = okMs(v); inp.value = String(ok ? v : 0); onChange(ok ? v : 0); });
+    return inp;
+  }
+  const iconBtn = (text, label, fn) => { const b = mk('button', 'ic', text); b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+  // Remplace le programme par un texte généré, puis le charge dans l'automate.
+  function applyGenerated(text, msgEl, what) {
+    src.value = text;
+    const [ok, msg] = compile(true);
+    msgEl.textContent = ok ? what + ' appliqué au programme. ' + msg : 'Le programme généré est refusé : ' + msg;
+    msgEl.className = ok ? 'okmsg' : 'err';
+    return ok;
+  }
+
+  // --- Ladder : une liste de réseaux. Chaque réseau = des branches en parallèle (OU) de contacts en série (ET), puis une bobine.
+  const COILS = [['=', 'Bobine ( )'], ['S', 'Mise à 1 (S)'], ['R', 'Mise à 0 (R)'], ['TON', 'Temporisation (TON)']];
+  let lad = { rungs: [] }, ladGen = null;
+  function cleanLad(o) { // tout ce qui vient du stockage est revérifié
+    const r = { rungs: [] };
+    if (!o || !Array.isArray(o.rungs)) return r;
+    o.rungs.slice(0, 40).forEach((g) => {
+      if (!g || !Array.isArray(g.br) || !g.coil) return;
+      const br = g.br.slice(0, 6).map((b) => (Array.isArray(b) ? b.slice(0, 8) : []).map((c) => ({ n: c && typeof c.n === 'string' && REF_RE.test(c.n) ? c.n : '', neg: !!(c && c.neg) })));
+      const t = COILS.some((c) => c[0] === g.coil.t) ? g.coil.t : '=';
+      r.rungs.push({ br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000 } });
+    });
+    return r;
+  }
+  const saveLad = () => store.set(K_LAD, JSON.stringify(lad));
+  function ladToScl() {
+    const io = new Set(IO.map((d) => d.name)), tons = new Set(), mems = new Set();
+    lad.rungs.forEach((g) => { if (g.coil.t === 'TON' && g.coil.n) tons.add(g.coil.n); });
+    const lines = [];
+    for (let k = 0; k < lad.rungs.length; k++) {
+      const g = lad.rungs[k], where = 'Réseau ' + (k + 1) + ' : ';
+      if (!g.coil.n) return { err: where + 'la bobine n\'a pas de nom valide.' };
+      const terms = [];
+      for (const b of g.br) {
+        if (!b.length) continue;
+        for (const c of b) {
+          if (!c.n) return { err: where + 'un contact n\'a pas de nom valide.' };
+          const base = c.n.split('.')[0];
+          if (!io.has(base) && !tons.has(base)) mems.add(base);
+        }
+        terms.push(b.map((c) => (c.neg ? 'NOT ' : '') + c.n).join(' AND '));
+      }
+      const e = !terms.length ? 'TRUE' : terms.length === 1 ? terms[0] : terms.map((t) => '(' + t + ')').join(' OR ');
+      if (g.coil.t !== 'TON' && !io.has(g.coil.n)) mems.add(g.coil.n);
+      lines.push('// Réseau ' + (k + 1));
+      if (g.coil.t === '=') lines.push(g.coil.n + ' := ' + e + ';');
+      else if (g.coil.t === 'S') lines.push('IF ' + e + ' THEN ' + g.coil.n + ' := TRUE; END_IF;');
+      else if (g.coil.t === 'R') lines.push('IF ' + e + ' THEN ' + g.coil.n + ' := FALSE; END_IF;');
+      else lines.push(g.coil.n + '(IN := ' + e + ', PT := T#' + g.coil.ms + 'ms);');
+    }
+    const head = ["// Programme généré par l'éditeur ladder de Learn I/O.", "// Modifiez-le dans l'onglet Ladder : une nouvelle application remplace ce texte."];
+    const decl = [];
+    tons.forEach((t) => mems.delete(t));
+    if (mems.size) decl.push('  ' + Array.from(mems).join(', ') + ' : BOOL;');
+    if (tons.size) decl.push('  ' + Array.from(tons).join(', ') + ' : TON;');
+    if (decl.length) head.push('VAR', ...decl, 'END_VAR');
+    return { text: head.concat('', lines).join('\n') + '\n' };
+  }
+  function renderLadEd() {
+    const box = $('ladEd'); box.textContent = '';
+    const mems = new Set(), tons = [];
+    lad.rungs.forEach((g) => { if (g.coil.n) { if (g.coil.t === 'TON') tons.push(g.coil.n + '.Q'); else if (!IO.some((d) => d.name === g.coil.n)) mems.add(g.coil.n); } });
+    fillList('dlContacts', boolIO(true).concat(boolIO(false), Array.from(mems), tons));
+    fillList('dlCoils', boolIO(false).concat(Array.from(mems)));
+    const redo2 = () => { saveLad(); renderLadEd(); };
+    lad.rungs.forEach((g, k) => {
+      const card = mk('div', 'rung');
+      const head = mk('div', 'row'); head.appendChild(mk('b', null, 'Réseau ' + (k + 1)));
+      const sp = mk('span', 'grow'); head.appendChild(sp);
+      if (k > 0) head.appendChild(iconBtn('↑', 'Monter le réseau ' + (k + 1), () => { lad.rungs.splice(k - 1, 0, lad.rungs.splice(k, 1)[0]); redo2(); }));
+      if (k < lad.rungs.length - 1) head.appendChild(iconBtn('↓', 'Descendre le réseau ' + (k + 1), () => { lad.rungs.splice(k + 1, 0, lad.rungs.splice(k, 1)[0]); redo2(); }));
+      head.appendChild(iconBtn('✕', 'Supprimer le réseau ' + (k + 1), () => { lad.rungs.splice(k, 1); redo2(); }));
+      card.appendChild(head);
+      g.br.forEach((b, bi) => {
+        const row = mk('div', 'branch');
+        if (bi > 0) row.appendChild(mk('span', 'ou', 'OU'));
+        b.forEach((c, ci) => {
+          const ct = mk('span', 'contact');
+          const tg = mk('button', 'mono sym', c.neg ? '┤/├' : '┤ ├');
+          tg.setAttribute('aria-label', c.neg ? 'Contact fermé au repos : toucher pour inverser' : 'Contact ouvert au repos : toucher pour inverser');
+          tg.addEventListener('click', () => { c.neg = !c.neg; redo2(); });
+          ct.append(tg, nameField(c.n, 'dlContacts', 'Nom du contact', REF_RE, (v) => { c.n = v; saveLad(); }), iconBtn('✕', 'Supprimer ce contact', () => { b.splice(ci, 1); if (!b.length && g.br.length > 1) g.br.splice(bi, 1); redo2(); }));
+          row.appendChild(ct);
+        });
+        if (b.length < 8) { const add = mk('button', 'add', '+ contact'); add.addEventListener('click', () => { b.push({ n: '', neg: false }); redo2(); }); row.appendChild(add); }
+        card.appendChild(row);
+      });
+      const foot = mk('div', 'row');
+      if (g.br.length < 6) { const par = mk('button', 'add', '+ branche en parallèle (OU)'); par.addEventListener('click', () => { g.br.push([{ n: '', neg: false }]); redo2(); }); foot.appendChild(par); }
+      card.appendChild(foot);
+      const coil = mk('div', 'coil');
+      const ts = mk('select'); ts.setAttribute('aria-label', 'Type de bobine');
+      COILS.forEach(([v, l]) => { const o = mk('option', null, l); o.value = v; ts.appendChild(o); });
+      ts.value = g.coil.t;
+      ts.addEventListener('change', () => { g.coil.t = ts.value; redo2(); });
+      coil.append(mk('span', 'mono', '──('), ts, nameField(g.coil.n, 'dlCoils', g.coil.t === 'TON' ? 'Nom de la temporisation' : 'Nom de la bobine', NAME_RE, (v) => { g.coil.n = v; saveLad(); }), mk('span', 'mono', ')'));
+      if (g.coil.t === 'TON') coil.append(msField(g.coil.ms, 'Durée en millisecondes', (v) => { g.coil.ms = v; saveLad(); }), mk('span', 'sub', 'ms'));
+      card.appendChild(coil);
+      if (g.coil.t === 'TON' && g.coil.n) card.appendChild(mk('p', 'sub', 'Utilisez le contact ' + g.coil.n + '.Q dans un autre réseau : il passe à 1 quand le temps est écoulé.'));
+      box.appendChild(card);
+    });
+    if (!lad.rungs.length) box.appendChild(mk('p', 'sub', 'Aucun réseau. Ajoutez-en un : des contacts à gauche, une bobine à droite.'));
+    $('ladAdd').disabled = lad.rungs.length >= 40;
+  }
+  $('ladAdd').addEventListener('click', () => { lad.rungs.push({ br: [[{ n: '', neg: false }]], coil: { t: '=', n: '', ms: 1000 } }); saveLad(); renderLadEd(); });
+  twoStep($('ladClear'), 'Tout vider', 'Confirmer : tout vider', () => { lad = { rungs: [] }; saveLad(); renderLadEd(); $('ladMsg').textContent = ''; $('ladMsg').className = ''; });
+  twoStep($('ladApply'), 'Appliquer au programme', 'Confirmer : remplacer le programme', () => {
+    const r = ladToScl(), m = $('ladMsg');
+    if (r.err) { m.textContent = r.err; m.className = 'err'; return; }
+    if (applyGenerated(r.text, m, 'Ladder')) { ladGen = r.text; setLadMode(false); }
+  });
+  function setLadMode(ed) {
+    $('ladView').hidden = ed; $('ladEdit').hidden = !ed;
+    $('ladSee').setAttribute('aria-pressed', !ed); $('ladMod').setAttribute('aria-pressed', ed);
+    if (ed) renderLadEd();
+  }
+  $('ladSee').addEventListener('click', () => setLadMode(false));
+  $('ladMod').addEventListener('click', () => setLadMode(true));
+
+  // --- GRAFCET : des étapes, leurs actions, et des transitions vers d'autres étapes. La première étape est l'étape initiale.
+  let graf = { steps: [{ acts: [], tr: [] }] }, grafGen = null, grafKey = '';
+  function cleanGraf(o) {
+    const r = { steps: [] };
+    if (o && Array.isArray(o.steps)) o.steps.slice(0, 12).forEach((st0) => {
+      if (!st0) return;
+      const acts = (Array.isArray(st0.acts) ? st0.acts : []).filter((a) => typeof a === 'string' && NAME_RE.test(a)).slice(0, 16);
+      const tr = (Array.isArray(st0.tr) ? st0.tr : []).slice(0, 3).map((t) => ({ c: t && okCond(t.c) ? t.c : '', ms: t && okMs(t.ms) ? t.ms : 0, to: t && Number.isInteger(t.to) ? t.to : 0 }));
+      r.steps.push({ acts, tr });
+    });
+    if (!r.steps.length) r.steps.push({ acts: [], tr: [] });
+    r.steps.forEach((s2) => s2.tr.forEach((t) => { if (!(t.to >= 0 && t.to < r.steps.length)) t.to = 0; }));
+    return r;
+  }
+  const saveGraf = () => store.set(K_GRAF, JSON.stringify(graf));
+  const stepVar = () => (IO.some((d) => /^X\d+$/.test(d.name)) ? 'ETAPE' : 'X');
+  function grafToScl() {
+    const X0 = stepVar(), n = graf.steps.length, outs = new Set(boolIO(false));
+    const xs = graf.steps.map((_, i) => X0 + i), fs = [], ts = [], pre = [], fire = [], off = [], on = [];
+    for (let i = 0; i < n; i++) {
+      const s2 = graf.steps[i];
+      for (const a of s2.acts) if (!outs.has(a)) return { err: 'Étape E' + i + ' : « ' + a + ' » n\'est pas une sortie tout ou rien de la scène.' };
+      for (let k = 0; k < s2.tr.length; k++) {
+        const t = s2.tr[k], f = 'F' + i + '_' + k;
+        if (!okCond(t.c)) return { err: 'Étape E' + i + ' : une condition contient un caractère non permis.' };
+        if (!t.c.trim() && !t.ms) return { err: 'Étape E' + i + ' : une transition n\'a ni condition ni délai.' };
+        let e = xs[i] + (t.c.trim() ? ' AND (' + t.c.trim() + ')' : '');
+        if (t.ms) { const tn = 'T' + i + '_' + k; ts.push(tn); pre.push(tn + '(IN := ' + xs[i] + ', PT := T#' + t.ms + 'ms);'); e += ' AND ' + tn + '.Q'; }
+        fs.push(f); fire.push(f + ' := ' + e + ';');
+        off.push('IF ' + f + ' THEN ' + xs[i] + ' := FALSE; END_IF;');
+        on.push('IF ' + f + ' THEN ' + xs[t.to] + ' := TRUE; END_IF;');
+      }
+    }
+    const acts = [];
+    outs.forEach((o) => { const w = xs.filter((_, i) => graf.steps[i].acts.indexOf(o) >= 0); if (w.length) acts.push(o + ' := ' + w.join(' OR ') + ';'); });
+    const L = ["// Programme généré par l'éditeur GRAFCET de Learn I/O.", "// Modifiez-le dans l'onglet Grafcet : une nouvelle application remplace ce texte.", 'VAR',
+      '  ' + xs.join(', ') + ' : BOOL;', '  G_INIT : BOOL;'];
+    if (fs.length) L.push('  ' + fs.join(', ') + ' : BOOL;');
+    if (ts.length) L.push('  ' + ts.join(', ') + ' : TON;');
+    L.push('END_VAR', '', "// Au premier cycle : l'étape initiale est active", 'IF NOT G_INIT THEN ' + xs[0] + ' := TRUE; G_INIT := TRUE; END_IF;');
+    if (pre.length) L.push('', "// Temps passé dans l'étape", ...pre);
+    if (fire.length) L.push('', "// Transitions franchissables (calculées avant de changer d'étape)", ...fire, '', '// Évolution : on désactive, puis on active', ...off, ...on);
+    if (acts.length) L.push('', '// Actions', ...acts);
+    return { text: L.join('\n') + '\n', xs };
+  }
+  function svg(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
+  let grafBoxes = [];
+  function drawGraf() {
+    const g = $('grafSvg'); g.textContent = ''; grafBoxes = [];
+    const W = 340, SQ = 44, X1 = 22; let y = 14;
+    graf.steps.forEach((s2, i) => {
+      const r = svg('rect', { x: X1, y, width: SQ, height: SQ, fill: '#1c2128', stroke: TXT, 'stroke-width': 2 });
+      g.appendChild(r);
+      if (i === 0) g.appendChild(svg('rect', { x: X1 + 5, y: y + 5, width: SQ - 10, height: SQ - 10, fill: 'none', stroke: TXT, 'stroke-width': 1.5 }));
+      const lab0 = svg('text', { x: X1 + SQ / 2, y: y + SQ / 2 + 5, 'text-anchor': 'middle', fill: TXT, 'font-size': 14, 'font-weight': 700, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, 'E' + i);
+      g.appendChild(lab0); grafBoxes.push([r, lab0]);
+      if (s2.acts.length) {
+        const txt = s2.acts.join(', '), aw = Math.min(W - X1 - SQ - 30, 16 + txt.length * 7.4);
+        g.appendChild(svg('line', { x1: X1 + SQ, y1: y + SQ / 2, x2: X1 + SQ + 16, y2: y + SQ / 2, stroke: TXT, 'stroke-width': 1.5 }));
+        g.appendChild(svg('rect', { x: X1 + SQ + 16, y: y + 8, width: aw, height: SQ - 16, fill: '#0f1216', stroke: '#f2b53a', 'stroke-width': 1.5 }));
+        g.appendChild(svg('text', { x: X1 + SQ + 24, y: y + SQ / 2 + 4, fill: '#f2b53a', 'font-size': 12, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, txt.length > 34 ? txt.slice(0, 33) + '…' : txt));
+      }
+      y += SQ;
+      const cx = X1 + SQ / 2;
+      s2.tr.forEach((t) => {
+        g.appendChild(svg('line', { x1: cx, y1: y, x2: cx, y2: y + 30, stroke: OFF, 'stroke-width': 1.5 }));
+        g.appendChild(svg('line', { x1: cx - 13, y1: y + 15, x2: cx + 13, y2: y + 15, stroke: TXT, 'stroke-width': 3 }));
+        let lab = (t.c.trim() || '') + (t.ms ? (t.c.trim() ? ' et ' : '') + (t.ms >= 1000 && t.ms % 100 === 0 ? t.ms / 1000 + ' s' : t.ms + ' ms') + ' écoulées' : '');
+        if (!lab) lab = '(à compléter)';
+        if (t.to !== i + 1) lab += '  → E' + t.to;
+        g.appendChild(svg('text', { x: cx + 22, y: y + 19, fill: TXT, 'font-size': 12, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, lab.length > 38 ? lab.slice(0, 37) + '…' : lab));
+        y += 30;
+      });
+      if (!s2.tr.length) y += 14;
+    });
+    g.setAttribute('viewBox', '0 0 ' + W + ' ' + (y + 10)); g.setAttribute('width', W); g.setAttribute('height', y + 10);
+  }
+  // Étapes actives, lues dans les variables internes de l'automate (seulement si le programme chargé est bien celui du GRAFCET).
+  function grafLive() {
+    const live = grafGen != null && loadedSrc === grafGen.text;
+    $('grafNote').textContent = live ? 'En orange : les étapes actives en ce moment.' : "Touchez « Appliquer au programme » pour faire tourner ce GRAFCET et voir les étapes actives.";
+    let key = live ? 'L' : '-';
+    const act = {};
+    if (live) { X.vars_dump(); out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length >= 3) act[f[0]] = f[2] === '1' || f[2] === 'TRUE'; }); grafGen.xs.forEach((x) => { key += act[x] ? '1' : '0'; }); }
+    if (key === grafKey) return;
+    grafKey = key;
+    grafBoxes.forEach((b, i) => { const a = live && act[grafGen.xs[i]]; b[0].setAttribute('fill', a ? '#f2b53a' : '#1c2128'); b[1].setAttribute('fill', a ? '#0c0f12' : TXT); });
+  }
+  function renderGraf() {
+    const box = $('grafEd'); box.textContent = '';
+    fillList('dlConds', boolIO(true).concat(boolIO(false)));
+    const outs = boolIO(false), n = graf.steps.length;
+    const redo2 = () => { saveGraf(); renderGraf(); };
+    graf.steps.forEach((s2, i) => {
+      const card = mk('div', 'rung');
+      const head = mk('div', 'row'); head.append(mk('b', null, 'Étape E' + i + (i === 0 ? ' (initiale)' : '')), mk('span', 'grow'));
+      if (n > 1) head.appendChild(iconBtn('✕', "Supprimer l'étape E" + i, () => {
+        graf.steps.splice(i, 1);
+        graf.steps.forEach((o) => { o.tr = o.tr.filter((t) => t.to !== i); o.tr.forEach((t) => { if (t.to > i) t.to--; }); });
+        redo2();
+      }));
+      card.appendChild(head);
+      const ar = mk('div', 'acts'); ar.setAttribute('role', 'group'); ar.setAttribute('aria-label', "Actions de l'étape E" + i);
+      ar.appendChild(mk('span', 'sub', 'Sorties à 1 :'));
+      outs.forEach((o) => {
+        const b = mk('button', 'chip mono', o), on = s2.acts.indexOf(o) >= 0; b.setAttribute('aria-pressed', on);
+        b.addEventListener('click', () => { if (on) s2.acts = s2.acts.filter((a) => a !== o); else s2.acts.push(o); redo2(); });
+        ar.appendChild(b);
+      });
+      if (!outs.length) ar.appendChild(mk('span', 'sub', "cette scène n'a pas de sortie tout ou rien."));
+      card.appendChild(ar);
+      s2.tr.forEach((t, k) => {
+        const row = mk('div', 'trans');
+        const ci = mk('input', 'mono cond'); ci.type = 'text'; ci.value = t.c; ci.maxLength = 120; ci.setAttribute('list', 'dlConds'); ci.placeholder = 'condition, ex. S1 AND NOT S2';
+        ci.setAttribute('aria-label', 'Condition de la transition'); ci.autocomplete = 'off'; ci.spellcheck = false; ci.autocapitalize = 'characters';
+        ci.addEventListener('change', () => { const ok = okCond(ci.value); ci.classList.toggle('bad', !ok); if (ok) { t.c = ci.value; saveGraf(); drawGraf(); grafKey = ''; } });
+        const to = mk('select'); to.setAttribute('aria-label', 'Étape suivante');
+        graf.steps.forEach((_, j) => { const o = mk('option', null, 'E' + j); o.value = String(j); to.appendChild(o); });
+        to.value = String(t.to);
+        to.addEventListener('change', () => { t.to = parseInt(to.value, 10) || 0; redo2(); });
+        row.append(mk('span', 'mono', '━╋━'), ci, mk('span', 'sub', 'après'), msField(t.ms, 'Délai dans l\'étape, en millisecondes', (v) => { t.ms = v; saveGraf(); drawGraf(); grafKey = ''; }), mk('span', 'sub', 'ms, vers'), to,
+          iconBtn('✕', 'Supprimer cette transition', () => { s2.tr.splice(k, 1); redo2(); }));
+        card.appendChild(row);
+      });
+      if (s2.tr.length < 3) { const add = mk('button', 'add', '+ transition'); add.addEventListener('click', () => { s2.tr.push({ c: '', ms: 0, to: i + 1 < n ? i + 1 : 0 }); redo2(); }); card.appendChild(add); }
+      box.appendChild(card);
+    });
+    $('grafAdd').disabled = n >= 12;
+    drawGraf(); grafKey = '';
+  }
+  $('grafAdd').addEventListener('click', () => { graf.steps.push({ acts: [], tr: [] }); saveGraf(); renderGraf(); });
+  twoStep($('grafClear'), 'Tout vider', 'Confirmer : tout vider', () => { graf = { steps: [{ acts: [], tr: [] }] }; grafGen = null; saveGraf(); renderGraf(); $('grafMsg').textContent = ''; $('grafMsg').className = ''; });
+  twoStep($('grafApply'), 'Appliquer au programme', 'Confirmer : remplacer le programme', () => {
+    const r = grafToScl(), m = $('grafMsg');
+    if (r.err) { m.textContent = r.err; m.className = 'err'; return; }
+    if (applyGenerated(r.text, m, 'GRAFCET')) { grafGen = r; X.reset(); if (mode === 'sim' && wantRun) X.set_run(1); }
+    grafKey = '';
+  });
+  try { lad = cleanLad(JSON.parse(store.get(K_LAD) || 'null')); } catch (e) { lad = { rungs: [] }; }
+  try { graf = cleanGraf(JSON.parse(store.get(K_GRAF) || 'null')); } catch (e) { graf = cleanGraf(null); }
+
+  // --- Export du programme en source SCL pour TIA Portal (le texte est produit par le cœur)
+  $('bTia').addEventListener('click', () => {
+    const [ok, text] = send(X.export_scl, src.value), m = $('tiaMsg');
+    $('tiaBox').hidden = !ok;
+    if (!ok) { m.textContent = "Export impossible : le programme contient une erreur. " + text; m.className = 'err'; return; }
+    $('tiaOut').value = text;
+    m.textContent = 'Fichier source prêt. Non testé dans TIA Portal : lisez les remarques en tête du fichier.'; m.className = 'sub';
+  });
+  $('tiaSave').addEventListener('click', () => {
+    const a = mk('a'); const url = URL.createObjectURL(new Blob([$('tiaOut').value], { type: 'text/plain' }));
+    a.href = url; a.download = 'LearnIO_Programme.scl'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  });
+
   $('bRun').addEventListener('click', () => { wantRun = true; if (mode === 'sim' && progOk) X.set_run(1); });
   $('bStop').addEventListener('click', () => { wantRun = false; X.set_run(0); });
   $('bReset').addEventListener('click', () => { X.reset(); });
@@ -1010,6 +1335,8 @@
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
     TABS.forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
+    if (b.dataset.tab === 'graf') renderGraf();
+    if (b.dataset.tab === 'lad' && !$('ladEdit').hidden) renderLadEd();
   }));
   function setMode(m) {
     mode = m;
@@ -1032,6 +1359,7 @@
   let startErr = (typeof savedScene === 'string' && savedScene.length <= 8000) ? replaceScene(savedScene) : 'aucune';
   if (startErr) { startErr = replaceScene(sceneFile('tri')); }
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
+  started = true;
   setMode('sim');
 
   // ---------- Boucle d'affichage ----------
@@ -1051,6 +1379,7 @@
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
       fast = now;
       if (!$('tab-lad').hidden) renderLadder();
+      if (!$('tab-graf').hidden) grafLive();
       if (!$('tab-chrono').hidden) renderChrono();
     }
     if (now - slow > 200) { // les panneaux : 5 fois par seconde suffisent

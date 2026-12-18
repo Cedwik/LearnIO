@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.4, variateurs et valeurs analogiques). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.5, éditeur ladder et GRAFCET). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,14 +12,18 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.4)
+## 2. Ce qui existe (version 0.5)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
 - **Automate simulé** : RUN, STOP, remise à zéro, voyants RUN / STOP / ERREUR, cycle de 10 ms.
 - **Programme modifiable**, dans un langage proche du SCL de Siemens.
 - **Table des variables** : valeurs en direct et forçage de chaque entrée et sortie.
-- **Vue ladder animée** : le programme chargé est affiché en schéma à contacts, avec en vert ce qui laisse passer le courant. Lecture seule. Les instructions sans équivalent simple (calculs, IF avec ELSE) apparaissent en texte.
+- **Éditeur ladder** : on construit le programme réseau par réseau (contacts en série et en parallèle, contacts inversés, bobine, mise à 1, mise à 0, temporisation). « Appliquer » écrit le programme texte correspondant ; un nom inconnu de la scène devient une mémoire interne.
+- **Éditeur GRAFCET** : étapes, sorties actives par étape, transitions avec condition et délai, sauts vers n'importe quelle étape. Le dessin montre en direct l'étape active. Limite : pas encore de branches simultanées (divergence en ET).
+- **Annuler / Rétablir** en mode Édition (80 dernières modifications de la scène).
+- **Export vers TIA Portal** : le programme en fichier source SCL, avec la liste des variables à créer. Non testé dans TIA Portal.
+- **Vue ladder animée** : le programme chargé est affiché en schéma à contacts, avec en vert ce qui laisse passer le courant. Les instructions sans équivalent simple (calculs, IF avec ELSE) apparaissent en texte.
 - **Chronogramme** : tous les signaux enregistrés à chaque cycle, sur 5, 10 ou 30 secondes.
 - **Pas à pas** : pause, vitesse réduite jusqu'à ÷ 10, avance d'un seul cycle.
 - **Mode dépannage** : une panne cachée (capteur ou bouton bloqué, moteur, vérin ou butée qui ne répond plus ou reste collé) à retrouver, avec indices et score.
@@ -97,6 +101,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 
 - Tout s'exécute dans le navigateur : aucune donnée envoyée, aucun compte, aucun serveur.
 - Le site ne charge que ses propres fichiers (règle CSP stricte), sans aucune bibliothèque externe.
+- Les éditeurs ladder et GRAFCET ne font qu'écrire du texte de programme : le cœur le vérifie comme un texte tapé à la main. Leurs schémas, gardés dans le navigateur, sont revérifiés à chaque ouverture.
 - Le texte du programme est limité à 16 000 caractères et entièrement vérifié par le cœur avant exécution ; il n'est jamais exécuté comme du JavaScript.
 - Le programme de l'utilisateur est mémorisé uniquement dans le navigateur (stockage local).
 - Limites dans le cœur : taille, nombre de variables, niveaux d'imbrication, calculs vérifiés.
@@ -114,8 +119,9 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.2 (fait) | Éditeur d'usine : pièces sur une grille, virages, capteur inductif, butée, pupitre configurable, modèles, sauvegarde, navigation tactile (déplacer, zoomer, tourner) |
 | 0.3 (fait) | Diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
 | 0.4 (fait) | Variateurs et analogique : mot de commande et mot d'état (façon PROFIdrive), consigne de vitesse, rampe, défaut et acquittement, capteur laser, potentiomètre, afficheur, forçage de valeurs. Reportés : profils de comportement par type de matériel, marche arrière, cuves (niveau, pression) |
-| 0.5 | Éditeur ladder, GRAFCET, exercices guidés, schéma de câblage, export SCL vers TIA Portal, bouton Annuler (et Rétablir) dans le mode Édition, étiquettes de la scène revues (celle du laser cache le capteur et son faisceau quand on zoome) |
-| 0.6 | Application de bureau sur le même cœur, pilotes Modbus TCP puis S7comm |
+| 0.5 (fait) | Éditeur ladder, éditeur GRAFCET, Annuler et Rétablir en mode Édition, étiquettes de la scène revues (taille fixe, posées au-dessus de la pièce), export SCL vers TIA Portal (non testé dans TIA) |
+| 0.6 | Exercices guidés (la vérification des objectifs est déjà dans le cœur), schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET |
+| 0.7 | Application de bureau sur le même cœur, pilotes Modbus TCP puis S7comm |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 
 Marques de matériel : Learn I/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.

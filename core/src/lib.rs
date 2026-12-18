@@ -4,6 +4,7 @@
 //! font par des tampons de taille fixe : l'interface n'écrit jamais ailleurs
 //! que dans le tampon d'entrée, et toute donnée reçue est vérifiée ici.
 
+pub mod export;
 pub mod plc;
 pub mod scene;
 pub mod world;
@@ -248,4 +249,49 @@ pub extern "C" fn hist_int_ptr() -> *const i16 {
 #[no_mangle]
 pub extern "C" fn hist_int_width() -> usize {
     host().world.n_int
+}
+
+/// Charge les objectifs d'un exercice, écrits dans le tampon d'entrée (texte vide : aucun exercice).
+/// Renvoie 0 si tout va bien ; le message se lit avec `out_ptr` / `out_len`.
+#[no_mangle]
+pub extern "C" fn load_goals(len: usize) -> i32 {
+    let res = input_text(len).and_then(|s| host().world.load_goals(&s));
+    let h = host();
+    match res {
+        Ok(m) => {
+            h.out = m;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
+}
+
+/// Écrit dans le tampon de sortie l'état des objectifs : `F` ou `-` (forçage utilisé ou non),
+/// puis un caractère `1` ou `0` par objectif.
+#[no_mangle]
+pub extern "C" fn goals_dump() -> usize {
+    let h = host();
+    h.out = h.world.goals_dump();
+    h.out.len()
+}
+
+/// Exporte en source SCL pour TIA Portal le programme écrit dans le tampon d'entrée.
+/// Renvoie 0 si tout va bien ; le texte (ou l'erreur) se lit avec `out_ptr` / `out_len`.
+#[no_mangle]
+pub extern "C" fn export_scl(len: usize) -> i32 {
+    let res = input_text(len).and_then(|s| host().world.export_scl(&s));
+    let h = host();
+    match res {
+        Ok(m) => {
+            h.out = m;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
 }

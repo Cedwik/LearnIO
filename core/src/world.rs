@@ -118,7 +118,46 @@ impl Drive {
     }
 }
 
+/// Objectif d'un exercice guidé.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Goal {
+    /// Caisses arrivées dans les bacs (tous bacs confondus).
+    Sorted(Cmp, u32),
+    /// Caisses tombées par terre.
+    Lost(Cmp, u32),
+    /// Caisses d'une matière (0 carton, 1 métal) dans le bac n° `usize`.
+    Bin(usize, usize, Cmp, u32),
+    /// Le tout ou rien n° `usize` a été vu à 1.
+    Seen(usize),
+    /// La valeur numérique n° `usize` a atteint ce seuil.
+    Reach(usize, i32),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cmp {
+    Ge,
+    Eq,
+    Le,
+}
+
+impl Cmp {
+    fn test(self, a: u32, b: u32) -> bool {
+        match self {
+            Cmp::Ge => a >= b,
+            Cmp::Eq => a == b,
+            Cmp::Le => a <= b,
+        }
+    }
+}
+
+const MAX_GOALS: usize = 8;
+
 pub struct World {
+    goals: Vec<Goal>,
+    /// Objectifs « vu » et « atteint » déjà validés.
+    goal_done: Vec<bool>,
+    /// Un forçage a été utilisé depuis la dernière remise à zéro : l'exercice ne compte pas.
+    tainted: bool,
     pub lay: Layout,
     pub sim: Sim,
     prog: Option<Program>,
@@ -159,6 +198,9 @@ impl World {
         let n = lay.io.len();
         let n_int = lay.io.iter().filter(|d| d.int).count();
         World {
+            goals: Vec::new(),
+            goal_done: Vec::new(),
+            tainted: false,
             mem: vec![Slot::default(); n],
             forces: vec![0; n],
             force_vals: vec![0; n],
@@ -242,6 +284,10 @@ impl World {
         self.acc_ms = 0.0;
         self.hist.clear();
         self.hist_int.clear();
+        self.tainted = false;
+        for d in self.goal_done.iter_mut() {
+            *d = false;
+        }
         self.write_state();
     }
 
@@ -301,10 +347,117 @@ impl World {
         }
     }
 
+    /// Charge les objectifs d'un exercice, un par ligne (texte vide : aucun).
+    /// `sorted >= 3`, `lost = 0`, `bin 0 metal >= 2`, `seen H1`, `reach VF1_VIT 8000`.
+    pub fn load_goals(&mut self, src: &str) -> Result<String, String> {
+        if src.len() > 1000 {
+            return Err("Objectifs trop longs".to_string());
+        }
+        let mut goals = Vec::new();
+        for (ln, line) in src.lines().enumerate() {
+            let t: Vec<&str> = line.split_whitespace().collect();
+            if t.is_empty() {
+                continue;
+            }
+            let bad = |m: &str| Err(format!("Objectif {} : {}", ln + 1, m));
+            if goals.len() >= MAX_GOALS {
+                return bad("trop d'objectifs");
+            }
+            let cmp = |k: usize| -> Result<(Cmp, u32), String> {
+                let c = match t.get(k).copied() {
+                    Some(">=") => Cmp::Ge,
+                    Some("=") => Cmp::Eq,
+                    Some("<=") => Cmp::Le,
+                    _ => return Err(format!("Objectif {} : comparaison attendue (>=, = ou <=)", ln + 1)),
+                };
+                match t.get(k + 1).and_then(|v| v.parse::<u32>().ok()) {
+                    Some(v) if v <= 9999 && t.len() == k + 2 => Ok((c, v)),
+                    _ => Err(format!("Objectif {} : nombre attendu", ln + 1)),
+                }
+            };
+            let io = |name: &str, int: bool| self.lay.io.iter().position(|d| d.name == name && d.int == int);
+            let g = match t[0] {
+                "sorted" => {
+                    let (c, v) = cmp(1)?;
+                    Goal::Sorted(c, v)
+                }
+                "lost" => {
+                    let (c, v) = cmp(1)?;
+                    Goal::Lost(c, v)
+                }
+                "bin" => {
+                    let k = match t.get(1).and_then(|v| v.parse::<usize>().ok()) {
+                        Some(k) if k < self.sim.bins.len() => k,
+                        _ => return bad("ce bac n'existe pas"),
+                    };
+                    let m = match t.get(2).copied() {
+                        Some("carton") => 0,
+                        Some("metal") => 1,
+                        _ => return bad("matière attendue : carton ou metal"),
+                    };
+                    let (c, v) = cmp(3)?;
+                    Goal::Bin(k, m, c, v)
+                }
+                "seen" if t.len() == 2 => match io(t[1], false) {
+                    Some(i) => Goal::Seen(i),
+                    None => return bad("entrée ou sortie inconnue"),
+                },
+                "reach" if t.len() == 3 => match (io(t[1], true), t[2].parse::<i32>()) {
+                    (Some(i), Ok(v)) if (-32_768..=65_535).contains(&v) => Goal::Reach(i, v),
+                    _ => return bad("valeur numérique inconnue"),
+                },
+                _ => return bad("objectif inconnu"),
+            };
+            goals.push(g);
+        }
+        self.goal_done = vec![false; goals.len()];
+        self.goals = goals;
+        self.tainted = self.forces.iter().any(|f| *f != 0);
+        Ok(format!("{} objectif(s)", self.goals.len()))
+    }
+
+    /// Valide les objectifs « vu » et « atteint ». Ne compte que si l'automate tourne sans forçage.
+    fn check_goals(&mut self) {
+        if !self.run || self.tainted {
+            return;
+        }
+        for (k, g) in self.goals.iter().enumerate() {
+            match *g {
+                Goal::Seen(i) if self.mem[i].b => self.goal_done[k] = true,
+                Goal::Reach(i, v) if self.mem[i].i >= v => self.goal_done[k] = true,
+                _ => {}
+            }
+        }
+    }
+
+    /// État des objectifs : `F` ou `-` (forçage utilisé ou non), puis `1` ou `0` par objectif.
+    pub fn goals_dump(&self) -> String {
+        let mut s = String::with_capacity(self.goals.len() + 1);
+        s.push(if self.tainted { 'F' } else { '-' });
+        for (k, g) in self.goals.iter().enumerate() {
+            let ok = !self.tainted
+                && match *g {
+                    Goal::Sorted(c, v) => c.test(self.sim.sorted(), v),
+                    Goal::Lost(c, v) => c.test(self.sim.lost, v),
+                    Goal::Bin(b, m, c, v) => c.test(self.sim.bins[b][m], v),
+                    Goal::Seen(_) | Goal::Reach(_, _) => self.goal_done[k],
+                };
+            s.push(if ok { '1' } else { '0' });
+        }
+        s
+    }
+
+    /// Programme `src` exporté en source SCL pour TIA Portal, avec les entrées/sorties de la scène.
+    pub fn export_scl(&self, src: &str) -> Result<String, String> {
+        let io: Vec<(String, bool, bool)> = self.lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect();
+        crate::export::export_scl(src, &io)
+    }
+
     /// Force un tout ou rien. 0 : pas de forçage, 1 : forcé à 0, 2 : forcé à 1.
     pub fn set_force(&mut self, i: usize, mode: u8) {
         if mode <= 2 && i < self.forces.len() && !self.lay.io[i].int {
             self.forces[i] = mode;
+            self.tainted |= mode != 0;
         }
     }
 
@@ -312,6 +465,7 @@ impl World {
     pub fn set_force_int(&mut self, i: usize, on: bool, value: i32) {
         if i < self.forces.len() && self.lay.io[i].int {
             self.forces[i] = if on { 3 } else { 0 };
+            self.tainted |= on;
             self.force_vals[i] = value.clamp(-32_768, 65_535);
         }
     }
@@ -501,6 +655,7 @@ impl World {
             self.acc_ms -= CYCLE_MS as f32;
             self.tick();
         }
+        self.check_goals();
         self.write_state();
     }
 

@@ -95,6 +95,25 @@ textarea{width:100%;min-height:320px;resize:vertical;background:#0f1216;border:1
 .io.w{flex-wrap:wrap}
 .io.w .nm{flex:1 1 100%}
 .io.w .valw{flex:1 1 auto;text-align:left}
+.stack{display:flex;flex-direction:column;gap:12px}
+.grow{flex:1 1 auto}
+.rung{display:flex;flex-direction:column;gap:10px;padding:10px;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:10px;background:var(--bg)}
+.branch,.coil,.trans,.acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.branch{border-left:3px solid var(--mut);padding-left:8px}
+.coil{justify-content:flex-end}
+.contact{display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.contact .sym{padding:0 8px;font-weight:700;color:var(--green)}
+.ou{font-size:12px;font-weight:700;color:var(--amber)}
+button.ic{padding:0;min-width:44px}
+button.add{border-style:dashed;color:var(--mut)}
+button:disabled{opacity:.45;cursor:default}
+input.nm{width:128px}
+input.ms{width:84px}
+input.cond{flex:1 1 180px;width:auto}
+input.bad{border-color:var(--red)}
+button.chip{padding:0 10px;font-size:13px}
+button.chip[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
+#tiaOut{min-height:220px}
 .valw{flex:none;min-width:74px;text-align:right;font-weight:700}
 .forcew{display:flex;flex:none;gap:6px}
 .forcew input{width:76px;min-height:44px}
@@ -153,6 +172,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="editor" id="editor" hidden>
+<div class="row"><button id="bUndo">↶ Annuler</button><button id="bRedo">↷ Rétablir</button></div>
 <div class="tools" id="tools" role="group" aria-label="Outils"></div>
 <div class="row">
 <button id="bRot">Direction : <b id="rotLbl"></b></button>
@@ -225,6 +245,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="tabs" role="group" aria-label="Panneaux">
 <button data-tab="prog" aria-pressed="true">Programme</button>
 <button data-tab="lad" aria-pressed="false">Ladder</button>
+<button data-tab="graf" aria-pressed="false">Grafcet</button>
 <button data-tab="vars" aria-pressed="false">Variables</button>
 <button data-tab="chrono" aria-pressed="false">Chronogramme</button>
 <button data-tab="fault" aria-pressed="false">Dépannage</button>
@@ -234,14 +255,42 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="card" id="tab-prog">
 <label for="src" class="sub">Programme de l'automate (modifiable)</label>
 <textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="16000"></textarea>
-<div class="row"><button class="primary" id="bLoad">Charger dans l'automate</button></div>
+<div class="row"><button class="primary" id="bLoad">Charger dans l'automate</button><button id="bTia">Exporter pour TIA Portal</button></div>
 <p id="loadMsg" role="status"></p>
+<p id="tiaMsg" role="status"></p>
+<div id="tiaBox" hidden>
+<textarea id="tiaOut" class="mono" readonly spellcheck="false" aria-label="Source SCL pour TIA Portal"></textarea>
+<div class="row" style="margin-top:10px"><button id="tiaSave">Télécharger le fichier .scl</button></div>
+</div>
 </div>
 
 <div class="card" id="tab-lad" hidden>
-<p class="sub">Le programme chargé, vu en schéma à contacts. En vert : ce qui laisse passer le courant en ce moment. Lecture seule pour l'instant.</p>
+<div class="seg" role="group" aria-label="Ladder"><button id="ladSee" aria-pressed="true">Voir le programme</button><button id="ladMod" aria-pressed="false">Modifier en ladder</button></div>
+<div id="ladView" class="stack">
+<p class="sub">Le programme chargé, vu en schéma à contacts. En vert : ce qui laisse passer le courant en ce moment.</p>
 <div class="scroll"><svg id="lad" role="img" aria-label="Programme en schéma à contacts"></svg></div>
 <p class="sub">Contact <b class="mono">┤ ├</b> : passant quand la variable est à 1. Contact <b class="mono">┤/├</b> : passant quand elle est à 0. Bobine <b class="mono">( )</b> : écrit la variable ; <b class="mono">(S)</b> la met à 1, <b class="mono">(R)</b> la remet à 0.</p>
+</div>
+<div id="ladEdit" class="stack" hidden>
+<p class="sub">Construisez le programme réseau par réseau. Sur une ligne, les contacts sont en série (ET) ; les lignes d'un même réseau sont en parallèle (OU). Touchez <b class="mono">┤ ├</b> pour inverser un contact.</p>
+<div id="ladEd" class="stack"></div>
+<div class="row"><button id="ladAdd">+ Réseau</button><button id="ladClear" class="danger">Tout vider</button></div>
+<div class="row"><button class="primary" id="ladApply">Appliquer au programme</button></div>
+<p id="ladMsg" role="status"></p>
+<p class="sub">« Appliquer » remplace le texte de l'onglet Programme par celui de ce schéma. Un nom qui n'existe pas dans la scène devient une mémoire interne.</p>
+</div>
+<datalist id="dlContacts"></datalist><datalist id="dlCoils"></datalist><datalist id="dlConds"></datalist>
+</div>
+
+<div class="card" id="tab-graf" hidden>
+<p class="sub">Décrivez la machine étape par étape. Une étape allume ses sorties ; une transition fait passer à l'étape suivante quand sa condition est vraie.</p>
+<div class="scroll"><svg id="grafSvg" role="img" aria-label="GRAFCET"></svg></div>
+<p class="sub" id="grafNote"></p>
+<div id="grafEd" class="stack"></div>
+<div class="row"><button id="grafAdd">+ Étape</button><button id="grafClear" class="danger">Tout vider</button></div>
+<div class="row"><button class="primary" id="grafApply">Appliquer au programme</button></div>
+<p id="grafMsg" role="status"></p>
+<p class="sub">« Appliquer » remplace le texte de l'onglet Programme et remet l'usine à zéro. Une condition s'écrit comme dans le programme : <code>S1 AND NOT S2</code>. Limite actuelle : pas encore de branches qui tournent en même temps (divergence en ET).</p>
 </div>
 
 <div class="card" id="tab-chrono" hidden>
@@ -311,6 +360,13 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Ladder et GRAFCET</h3>
+<ul>
+<li>Onglet <b>Ladder</b>, « Modifier en ladder » : chaque réseau a des contacts et une bobine. « Appliquer » écrit le programme correspondant.</li>
+<li>Onglet <b>Grafcet</b> : des étapes (E0 est l'étape initiale), leurs sorties, et des transitions avec une condition et, si l'on veut, un délai.</li>
+<li>Le ladder et le GRAFCET écrivent chacun le programme entier : le dernier appliqué remplace l'autre.</li>
+<li>En mode Édition, <b>Annuler</b> et <b>Rétablir</b> reviennent sur les dernières modifications de la scène.</li>
+</ul>
 <h3>Comment marche l'automate</h3>
 <p>Toutes les 10 ms, il lit ses entrées (capteurs, boutons), exécute le programme de haut en bas, puis écrit ses sorties (moteurs, vérins, voyants).</p>
 <h3>Le langage (proche du SCL de Siemens)</h3>
@@ -336,6 +392,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.4.0"></script>
+<script src="app.js?v=0.5.0"></script>
 </body>
 </html>

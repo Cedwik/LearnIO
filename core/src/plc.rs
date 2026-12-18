@@ -8,7 +8,7 @@
 pub const MAX_SRC: usize = 16_000;
 const MAX_TOKENS: usize = 6_000;
 const MAX_DEPTH: usize = 32;
-const MAX_VARS: usize = 96;
+const MAX_VARS: usize = 160;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ty {
