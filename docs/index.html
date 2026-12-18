@@ -29,8 +29,11 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .left{flex:999 1 520px;min-width:0;background:#101317}
 .right{flex:1 1 400px;min-width:0;padding:14px;display:flex;flex-direction:column;gap:14px}
 .stage{display:flex;justify-content:center}
-#scene{display:block;max-width:100%}
-#scene.edit{touch-action:none;cursor:crosshair}
+#scene{display:block;max-width:100%;touch-action:none;cursor:grab}
+#scene.edit{cursor:crosshair}
+.viewbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px}
+.viewbar button{min-width:44px;font-size:18px;padding:0 10px}
+.viewbar #vReset{font-size:15px}
 .story{padding:10px 14px;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:500}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--mut)}
 
@@ -112,6 +115,15 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <section class="left" aria-label="Usine">
 <div class="story" role="status"><i class="dot" id="dot"></i><span id="story">Chargement du simulateur…</span></div>
 <div class="stage" id="stage"><canvas id="scene" role="img" aria-label="Vue de l'usine"></canvas></div>
+<div class="viewbar" role="group" aria-label="Vue">
+<button id="zOut" aria-label="Dézoomer">−</button>
+<button id="zIn" aria-label="Zoomer">+</button>
+<button id="rotL" aria-label="Tourner la vue vers la gauche">⟲</button>
+<button id="rotR" aria-label="Tourner la vue vers la droite">⟳</button>
+<button id="vReset">Recentrer</button>
+<span class="sub" id="viewInfo"></span>
+<span class="sub">Un doigt : déplacer. Deux doigts : zoomer, et tourner d'un quart de tour.</span>
+</div>
 
 <div class="desk" id="desk" aria-label="Pupitre de commande">
 <div class="deskgrp" id="deskBtns"></div>
@@ -212,6 +224,12 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <ul>
 <li>Touchez <b>RUN</b>, puis le bouton vert du pupitre : l'usine démarre.</li>
 <li>Le bouton rouge arrête l'installation. <b>STOP</b> arrête l'automate lui-même.</li>
+</ul>
+<h3>Se déplacer dans la scène</h3>
+<ul>
+<li>Un doigt (ou la souris) : déplacer la vue. En Édition, c'est l'outil <b>Sélection</b> qui déplace.</li>
+<li>Deux doigts : écarter pour zoomer, tourner les doigts pour pivoter la vue d'un quart de tour. À la souris : la molette et les boutons sous la scène.</li>
+<li><b>Recentrer</b> remet la vue de départ.</li>
 </ul>
 <h3>Construire son usine (mode Édition)</h3>
 <ul>

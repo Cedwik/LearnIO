@@ -173,10 +173,18 @@
   // Les convoyeurs sont dessinés bas (demi-hauteur) pour ne pas cacher la case de derrière.
   const BH = 0.5;
   const zz = (z) => (z <= 1 ? z * BH : BH + (z - 1));
-  const P = (x, y, z) => [(x - y) * SX, (x + y) * SY - zz(z) * SZ];
+  // Caméra : zoom, déplacement (en pixels d'écran) et rotation de la vue par quarts de tour.
+  const cam = { zoom: 1, px: 0, py: 0, rot: 0 };
+  const vw = () => (cam.rot & 1 ? scene.h : scene.w), vh = () => (cam.rot & 1 ? scene.w : scene.h);
+  // Coordonnées de la grille -> coordonnées de la vue (après rotation), et l'inverse.
+  function V(x, y) { const w = scene.w, h = scene.h; switch (cam.rot) { case 1: return [h - y, x]; case 2: return [w - x, h - y]; case 3: return [y, w - x]; default: return [x, y]; } }
+  function invV(a, b) { const w = scene.w, h = scene.h; switch (cam.rot) { case 1: return [b, h - a]; case 2: return [w - a, h - b]; case 3: return [w - b, a]; default: return [a, b]; } }
+  const PV = (a, b, z) => [(a - b) * SX, (a + b) * SY - zz(z) * SZ];
+  const P = (x, y, z) => { const v = V(x, y); return PV(v[0], v[1], z); };
+  const dk = (x, y) => { const v = V(x, y); return v[0] + v[1]; }; // profondeur : plus c'est grand, plus c'est devant
   let view = { scale: 1, minX: 0, minY: 0, dpr: 1 };
   function layout() {
-    const W = scene.w, H = scene.h;
+    const W = vw(), H = vh();
     const minX = -H * SX - 8, maxX = W * SX + 8, minY = -2.2 * SZ, maxY = (W + H) * SY + 14;
     const avail = Math.max(240, $('stage').clientWidth);
     let scale = avail / (maxX - minX);
@@ -186,20 +194,26 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.style.width = cssW + 'px'; cv.style.height = 'auto';
     cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
-    view = { scale, minX, minY, dpr, wW: maxX - minX, wH: maxY - minY };
+    view = { scale, minX, minY, dpr, cssW, cssH };
+    clampCam();
   }
-  function quad(a, fill, stroke) {
+  function path(a, proj, fill, stroke) {
     ctx.beginPath();
-    for (let i = 0; i < a.length; i++) { const q = P(a[i][0], a[i][1], a[i][2]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+    for (let i = 0; i < a.length; i++) { const q = proj(a[i][0], a[i][1], a[i][2]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
     ctx.closePath();
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
   }
-  // Pavé aligné sur la grille. c = [dessus, face sud, face est, contour du dessus]
+  const quad = (a, fill, stroke) => path(a, P, fill, stroke);    // points donnés dans la grille
+  const quadV = (a, fill, stroke) => path(a, PV, fill, stroke);  // points donnés dans la vue
+  // Rectangle de la grille -> rectangle de la vue [x0, y0, x1, y1]
+  function vrect(x0, y0, x1, y1) { const a = V(x0, y0), b = V(x1, y1); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; }
+  // Pavé aligné sur la grille. c = [dessus, face avant gauche, face avant droite, contour du dessus]
   function box3(x0, y0, x1, y1, z0, z1, c) {
-    quad([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], c[1]);
-    quad([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], c[2]);
-    quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c[0], c[3]);
+    const r = vrect(x0, y0, x1, y1);
+    quadV([[r[0], r[3], z0], [r[2], r[3], z0], [r[2], r[3], z1], [r[0], r[3], z1]], c[1]);
+    quadV([[r[2], r[1], z0], [r[2], r[3], z0], [r[2], r[3], z1], [r[2], r[1], z1]], c[2]);
+    quadV([[r[0], r[1], z1], [r[2], r[1], z1], [r[2], r[3], z1], [r[0], r[3], z1]], c[0], c[3]);
   }
   function seg(a, b, color, width) {
     const p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
@@ -224,8 +238,8 @@
     const ioOn = (i) => i >= 0 && st[ST.IO + i] > 0.5;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
-    const k = view.scale * view.dpr;
-    ctx.setTransform(k, 0, 0, k, -view.minX * k, -view.minY * k);
+    const k = view.scale * view.dpr * cam.zoom;
+    ctx.setTransform(k, 0, 0, k, -view.minX * k + cam.px * view.dpr, -view.minY * k + cam.py * view.dpr);
     // Sol et quadrillage
     quad([[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], '#1b2027', '#2c333d');
     const gl = edit ? '#313a46' : '#222932';
@@ -235,7 +249,7 @@
     const labels = [], B = [];
     // Couche du sol : dans l'ordre de profondeur
     const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop');
-    floorParts.sort((a, b) => (parts[a].x + parts[a].y) - (parts[b].x + parts[b].y));
+    floorParts.sort((a, b) => dk(parts[a].x + 0.5, parts[a].y + 0.5) - dk(parts[b].x + 0.5, parts[b].y + 0.5));
     let kPush = 0, kBin = 0;
     const pushIdx = {}, binIdx = {};
     parts.forEach((p, i) => { if (p.t === 'push') pushIdx[i] = kPush++; if (p.t === 'bin') binIdx[i] = kBin++; });
@@ -252,22 +266,23 @@
           seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
         }
         if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
-        if (headOf[y * w + x] === i) labels.push({ t: p.name || '', p: P(cx, y + 1, 0.5), on: ioOn(mi) });
+        if (headOf[y * w + x] === i) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi) }); }
       } else if (p.t === 'src') {
         box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, C_SRC);
         chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed');
         const cc = p.kind === 'metal' ? [C_BOX[1][0]] : p.kind === 'mix' ? [C_BOX[0][0], C_BOX[1][0]] : [C_BOX[0][0]];
-        cc.forEach((c, n) => { const o = P(x + 0.25 + n * 0.22, y + 0.92, 0.75); ctx.fillStyle = c; ctx.fillRect(o[0] - 3, o[1] - 3, 7, 7); });
+        cc.forEach((c, n) => { const o = P(cx, cy, 1.5); ctx.fillStyle = c; ctx.fillRect(o[0] - 8 + n * 9, o[1] + 11, 7, 7); });
       } else if (p.t === 'bin') {
-        quad([[x + 0.04, y + 0.04, 0], [x + 0.96, y + 0.04, 0], [x + 0.96, y + 0.96, 0], [x + 0.04, y + 0.96, 0]], '#10161d');
-        quad([[x + 0.04, y + 0.04, 0], [x + 0.96, y + 0.04, 0], [x + 0.96, y + 0.04, 0.6], [x + 0.04, y + 0.04, 0.6]], '#1c2835');
-        quad([[x + 0.04, y + 0.04, 0], [x + 0.04, y + 0.96, 0], [x + 0.04, y + 0.96, 0.6], [x + 0.04, y + 0.04, 0.6]], '#18222d');
+        const r = vrect(x + 0.04, y + 0.04, x + 0.96, y + 0.96);
+        quadV([[r[0], r[1], 0], [r[2], r[1], 0], [r[2], r[3], 0], [r[0], r[3], 0]], '#10161d');
+        quadV([[r[0], r[1], 0], [r[2], r[1], 0], [r[2], r[1], 0.6], [r[0], r[1], 0.6]], '#1c2835');
+        quadV([[r[0], r[1], 0], [r[0], r[3], 0], [r[0], r[3], 0.6], [r[0], r[1], 0.6]], '#18222d');
         const kb = binIdx[i];
-        B.push({ k: x + y + 1.95, f: () => {
-          quad([[x + 0.04, y + 0.96, 0], [x + 0.96, y + 0.96, 0], [x + 0.96, y + 0.96, 0.6], [x + 0.04, y + 0.96, 0.6]], '#2b3a48', '#3b4d60');
-          quad([[x + 0.96, y + 0.04, 0], [x + 0.96, y + 0.96, 0], [x + 0.96, y + 0.96, 0.6], [x + 0.96, y + 0.04, 0.6]], '#223040', '#3b4d60');
+        B.push({ k: dk(cx, cy) + 0.95, f: () => {
+          quadV([[r[0], r[3], 0], [r[2], r[3], 0], [r[2], r[3], 0.6], [r[0], r[3], 0.6]], '#2b3a48', '#3b4d60');
+          quadV([[r[2], r[1], 0], [r[2], r[3], 0], [r[2], r[3], 0.6], [r[2], r[1], 0.6]], '#223040', '#3b4d60');
           const n = Math.round(st[ST.BINS + kb * 2] + st[ST.BINS + kb * 2 + 1]);
-          const o = P(x + 0.5, y + 0.96, 0.3);
+          const o = PV((r[0] + r[2]) / 2, r[3], 0.3);
           ctx.fillStyle = '#e6e9ed'; ctx.font = 'bold 12px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(String(n), o[0], o[1]);
         } });
@@ -286,8 +301,8 @@
           box3(e[0] - Math.abs(d[0]) * 0.05 - Math.abs(q[0]) * 0.4, e[1] - Math.abs(d[1]) * 0.05 - Math.abs(q[1]) * 0.4,
             e[0] + Math.abs(d[0]) * 0.05 + Math.abs(q[0]) * 0.4, e[1] + Math.abs(d[1]) * 0.05 + Math.abs(q[1]) * 0.4, 1.05, 1.55, C_PLATE);
         };
-        B.push({ k: cx + cy, f: drawBody });
-        B.push({ k: e[0] + e[1] - 0.45, f: drawRod });
+        B.push({ k: dk(cx, cy), f: drawBody });
+        B.push({ k: dk(e[0], e[1]) - 0.45, f: drawRod });
         labels.push({ t: p.name, p: P(cx, cy, 1.95), on: ioOn(ioIndex(p.name)) });
       }
     }
@@ -300,7 +315,7 @@
       const ex = p.x + 0.5 + d[0] * 0.5, ey = p.y + 0.5 + d[1] * 0.5;
       const on = ioOn(ioIndex(p.name));
       if (p.t === 'sens') {
-        B.push({ k: ex + ey + 0.3, f: () => {
+        B.push({ k: dk(ex, ey) + 0.3, f: () => {
           if (p.kind === 'opt') {
             for (const s of [-0.5, 0.5]) seg([ex + q[0] * s, ey + q[1] * s, 1], [ex + q[0] * s, ey + q[1] * s, 1.6], '#9aa4b2', 3);
             ctx.globalAlpha = on ? 1 : 0.55;
@@ -313,7 +328,7 @@
         } });
         labels.push({ t: p.name, p: P(ex + q[0] * 0.5, ey + q[1] * 0.5, 2.0), on });
       } else {
-        B.push({ k: ex + ey + 0.28, f: () => {
+        B.push({ k: dk(ex, ey) + 0.28, f: () => {
           const zt = on ? 1.4 : 1.06;
           box3(ex - Math.abs(d[0]) * 0.04 - Math.abs(q[0]) * 0.4, ey - Math.abs(d[1]) * 0.04 - Math.abs(q[1]) * 0.4,
             ex + Math.abs(d[0]) * 0.04 + Math.abs(q[0]) * 0.4, ey + Math.abs(d[1]) * 0.04 + Math.abs(q[1]) * 0.4, 1, zt,
@@ -326,7 +341,7 @@
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
       const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], m = st[o + 4] > 0.5 ? 1 : 0;
-      B.push({ k: x + y, f: () => { ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - 0.42, y - 0.42, x + 0.42, y + 0.42, z, z + 0.75, C_BOX[m]); ctx.globalAlpha = 1; } });
+      B.push({ k: dk(x, y), f: () => { ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - 0.42, y - 0.42, x + 0.42, y + 0.42, z, z + 0.75, C_BOX[m]); ctx.globalAlpha = 1; } });
     }
     B.sort((a, b) => a.k - b.k);
     for (const it of B) it.f();
@@ -338,7 +353,7 @@
       ctx.lineWidth = 1;
     }
     // Étiquettes
-    const fs = Math.max(11, 10.5 / view.scale);
+    const fs = Math.max(11, 10.5 / (view.scale * cam.zoom));
     ctx.font = 'bold ' + fs + 'px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const l of labels) {
       if (!l.t) continue;
@@ -446,14 +461,16 @@
   setDir('E');
   $('bRot').addEventListener('click', () => setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]));
 
+  // Position du pointeur dans le canevas, en pixels « de base » (taille calculée par layout).
+  function local(ev) { const r = cv.getBoundingClientRect(), f = view.cssW / (r.width || 1); return [(ev.clientX - r.left) * f, (ev.clientY - r.top) * f]; }
   // Case sous le pointeur. On regarde d'abord le dessus des pièces (ce que l'on voit), puis le sol.
-  function cellAt(ev, floorOnly) {
-    const r = cv.getBoundingClientRect();
-    // On mesure la taille réellement affichée : elle peut différer de celle calculée (barre de défilement, rotation).
-    const wx = (ev.clientX - r.left) * view.wW / r.width + view.minX, wy = (ev.clientY - r.top) * view.wH / r.height + view.minY;
-    for (const z of floorOnly ? [0] : [1, 0]) {
+  function cellAt(ev) {
+    const l = local(ev);
+    const wx = (l[0] - cam.px) / cam.zoom / view.scale + view.minX, wy = (l[1] - cam.py) / cam.zoom / view.scale + view.minY;
+    for (const z of [1, 0]) {
       const u = wx / SX, v = (wy + zz(z) * SZ) / SY;
-      const x = Math.floor((u + v) / 2), y = Math.floor((v - u) / 2);
+      const g0 = invV((u + v) / 2, (v - u) / 2);
+      const x = Math.floor(g0[0]), y = Math.floor(g0[1]);
       if (x < 0 || y < 0 || x >= scene.w || y >= scene.h) continue;
       const g = grid[y * scene.w + x];
       if (z === 1 && (g < 0 || scene.parts[g].t === 'bin')) continue;
@@ -514,21 +531,81 @@
       edit(() => removeAt(g, !dragging && (sensAt[g] >= 0 || stopAt[g] >= 0)));
     }
   }
-  let dragging = false, lastCell = null;
+  // ---------- Gestes : déplacer, zoomer, tourner la vue ----------
+  function viewInfo() { $('viewInfo').textContent = 'Zoom ×' + cam.zoom.toFixed(1).replace('.', ',') + ' · vue ' + cam.rot * 90 + '°'; }
+  function clampCam() {
+    cam.zoom = Math.min(5, Math.max(1, cam.zoom));
+    cam.px = Math.min(0, Math.max((view.cssW || 0) * (1 - cam.zoom), cam.px));
+    cam.py = Math.min(0, Math.max((view.cssH || 0) * (1 - cam.zoom), cam.py));
+    viewInfo();
+  }
+  function zoomAt(x, y, z) {
+    const nz = Math.min(5, Math.max(1, z)), k = nz / cam.zoom;
+    cam.px = x - (x - cam.px) * k; cam.py = y - (y - cam.py) * k; cam.zoom = nz; clampCam();
+  }
+  function rotateView(dir) {
+    cam.rot = (cam.rot + dir + 4) & 3; layout();
+    cam.px = view.cssW * (1 - cam.zoom) / 2; cam.py = view.cssH * (1 - cam.zoom) / 2; clampCam();
+  }
+  $('zIn').addEventListener('click', () => zoomAt(view.cssW / 2, view.cssH / 2, cam.zoom * 1.4));
+  $('zOut').addEventListener('click', () => zoomAt(view.cssW / 2, view.cssH / 2, cam.zoom / 1.4));
+  $('rotL').addEventListener('click', () => rotateView(-1));
+  $('rotR').addEventListener('click', () => rotateView(1));
+  $('vReset').addEventListener('click', () => { cam.zoom = 1; cam.px = 0; cam.py = 0; cam.rot = 0; layout(); });
+  cv.addEventListener('wheel', (ev) => { ev.preventDefault(); const l = local(ev); zoomAt(l[0], l[1], cam.zoom * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)); }, { passive: false });
+
+  const pts = new Map();
+  let g = null; // geste en cours
+  const one = (p, moved) => ({ kind: 'one', x0: p[0], y0: p[1], px0: cam.px, py0: cam.py, moved, painting: false, cell: null, last: null });
+  function two() {
+    const [a, b] = [...pts.values()];
+    return { kind: 'two', d0: Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1])), a0: Math.atan2(b[1] - a[1], b[0] - a[0]),
+      mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, zoom0: cam.zoom, px0: cam.px, py0: cam.py };
+  }
+  const paints = () => mode === 'edit' && (tool === 'conv' || tool === 'erase');
   cv.addEventListener('pointerdown', (ev) => {
-    if (mode !== 'edit') return;
-    const c = cellAt(ev); if (!c) return;
     ev.preventDefault();
     try { cv.setPointerCapture(ev.pointerId); } catch (x) { /* sans capture */ }
-    dragging = true; lastCell = c; applyTool(c, false, null);
+    pts.set(ev.pointerId, local(ev));
+    if (pts.size === 1) {
+      g = one(local(ev), false);
+      if (mode === 'edit') {
+        g.cell = cellAt(ev);
+        // À la souris, l'outil agit tout de suite. Au doigt, on attend de savoir si c'est un toucher ou un geste à deux doigts.
+        if (ev.pointerType === 'mouse' && tool !== 'sel' && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
+      }
+    } else if (pts.size === 2) g = two();
   });
   cv.addEventListener('pointermove', (ev) => {
-    if (mode !== 'edit' || !dragging || (tool !== 'conv' && tool !== 'erase')) return;
-    const c = cellAt(ev); if (!c || (lastCell && c.x === lastCell.x && c.y === lastCell.y)) return;
-    applyTool(c, true, lastCell); lastCell = c;
+    if (!pts.has(ev.pointerId) || !g) return;
+    const p = local(ev); pts.set(ev.pointerId, p);
+    if (g.kind === 'two' && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      const nz = Math.min(5, Math.max(1, g.zoom0 * d / g.d0)), k = nz / g.zoom0;
+      cam.zoom = nz; cam.px = mx - (g.mx - g.px0) * k; cam.py = my - (g.my - g.py0) * k; clampCam();
+      let da = ang - g.a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+      if (Math.abs(da) > 0.7) { rotateView(da > 0 ? 1 : -1); g = two(); } // un quart de tour par torsion des doigts
+    } else if (g.kind === 'one') {
+      const dx = p[0] - g.x0, dy = p[1] - g.y0;
+      if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
+      if (paints()) {
+        if (!g.painting && g.moved && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
+        if (g.painting) { const c = cellAt(ev); if (c && !(g.last && c.x === g.last.x && c.y === g.last.y)) { applyTool(c, true, g.last); g.last = c; } }
+      } else if (g.moved && (mode === 'sim' || tool === 'sel')) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
+    }
   });
-  const endDrag = () => { dragging = false; lastCell = null; };
-  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+  function release(ev) {
+    if (!pts.has(ev.pointerId)) return;
+    pts.delete(ev.pointerId);
+    if (!g) return;
+    // Un simple toucher (sans glisser) : l'outil agit sur la case.
+    if (g.kind === 'one' && ev.type === 'pointerup' && mode === 'edit' && !g.moved && !g.painting && g.cell) applyTool(g.cell, false, null);
+    if (pts.size === 0) g = null;
+    else if (pts.size === 1) g = one([...pts.values()][0], true);
+  }
+  cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
 
   function refreshInspector() {
     const p = scene.parts[sel], box = $('insp');

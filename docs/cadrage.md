@@ -13,6 +13,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 ## 2. Ce qui existe (version 0.2)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
+- **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
 - **Automate simulé** : RUN, STOP, remise à zéro, voyants RUN / STOP / ERREUR, cycle de 10 ms.
 - **Programme modifiable**, dans un langage proche du SCL de Siemens.
 - **Table des variables** : valeurs en direct et forçage de chaque entrée et sortie.
@@ -96,7 +97,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | Version | Contenu |
 |---|---|
 | 0.1 (fait) | Simulateur web : scène de tri, automate simulé, programme modifiable, forçage |
-| 0.2 (fait) | Éditeur d'usine : pièces sur une grille, virages, capteur inductif, butée, pupitre configurable, modèles, sauvegarde |
+| 0.2 (fait) | Éditeur d'usine : pièces sur une grille, virages, capteur inductif, butée, pupitre configurable, modèles, sauvegarde, navigation tactile (déplacer, zoomer, tourner) |
 | 0.3 | Lot diagnostic : vue ladder animée, chronogramme, pas à pas, mode dépannage (pannes cachées à trouver) |
 | 0.4 | Variateurs et analogique : mot de commande et mot d'état (profil PROFIdrive), consigne de vitesse, capteurs analogiques, profils de comportement par type de matériel |
 | 0.5 | Éditeur ladder, GRAFCET, exercices guidés, schéma de câblage, export SCL vers TIA Portal |
@@ -108,5 +109,4 @@ Marques de matériel : LearnIO modélise des comportements (portée, type de sor
 ## 8. Questions ouvertes
 
 1. Langage : **décidé, les deux** : texte type SCL et schéma à contacts (ladder), sur le même automate simulé.
-2. Sur téléphone, les cases d'une grande grille sont petites : faut-il un zoom ?
-3. Langue de l'interface : français seul, ou aussi anglais ?
+2. Langue de l'interface : français seul, ou aussi anglais ?
