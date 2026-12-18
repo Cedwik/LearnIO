@@ -2,9 +2,9 @@
 
 ## Usage
 
-- LearnIO est un outil d'apprentissage et de test. **Ne le connectez jamais à une installation en production.**
-- S7comm et Modbus TCP n'offrent ni authentification ni chiffrement : réseau isolé ou banc d'essai uniquement.
-- OPC UA est utilisé en mode signé et chiffré par défaut.
+- Le site actuel s'exécute entièrement dans le navigateur : il n'envoie aucune donnée et ne pilote aucun automate réel.
+- Le programme saisi n'est jamais exécuté comme du code du navigateur : il est analysé et vérifié par le cœur Rust.
+- Quand les pilotes vers de vrais automates arriveront (application de bureau) : **jamais sur une installation en production**, S7comm et Modbus TCP sur réseau isolé uniquement, OPC UA signé et chiffré par défaut.
 
 ## Règles du dépôt
 

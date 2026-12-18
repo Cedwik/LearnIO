@@ -1,0 +1,5 @@
+// Le plus simple : le convoyeur tourne tant qu'on appuie sur MARCHE.
+// Les caisses ne sont pas triées : elles tombent au bout.
+
+M1 := BP_MARCHE;
+H1 := BP_MARCHE;

@@ -1,0 +1,22 @@
+// Tri automatique : chaque caisse est poussée dans le bac.
+// Appuyez sur MARCHE pour démarrer, sur ARRÊT pour stopper.
+
+VAR
+  marche : BOOL;   // mémoire : l'installation est en marche
+  pousse : BOOL;   // mémoire : une poussée est en cours
+END_VAR
+
+// 1. Marche / arrêt (l'arrêt est prioritaire)
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// 2. Une caisse est devant le poussoir : on lance une poussée
+IF S2 AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+
+// 3. Le vérin est arrivé au bout : la poussée est finie
+IF V1_SORTI THEN pousse := FALSE; END_IF;
+
+// 4. Les sorties
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE;
+H1 := marche;

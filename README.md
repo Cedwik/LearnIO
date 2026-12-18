@@ -1,31 +1,34 @@
 # LearnIO
 
-Simulateur d'usine 3D **libre** pour apprendre et tester la programmation d'automates, piloté par un automate réel ou simulé.
+Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec son **propre automate simulé** : aucun matériel, aucune licence, tout dans le navigateur.
 
-> **Statut : en préparation.** Rien n'est encore codé. Seule la maquette d'interface est disponible.
+**Essayer :** https://cedwik.github.io/LearnIO/
 
-**Maquette de l'interface :** https://cedwik.github.io/LearnIO/
+## Ce qu'on peut faire
 
-## Ce que LearnIO veut faire
-
-- Construire une petite usine en 3D (convoyeurs, capteurs, vérins, caisses) par glisser-déposer.
-- La faire tourner avec un **vrai automate** ou un **automate simulé** (PLCSIM), sans toucher à la scène.
-- Forcer les entrées et sorties à la main pour tester sans aucun matériel.
-- Communiquer en Modbus TCP, S7comm, OPC UA, puis plus tard PROFINET.
+- Regarder une petite usine tourner : des caisses avancent sur un convoyeur, un vérin les pousse dans un bac.
+- Appuyer sur MARCHE et ARRÊT, comme sur un vrai pupitre.
+- Lire et **modifier le programme** de l'automate (langage proche du SCL de Siemens), puis le recharger.
+- Mettre l'automate en RUN ou en STOP, suivre les entrées/sorties en direct et les **forcer** à 0 ou à 1.
 
 Détails, choix et feuille de route : [docs/cadrage.md](docs/cadrage.md).
 
-## Architecture
+## Organisation
 
-- `core/` : cœur en Rust (table de tags, mappage des E/S, pilotes de communication, validation).
-- `sim/` : projet Godot 4 (pièces, scènes, interface), relié au cœur par godot-rust.
-- `docs/` : cadrage, maquette, guides.
+- `core/` : le cœur en Rust (automate simulé, physique de la scène), sans dépendance externe.
+- `docs/` : le site (HTML + JavaScript) et le cœur compilé en WebAssembly.
+- `build-web.sh` : lance les tests, compile le cœur et met le site à jour.
 
-## ⚠️ Sécurité
+```sh
+rustup target add wasm32-unknown-unknown   # une seule fois
+./build-web.sh
+```
 
-LearnIO écrit dans la mémoire de l'automate. **Ne jamais le connecter à une installation en production.**
-S7comm et Modbus TCP n'ont ni authentification ni chiffrement : à utiliser uniquement sur un réseau isolé ou un banc d'essai.
-Voir [SECURITY.md](SECURITY.md).
+Pour essayer en local : `python3 -m http.server --directory docs` puis ouvrir http://localhost:8000.
+
+## Sécurité
+
+Le site ne communique avec rien : pas de serveur, pas de compte, aucun automate réel piloté. La connexion à de vrais automates viendra avec l'application de bureau. Voir [SECURITY.md](SECURITY.md).
 
 ## Mentions
 

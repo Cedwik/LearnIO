@@ -1,0 +1,37 @@
+// Tri d'une caisse sur deux, avec compteur et voyant clignotant.
+
+VAR
+  marche  : BOOL;
+  pousse  : BOOL;
+  arrivee : R_TRIG;  // détecte l'instant où une caisse arrive
+  compte  : INT;     // nombre de caisses vues par S2
+  a_trier : BOOL;    // la caisse présente doit être poussée
+  attente : TON;     // petite pause avant de repartir
+  clignote: TON;
+  lampe   : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Une nouvelle caisse devant le poussoir : on la compte
+arrivee(CLK := S2);
+IF arrivee.Q THEN
+  compte := compte + 1;
+  a_trier := (compte MOD 2) = 1;   // les caisses impaires sont triées
+END_IF;
+
+// Poussée des caisses à trier
+IF S2 AND a_trier AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+IF V1_SORTI THEN pousse := FALSE; a_trier := FALSE; END_IF;
+
+// Les autres attendent une demi-seconde, puis repartent
+attente(IN := S2 AND NOT a_trier AND NOT pousse, PT := T#500ms);
+
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE AND (NOT S2 OR attente.Q);
+
+// Voyant : clignote en marche, éteint à l'arrêt
+clignote(IN := marche AND NOT clignote.Q, PT := T#400ms);
+IF clignote.Q THEN lampe := NOT lampe; END_IF;
+H1 := marche AND lampe;

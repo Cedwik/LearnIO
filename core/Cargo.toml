@@ -1,0 +1,18 @@
+[package]
+name = "learnio-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Cœur de LearnIO : automate simulé et simulation de la scène"
+
+# Aucune dépendance externe : seulement la bibliothèque standard de Rust.
+[dependencies]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+overflow-checks = true
