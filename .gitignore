@@ -1,0 +1,18 @@
+# Rust
+/target/
+**/target/
+
+# Godot
+.godot/
+export_presets.cfg
+
+# Secrets et réglages locaux
+.env
+*.pem
+*.der
+*.key
+*.pfx
+
+# Système
+.DS_Store
+Thumbs.db

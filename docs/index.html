@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LearnIO : maquette de l'interface</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{--bg:#14181d;--panel:#1c2128;--line:#2c333d;--btn:#232a33;--txt:#e6e9ed;--mut:#9aa4b2;--amber:#f2b53a;--green:#4ccb7f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.4 Inter,system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--btn);padding:0 12px}
+button:disabled{cursor:not-allowed;opacity:.45}
+button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+h2{margin:0;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+.scene{color:var(--mut)}
+.sp{flex:1 1 10px}
+.mode{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+.mode button{border:0;font-weight:600;background:transparent;padding:0 14px}
+.mode button[aria-pressed=true]{background:var(--amber);color:var(--bg)}
+.mode #bRun[aria-pressed=true]{background:var(--green)}
+</style>
+<header>
+<div class="logo"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="6" fill="#f2b53a"/><path d="M8 8v12h6M18 8v12" stroke="#14181d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>LearnIO</div>
+<span class="scene">Scène : Convoyeur et poussoir</span>
+<div class="sp"></div>
+<div class="mode" role="group" aria-label="Mode"><button id="bEdit" aria-pressed="true">Édition</button><button id="bRun" aria-pressed="false">Exécution</button></div>
+<button id="bDrv" style="font-weight:600">Pilotes</button>
+</header>
+
+<style>
+.wrap{display:flex;flex-wrap:wrap;align-items:stretch}
+.pal{flex:1 1 220px;padding:14px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.pal h3{margin:6px 0 0;font-size:13px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pal .sel{border-color:var(--amber);background:#2b2718}
+.lock{margin:0;padding:10px 12px;border-radius:8px;background:var(--btn);color:#c3cad4;display:none}
+.vp{flex:999 1 520px;min-width:0;display:flex;flex-direction:column;background:#101317}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px}
+.pill{padding:6px 12px;border-radius:999px;font-weight:600;background:#2b2718;color:#ffd27a}
+.cams{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
+.cams .on{border-color:var(--amber);background:#2b2718}
+@media (max-width:820px){.vp{order:-1}.pal{border-right:0}}
+</style>
+<div class="wrap">
+<aside class="pal" aria-label="Palette de pièces" id="pal">
+<h2>Palette</h2>
+<p class="lock" id="lock">Palette verrouillée pendant l'exécution.</p>
+<h3>Convoyeurs</h3><div class="grid2"><button>À bande</button><button>À rouleaux</button></div>
+<h3>Capteurs</h3><div class="grid2"><button class="sel">Optique</button><button>Inductif</button></div>
+<h3>Actionneurs</h3><div class="grid2"><button>Vérin poussoir</button><button>Butée</button></div>
+<h3>Pièces et commande</h3><div class="grid2"><button>Caisse</button><button>Bac</button><button>Bouton</button><button>Voyant</button></div>
+</aside>
+
+<main class="vp">
+<div class="vbar"><span class="pill" id="pill">Mode édition</span><span id="hint" style="color:var(--mut)">Glissez une pièce de la palette vers la scène.</span></div>
+<svg role="img" aria-label="Vue de la scène : convoyeur à bande, caisse, deux capteurs, vérin poussoir et bac" viewBox="90 90 690 400" style="width:100%;height:auto;display:block">
+<polygon points="400,110 746,310 469,470 123,270" fill="#1b2027" stroke="#2c333d"/>
+<path d="M330.8 150L676.8 350M261.6 190L607.6 390M192.4 230L538.4 430M469.2 150L192.4 310M538.4 190L261.6 350M607.6 230L330.8 390M676.8 270L400 430" stroke="#262d36" fill="none"/>
+<path d="M540 236v44M552 242v44" stroke="#3a4350" stroke-width="4"/>
+<polygon points="496.9,222 517.6,234 517.6,254 496.9,242" fill="#4a5564"/>
+<polygon points="562.6,208 517.6,234 517.6,254 562.6,228" fill="#3d4754"/>
+<polygon points="541.9,196 562.6,208 517.6,234 496.9,222" fill="#66727f"/>
+<polygon points="278.9,180 555.7,340 555.7,380 278.9,220" fill="#232a33"/>
+<polygon points="607.6,310 555.7,340 555.7,380 607.6,350" fill="#1a1f26"/>
+<polygon points="330.8,150 607.6,310 555.7,340 278.9,180" fill="#2f3742" stroke="#465160"/>
+<path id="belt" d="M325.4 177l28 16m0 0l-11-1m11 1l-5-9M446.6 247l28 16m0 0l-11-1m11 1l-5-9M515.8 287l28 16m0 0l-11-1m11 1l-5-9" stroke="#465160" stroke-width="3" fill="none" stroke-linecap="round"/>
+<line id="rod" x1="507.3" y1="238" x2="500.3" y2="242" stroke="#c3cad4" stroke-width="5" stroke-linecap="round"/>
+<circle id="rodH" cx="500.3" cy="242" r="8" fill="#232a33" stroke="#14181d" stroke-width="2"/>
+<polygon points="375.8,192 410.4,212 410.4,244 375.8,224" fill="#a8731d"/>
+<polygon points="441.5,194 410.4,212 410.4,244 441.5,226" fill="#8a5d15"/>
+<polygon points="406.9,174 441.5,194 410.4,212 375.8,192" fill="#d99a2e"/>
+<polygon points="379.2,314 420.8,338 420.8,362 379.2,338" fill="#2b3a48"/>
+<polygon points="462.3,314 420.8,338 420.8,362 462.3,338" fill="#223040"/>
+<polygon points="420.8,290 462.3,314 420.8,338 379.2,314" fill="#16202b" stroke="#3b4d60"/>
+<path d="M375.8 284V222M514.2 364V302" stroke="#9aa4b2" stroke-width="4" stroke-linecap="round"/>
+<circle id="dS1" cx="375.8" cy="220" r="7" fill="#232a33" stroke="#14181d" stroke-width="2"/>
+<circle id="dS2" cx="514.2" cy="300" r="7" fill="#232a33" stroke="#14181d" stroke-width="2"/>
+<g class="mono" font-size="12" font-weight="600">
+<rect id="rS1" x="268" y="276" width="100" height="24" rx="5" fill="#232a33" stroke="#14181d"/><text id="tS1" x="318" y="292" text-anchor="middle" fill="#e6e9ed">S1 %I0.0</text>
+<rect id="rS2" x="406" y="370" width="100" height="24" rx="5" fill="#232a33" stroke="#14181d"/><text id="tS2" x="456" y="386" text-anchor="middle" fill="#e6e9ed">S2 %I0.1</text>
+<rect id="rM1" x="618" y="288" width="104" height="24" rx="5" fill="#232a33" stroke="#14181d"/><text id="tM1" x="670" y="304" text-anchor="middle" fill="#e6e9ed">M1 %Q0.0</text>
+<rect id="rV1" x="552" y="160" width="104" height="24" rx="5" fill="#232a33" stroke="#14181d"/><text id="tV1" x="604" y="176" text-anchor="middle" fill="#e6e9ed">V1 %Q0.1</text>
+</g>
+</svg>
+<div class="cams" role="group" aria-label="Caméra"><button class="on" aria-pressed="true">Orbite</button><button aria-pressed="false">Vol libre</button><button aria-pressed="false">Première personne</button></div>
+</main>
+
+<style>
+.io{flex:1 1 300px;padding:14px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.tag{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.tag div{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tag small{font-size:12px;color:var(--mut)}
+.tag button{min-width:64px;font-weight:600}
+.tag button.on{background:var(--green);color:var(--bg)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px}dt{color:var(--mut)}dd{margin:0}
+@media (max-width:820px){.io{border-left:0}}
+</style>
+<aside class="io" aria-label="Entrées et sorties">
+<h2>Entrées / sorties</h2>
+<p id="ioHint" style="margin:0;color:#c3cad4">Passez en Exécution pour forcer les entrées et les sorties.</p>
+<div id="tags" style="display:flex;flex-direction:column;gap:8px"></div>
+<h2 style="margin-top:6px">Pièce sélectionnée</h2>
+<dl><dt>Type</dt><dd>Capteur optique</dd><dt>Tag</dt><dd class="mono">S1</dd><dt>Adresse</dt><dd class="mono">%I0.0</dd><dt>Panne</dt><dd>Aucune</dd></dl>
+</aside>
+</div>
+
+<footer style="display:flex;flex-wrap:wrap;gap:6px 20px;padding:10px 14px;background:var(--panel);border-top:1px solid var(--line);color:#c3cad4">
+<span>Pilote : <strong id="fDrv">Forçage manuel</strong></span><span id="fState">Aucun automate connecté</span>
+<span style="color:var(--mut)">Maquette d'interface : aucune communication réelle avec un automate.</span>
+</footer>
+
+<style>
+.ov{position:fixed;inset:0;overflow:auto;background:rgba(8,10,13,.8);display:none;align-items:flex-start;justify-content:center;padding:24px 12px}
+.dlg{width:100%;max-width:760px;background:var(--panel);border:1px solid #3a4350;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.drvs{display:flex;flex-direction:column;gap:8px;flex:1 1 200px}
+.drvs button{text-align:left;padding:8px 12px;display:flex;flex-direction:column;gap:2px}
+.drvs button[aria-pressed=true]{border-color:var(--amber);background:#2b2718}
+.drvs small{font-size:12px;color:#c3cad4}
+.warn{margin:0;padding:10px 12px;border-radius:8px;background:#3a2c12;color:#ffd27a}
+label{display:flex;flex-direction:column;gap:4px}
+input{min-height:44px;padding:0 10px;border:1px solid #3a4350;border-radius:8px;background:var(--bg);color:var(--txt);font:14px 'JetBrains Mono',monospace}
+.map{overflow-x:auto}.row{display:grid;grid-template-columns:60px minmax(0,1fr) 80px 70px;gap:8px;padding:8px;border-top:1px solid var(--line);min-width:400px}
+</style>
+<div class="ov" id="ov">
+<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dT">
+<div style="display:flex;align-items:center;gap:12px"><h2 id="dT" style="flex:1;font-size:20px;letter-spacing:0;text-transform:none;color:var(--txt)">Pilotes</h2><button id="bClose" style="font-weight:600">Fermer</button></div>
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<div class="drvs" role="group" aria-label="Choix du pilote" id="drvs"></div>
+<div style="flex:999 1 300px;min-width:0;display:flex;flex-direction:column;gap:12px">
+<h3 id="sName" style="margin:0;font-size:16px"></h3>
+<p id="sDesc" style="margin:0;color:#c3cad4"></p>
+<p class="warn" id="sWarn">Sans authentification ni chiffrement : réseau isolé uniquement, jamais sur une installation en production.</p>
+<div id="sNet" class="grid2">
+<label style="grid-column:1/-1">Adresse IP de l'automate<input id="ip" inputmode="decimal" placeholder="192.168.0.1"></label>
+<label>Rack<input id="rack" inputmode="numeric" placeholder="0"></label>
+<label>Emplacement<input id="slot" inputmode="numeric" placeholder="1"></label>
+</div>
+<h3 style="margin:4px 0 0;font-size:14px">Mappage des E/S</h3>
+<div class="map"><div class="row" style="border:0;color:var(--mut)"><span>Tag</span><span>Pièce</span><span>Adresse</span><span>Sens</span></div><div id="mapRows"></div></div>
+</div>
+</div>
+</div>
+</div>
+
+<script>
+const T=[['S1','Capteur entrée','%I0.0','Entrée'],['S2','Capteur sortie','%I0.1','Entrée'],['M1','Moteur convoyeur','%Q0.0','Sortie'],['V1','Vérin poussoir','%Q0.1','Sortie']];
+const D=[['manuel','Forçage manuel','Version 0.1','Aucun automate : vous forcez les entrées et les sorties à la main pour tester la scène.',0,0],
+['modbus','Modbus TCP','Prévu en 0.2','Pour OpenPLC, CODESYS ou tout automate qui expose un serveur Modbus TCP.',1,1],
+['s7','S7comm','Prévu en 0.3','Automates Siemens S7-300/400, et S7-1200/1500 avec PUT/GET activé. Valable aussi pour PLCSIM Advanced.',1,1],
+['opcua','OPC UA','Prévu en 0.4','S7-1500 et S7-1200 récents. Connexion signée et chiffrée par défaut.',0,1],
+['plcsim','PLCSIM classique','Prévu en 0.6','Automate simulé de TIA Portal, joint par une passerelle locale.',0,0]];
+let S={run:false,on:{S1:true},drv:'manuel',dlg:false};
+const $=i=>document.getElementById(i);
+function draw(){
+ const run=S.run;
+ $('bEdit').setAttribute('aria-pressed',!run);$('bRun').setAttribute('aria-pressed',run);
+ $('lock').style.display=run?'block':'none';
+ document.querySelectorAll('#pal button').forEach(b=>b.disabled=run);
+ $('pill').textContent=run?'Simulation en cours':'Mode édition';
+ $('pill').style.background=run?'#4ccb7f':'#2b2718';$('pill').style.color=run?'#14181d':'#ffd27a';
+ $('hint').textContent=run?'Forcez les E/S dans le panneau pour voir la scène réagir.':'Glissez une pièce de la palette vers la scène.';
+ $('ioHint').textContent=run?'Touchez une valeur pour la forcer à 0 ou à 1.':'Passez en Exécution pour forcer les entrées et les sorties.';
+ const box=$('tags');box.textContent='';
+ T.forEach(([id,lab,ad,dir])=>{const on=!!S.on[id];
+  const r=document.createElement('div');r.className='tag';
+  const d=document.createElement('div');const s=document.createElement('strong');s.textContent=lab;const m=document.createElement('small');m.className='mono';m.textContent=id+' · '+ad+' · '+dir;d.append(s,m);
+  const b=document.createElement('button');b.className='mono'+(on?' on':'');b.textContent=on?'1':'0';b.disabled=!run;b.setAttribute('aria-pressed',on);b.setAttribute('aria-label','Forcer '+lab+', valeur actuelle '+(on?1:0));
+  b.onclick=()=>{S.on[id]=!on;draw()};r.append(d,b);box.append(r);
+  const fill=on?'#4ccb7f':'#232a33',fg=on?'#14181d':'#e6e9ed';
+  $('r'+id).setAttribute('fill',fill);$('t'+id).setAttribute('fill',fg);
+  if($('d'+id))$('d'+id).setAttribute('fill',fill);});
+ $('belt').setAttribute('stroke',S.on.M1?'#f2b53a':'#465160');
+ const x=S.on.V1?458.8:500.3,y=S.on.V1?266:242;
+ $('rod').setAttribute('x2',x);$('rod').setAttribute('y2',y);$('rodH').setAttribute('cx',x);$('rodH').setAttribute('cy',y);$('rodH').setAttribute('fill',S.on.V1?'#4ccb7f':'#232a33');
+ const cur=D.find(d=>d[0]===S.drv);
+ $('fDrv').textContent=cur[1];$('fState').textContent=S.drv==='manuel'?'Aucun automate connecté':'Non connecté (pilote à venir)';
+ $('ov').style.display=S.dlg?'flex':'none';
+ const dv=$('drvs');dv.textContent='';
+ D.forEach(d=>{const b=document.createElement('button');b.setAttribute('aria-pressed',d[0]===S.drv);
+  const n=document.createElement('strong');n.textContent=d[1];const w=document.createElement('small');w.textContent=d[2];b.append(n,w);
+  b.onclick=()=>{S.drv=d[0];draw()};dv.append(b)});
+ $('sName').textContent=cur[1];$('sDesc').textContent=cur[3];
+ $('sWarn').style.display=cur[4]?'block':'none';$('sNet').style.display=cur[5]?'grid':'none';
+ const mr=$('mapRows');mr.textContent='';
+ T.forEach(t=>{const r=document.createElement('div');r.className='row';t.forEach((v,i)=>{const s=document.createElement('span');if(i===0||i===2)s.className='mono';s.textContent=v;r.append(s)});mr.append(r)});
+}
+$('bEdit').onclick=()=>{S.run=false;draw()};
+$('bRun').onclick=()=>{S.run=true;draw()};
+$('bDrv').onclick=()=>{S.dlg=true;draw();$('bClose').focus()};
+$('bClose').onclick=()=>{S.dlg=false;draw();$('bDrv').focus()};
+$('ov').onclick=e=>{if(e.target.id==='ov'){S.dlg=false;draw()}};
+draw();
+</script>
+</body>
+</html>
