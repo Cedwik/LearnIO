@@ -1,0 +1,112 @@
+# Learn I/O : consignes pour l'assistant de code
+
+Ce fichier rassemble toutes les règles à suivre dans ce dépôt : celles du projet « Applications Et Sites », la façon de travailler, et ce qu'il faut savoir sur Learn I/O. Le détail du produit (pièces, langage, feuille de route) est dans `docs/cadrage.md`, à lire avant tout changement important.
+
+Réponds toujours en français, simplement, sans jargon inutile.
+
+---
+
+## 1. Règles du projet (à respecter en premier)
+
+### Langages
+- Le cœur des applications (logique, réseau, calculs, chiffrement, stockage, serveurs) est écrit en **Rust**.
+- L'interface Android est en Kotlin (ou Java pour les applis existantes), et appelle le cœur Rust.
+- Ne pas réécrire une appli existante en Rust sans me le demander.
+
+### Sécurité : priorité n° 1, avant les fonctionnalités et le design
+- Aucun mot de passe, clé API ou jeton écrit dans le code : stockage sécurisé du téléphone (Android Keystore) ou variables d'environnement côté serveur.
+- Toutes les communications en HTTPS, aucune exception.
+- Toujours vérifier les données qui arrivent (saisies, réponses réseau, fichiers) avant de les utiliser.
+- Demander le minimum de permissions Android, et expliquer chacune.
+- Bibliothèques externes : seulement des projets connus et maintenus, avec des versions fixées.
+- Aucun service exposé sur internet sans authentification. Pour le serveur sur ZimaOS, accès par VPN plutôt que par ouverture de ports.
+- Avant chaque livraison : relecture sécurité du code et liste des points vérifiés.
+- En cas de doute entre pratique et sûr, choisir sûr et me le signaler.
+
+---
+
+## 2. Façon de travailler
+
+1. **Réfléchis avant de coder.** Si la demande est vraiment ambiguë, pose la question ; sinon, avance. Si une approche plus simple existe, dis-le avant d'écrire du code.
+2. **Le plus simple possible.** Le minimum de code qui résout le problème. Pas de fonctionnalité non demandée, pas d'abstraction prématurée.
+3. **Juste ce qu'on demande.** Modifications ciblées. Ne reformate pas et ne « nettoie » pas le code voisin sans qu'on te le demande.
+4. **Un objectif vérifiable.** Définis d'abord comment on saura que c'est réussi, et vérifie-le avant de dire que c'est fini.
+
+Et aussi :
+- Vérifie chaque changement deux ou trois fois avant de le livrer, surtout l'affichage. Dis clairement ce qui ne peut être vérifié que sur un vrai téléphone.
+- À chaque version, vérifie que les textes et les chiffres sont bien centrés dans leurs cadres.
+- Quand je donne plusieurs remarques après un essai, rassemble-les en une liste de choses à faire, mettons-nous d'accord, puis fais tout en une fois.
+- N'hésite pas à proposer d'autres idées d'amélioration, mais propose-les sans les coder d'office.
+- Je suis débutant sur GitHub : explique les manipulations pas à pas, sans jargon. Je veux apprendre à les faire moi-même.
+- Ne rédige pas de document (audit, rapport) si je ne le demande pas : réponds simplement.
+- Dans toutes les listes, une ligne sur deux légèrement plus claire.
+
+---
+
+## 3. Learn I/O en bref
+
+Simulateur d'usine libre (licence MIT) pour apprendre la programmation d'automates, avec son propre automate simulé. Tout tourne dans le navigateur : aucun serveur, aucun compte, aucune donnée envoyée. Site : https://cedwik.github.io/LearnIO/ (GitHub Pages, dossier `docs/` de la branche `main`).
+
+Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
+
+### Organisation
+| Dossier / fichier | Rôle |
+|---|---|
+| `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL, schéma ladder calculé |
+| `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 1`) et physique (convoyeurs, caisses, vérins, capteurs) |
+| `core/src/world.rs` | Relie la scène et l'automate : cycle de 10 ms, forçages, variateurs, historique, objectifs d'exercices |
+| `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |
+| `core/src/lib.rs` | Fonctions exportées vers WebAssembly (le seul `unsafe` du projet) |
+| `core/tests/scenarios.rs` | Tests du cœur, dont des tests au hasard (fuzz) |
+| `docs/index.html`, `docs/app.js` | Le site : affichage, éditeurs, pupitre. HTML + JavaScript sans bibliothèque |
+| `docs/learnio_core.wasm` | Le cœur compilé (ne pas modifier à la main) |
+| `docs/modeles/`, `docs/exemples/`, `docs/exercices/` | Scènes, programmes et exercices en texte ; plusieurs sont lus par les tests Rust |
+| `docs/cadrage.md` | Document de cadrage et feuille de route : **à mettre à jour à chaque version** |
+
+### Compiler et tester
+```sh
+rustup target add wasm32-unknown-unknown   # une seule fois
+./build-web.sh                             # lance les tests, compile le cœur, copie le .wasm dans docs/
+python3 -m http.server --directory docs    # puis ouvrir http://localhost:8000
+```
+Une version n'est livrable que si `cargo test` passe entièrement.
+
+---
+
+## 4. Règles propres à Learn I/O
+
+### Architecture
+- **Toute la logique est dans le cœur Rust.** L'interface ne fait qu'afficher et transmettre. Ce qui s'exécute ou se vérifie (programme, scène, objectifs, renommages, export) passe par le cœur.
+- Exception connue, à corriger avant l'application de bureau : la traduction des éditeurs ladder et GRAFCET en texte est faite dans `app.js`. Le cœur revérifie le texte produit.
+- **Zéro dépendance externe**, ni en Rust ni en JavaScript, tant que ce n'est pas indispensable. Si une dépendance devient nécessaire : projet connu et maintenu, version fixée, et me le demander d'abord.
+- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (16 000 caractères, profondeur, nombre de variables, calculs vérifiés).
+
+### Sécurité de la page
+- Règle CSP stricte dans `docs/index.html` : la page ne charge que ses propres fichiers. Ne pas l'assouplir.
+- Jamais `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval` ni `new Function` : construire les éléments un par un (`textContent`, `createElement`).
+- Tout ce qui vient du stockage local, d'un fichier ou d'une saisie est revérifié avant usage.
+- WebAssembly : toujours relire les pointeurs et longueurs **après** un appel qui peut agrandir la mémoire (sinon `ArrayBuffer` détaché).
+
+### Vrais automates (application de bureau, plus tard)
+- Un navigateur ne peut pas se connecter à un automate : les pilotes réels viendront avec l'application de bureau, sur le même cœur.
+- S7comm et Modbus TCP n'ont ni authentification ni chiffrement : réseau isolé uniquement, **jamais sur une installation en production**. OPC UA signé et chiffré par défaut.
+- Aucune adresse IP d'automate réel, aucun projet TIA Portal d'un client ou d'un employeur, aucun identifiant dans le dépôt.
+
+### Marques et contenus
+- Ne rien reprendre de Factory I/O (nom, logo, modèles, textes, captures). Learn I/O a sa propre identité.
+- Les marques de matériel (Siemens, Sick, ifm, Festo, Danfoss, SEW…) ne sont jamais représentées par un logo, une photo ou une documentation de constructeur : les pièces restent génériques.
+- Le variateur est un modèle simplifié inspiré du télégramme standard 1 PROFIdrive : le dire ainsi, sans prétendre reproduire un appareil précis.
+
+### Interface
+- Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.
+- Tout changement d'un format enregistré (scène, ladder, GRAFCET) doit relire les anciennes données sans perte.
+
+### À chaque nouvelle version
+1. Monter `VERSION` et mettre la date et l'heure de Bruxelles dans `BUILD` (début de `docs/app.js`), et le même numéro dans `app.js?v=…` de `docs/index.html` (sinon le navigateur garde l'ancien fichier).
+2. `./build-web.sh` : tous les tests passent.
+3. Essayer dans le navigateur, en largeur ordinateur et en largeur téléphone (environ 412 px).
+4. Relecture sécurité, avec la liste des points vérifiés.
+5. Mettre à jour `docs/cadrage.md` (et le README si ce qu'on peut faire change).
+6. Commit avec un message en français qui dit ce qui change.
+
+La version s'affiche à côté du nom, en haut de la page, avec la date et l'heure : c'est un choix voulu pour Learn I/O (les autres sites du projet utilisent une pastille en bas à gauche).
