@@ -295,3 +295,33 @@ pub extern "C" fn export_scl(len: usize) -> i32 {
         }
     }
 }
+
+/// Renomme des variables dans un programme. Tampon d'entrée : une ligne « ANCIEN NOUVEAU » par renommage,
+/// une ligne vide, puis le programme. Renvoie 0 si tout va bien ; le programme renommé (ou l'erreur)
+/// se lit avec `out_ptr` / `out_len`.
+#[no_mangle]
+pub extern "C" fn rename_vars(len: usize) -> i32 {
+    let res = input_text(len).and_then(|s| {
+        let (head, prog) = s.split_once("\n\n").ok_or_else(|| "Renommage invalide".to_string())?;
+        let mut pairs = Vec::new();
+        for l in head.lines() {
+            let mut it = l.split(' ');
+            match (it.next(), it.next(), it.next()) {
+                (Some(a), Some(b), None) => pairs.push((a.to_string(), b.to_string())),
+                _ => return Err("Renommage invalide".to_string()),
+            }
+        }
+        export::rename_idents(prog, &pairs).map(|(t, _)| t)
+    });
+    let h = host();
+    match res {
+        Ok(m) => {
+            h.out = m;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
+}

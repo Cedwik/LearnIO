@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.8.1', BUILD = '18/12/2026 18:57'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.8.2', BUILD = '18/12/2026 19:50'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -179,17 +179,74 @@
   const undo = [], redo = [];
   let started = false;
   function undoBtns() { $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length; }
+  // Une entrée d'historique : le texte de la scène, et pour un renommage le programme et les schémas d'avant.
+  const snapAll = (sceneText) => ({ s: sceneText, p: src.value, l: JSON.stringify(lad), g: JSON.stringify(graf) });
   function pushUndo(text) {
-    if (undo[undo.length - 1] !== text) { undo.push(text); if (undo.length > 80) undo.shift(); }
+    const e = typeof text === 'string' ? { s: text } : text, top = undo[undo.length - 1];
+    if (!top || top.s !== e.s || e.p != null) { undo.push(e); if (undo.length > 80) undo.shift(); }
     redo.length = 0; undoBtns();
   }
+  let lastEditErr = '';
   function edit(fn) {
     const snap = JSON.stringify(scene), selSnap = sel, before = toText(scene);
     fn();
     const e = sync();
+    lastEditErr = e || '';
     if (e) { scene = JSON.parse(snap); sel = selSnap; sync(); edMsg(e, true); return false; }
     if (toText(scene) !== before) pushUndo(before);
     return true;
+  }
+  // ---------- Renommer : la scène, le programme, le ladder et le GRAFCET d'un seul coup ----------
+  // Le texte du programme est renommé par le cœur (commentaires, durées et membres .Q laissés intacts).
+  function renameInProgram(pairs, text) {
+    const head = pairs.map(([a, b]) => a + ' ' + b).join('\n');
+    return send(X.rename_vars, head + '\n\n' + text);
+  }
+  function renameSchemas(pairs) {
+    const map = new Map(pairs), rn = (n) => { if (!n) return n; const k = n.indexOf('.'), base = k < 0 ? n : n.slice(0, k); return map.has(base) ? map.get(base) + (k < 0 ? '' : n.slice(k)) : n; };
+    lad.rungs.forEach((g) => { g.br.forEach((b) => b.forEach((c) => { c.n = rn(c.n); })); g.coil.n = rn(g.coil.n); });
+    graf.steps.forEach((st0) => {
+      st0.acts = st0.acts.map(rn);
+      st0.tr.forEach((t) => { if (t.c) { const [ok, out2] = renameInProgram(pairs, t.c); if (ok) t.c = out2; } });
+    });
+    saveLad(); saveGraf();
+  }
+  const ioOfPart = (i) => IO.filter((d) => d.part === i).map((d) => d.name);
+  // Renomme la pièce n° i (et ses entrées/sorties dérivées : V1_RENTRE, VF1_CMD...) partout.
+  function renamePart(i, raw, say) {
+    const target = scene.parts[i], v = String(raw || '').trim().toUpperCase();
+    if (!target || !v || v === target.name) return false;
+    const before = ioOfPart(i), prog0 = src.value, snap = snapAll(toText(scene));
+    const progWasOk = progOk;
+    if (!edit(() => { target.name = v; })) { say(lastEditErr, true); return false; }
+    undo.pop(); // remplacé par une entrée qui garde aussi le programme
+    const after = ioOfPart(i), pairs = before.map((a, k) => [a, after[k]]).filter((pr) => pr[1] && pr[0] !== pr[1]);
+    if (pairs.length) {
+      const [ok, out2] = renameInProgram(pairs, prog0);
+      if (!ok) { setScene(snap.s); src.value = prog0; compile(false); say(out2, true); undoBtns(); return false; }
+      src.value = out2; renameSchemas(pairs);
+    }
+    pushUndo(snap);
+    const [pok] = compile(false);
+    if (mode === 'sim' && pok && wantRun) X.set_run(1);
+    say('Renommé en ' + v + (pairs.length > 1 ? ' (avec ' + pairs.slice(1).map((pr) => pr[1]).join(', ') + ')' : '') + (progWasOk || pok ? ', dans la scène et dans le programme.' : '.') + (pok ? '' : ' Le programme contient encore une erreur, sans lien avec ce renommage.'), !pok);
+    wireKey = '';
+    return true;
+  }
+  // Renomme une variable interne du programme (VAR ... END_VAR).
+  function renameMem(old, raw, say) {
+    const v = String(raw || '').trim().toUpperCase();
+    if (!v || v === old) return;
+    if (IO.some((d) => d.name === v)) { say('« ' + v + ' » est déjà le nom d\'une entrée ou d\'une sortie de la scène.', true); return; }
+    const prog0 = src.value, snap = snapAll(toText(scene));
+    const [ok, out2] = renameInProgram([[old, v]], prog0);
+    if (!ok) { say(out2, true); return; }
+    src.value = out2;
+    const [pok, msg] = compile(false);
+    if (!pok) { src.value = prog0; compile(false); say(msg, true); return; }
+    renameSchemas([[old, v]]); pushUndo(snap);
+    if (mode === 'sim' && wantRun) X.set_run(1);
+    say(old + ' renommée en ' + v + ' dans le programme.', false);
   }
   function freeName(prefix) {
     const used = new Set(IO.map((d) => d.name).concat(scene.parts.map((p) => p.name).filter(Boolean)));
@@ -435,6 +492,34 @@
   let rows = [];
   const KIND_TXT = { las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
     dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
+  // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
+  function renameBtn(cur, label, apply) {
+    const b2 = mk('button', 'ic ren', '✎'); b2.setAttribute('aria-label', label); b2.title = label;
+    b2.addEventListener('click', () => {
+      const row = b2.closest('.io'), old = row.nextElementSibling;
+      if (old && old.classList.contains('renbox')) { old.remove(); return; }
+      const box = mk('div', 'renbox'), inp = mk('input', 'mono'), ok = mk('button', 'primary', 'Renommer'), msg = mk('p', 'sub');
+      inp.type = 'text'; inp.maxLength = 24; inp.value = cur; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('aria-label', label);
+      const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'err' : 'okmsg'; };
+      // La table est reconstruite après un renommage : en cas de refus, on rouvre le champ sur la nouvelle ligne avec le message.
+      const go = () => {
+        const typed = inp.value;
+        apply(typed, (t, bad) => {
+          if (!bad) { box.remove(); $('varMsg').textContent = t; $('varMsg').className = 'okmsg'; return; }
+          if (box.isConnected) { say(t, true); return; }
+          const again = Array.from(document.querySelectorAll('#tab-vars .io')).find((r) => { const bb = r.querySelector('b'); return bb && bb.textContent === b2.closest('.io').querySelector('b').textContent; });
+          const btn = again && again.querySelector('button.ren');
+          if (!btn) { $('varMsg').textContent = t; $('varMsg').className = 'err'; return; }
+          btn.click();
+          const nb = again.nextElementSibling;
+          if (nb && nb.classList.contains('renbox')) { nb.querySelector('input').value = typed; const m2 = nb.querySelector('p'); m2.textContent = t; m2.className = 'err'; }
+        });
+      };
+      ok.addEventListener('click', go); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); if (e.key === 'Escape') box.remove(); });
+      box.append(inp, ok, msg); row.after(box); inp.focus(); inp.select();
+    });
+    return b2;
+  }
   function buildTables() {
     $('ins').textContent = ''; $('outs').textContent = ''; rows = [];
     let ki = 0, kq = 0, wi = 0, wq = 0, kd = 0;
@@ -454,6 +539,8 @@
       const desc = v.kind === 'sens' ? (part && part.kind === 'ind' ? 'Capteur inductif (métal)' : 'Capteur optique') : KIND_TXT[v.kind] || '';
       const row = mk('div', 'io'), nm = mk('div', 'nm');
       nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc));
+      const owner = scene.parts[v.part];
+      if (owner && owner.name) row.appendChild(renameBtn(owner.name, v.name !== owner.name ? v.name + ' vient de ' + owner.name + ' : renommer ' + owner.name : 'Renommer ' + v.name, (nv, say) => renamePart(v.part, nv, say)));
       if (v.int) { // un mot : valeur affichée en clair, forçage par saisie
         row.classList.add('w');
         const val = mk('span', 'valw mono', '0');
@@ -549,7 +636,7 @@
       cs.addEventListener('change', () => edit(() => { scene.parts[i].color = cs.value; }));
       const inp = mk('input', 'mono'); inp.type = 'text'; inp.maxLength = 20; inp.value = p.name; inp.spellcheck = false;
       inp.setAttribute('aria-label', 'Nom'); inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('autocomplete', 'off');
-      inp.addEventListener('change', () => { const v = inp.value.trim().toUpperCase(); if (v !== p.name) edit(() => { scene.parts[i].name = v; }); });
+      inp.addEventListener('change', () => { if (!renamePart(i, inp.value, edMsg)) inp.value = scene.parts[i] ? scene.parts[i].name : inp.value; });
       const del = mk('button', 'danger', 'Supprimer');
       del.addEventListener('click', () => edit(() => { scene.parts.splice(i, 1); sel = -1; }));
       row.append(cs, inp, del); box.appendChild(row);
@@ -775,7 +862,7 @@
     const v = $('inspName').value.trim().toUpperCase();
     const target = p.t === 'conv' ? scene.parts[headOf[p.y * scene.w + p.x]] : p;
     if (!target || v === target.name) return;
-    if (edit(() => { target.name = v; })) edMsg('Renommé en ' + v + '. Pensez à utiliser ce nom dans le programme.');
+    renamePart(scene.parts.indexOf(target), v, edMsg);
   });
   $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'vfd') p.ramp = parseInt($('inspKind').value, 10) || 2000; else { p.kind = $('inspKind').value; if (p.t === 'sens' && p.kind === 'las') { p.lvl = 'bas'; p.nf = false; } } }); });
   $('inspLvl').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'src') p.size = $('inspLvl').value; else if (p.t === 'sens') p.lvl = $('inspLvl').value; }); });
@@ -815,15 +902,17 @@
   function replaceScene(text) {
     const before = started ? toText(scene) : null;
     const e = setScene(text);
-    if (!e && before != null && toText(scene) !== before) pushUndo(before);
+    if (!e && before != null && toText(scene) !== before) pushUndo({ s: before });
     return e;
   }
   // Annuler / Rétablir : on revient au texte de scène précédent (le programme n'est pas touché).
   function stepHistory(from, to, word) {
     if (!from.length) return;
-    const cur = toText(scene), t = from.pop();
-    const e = setScene(t);
-    if (e) { setScene(cur); edMsg(e, true); } else { to.push(cur); edMsg(word, false); }
+    const t = from.pop(), cur = t.p != null ? snapAll(toText(scene)) : { s: toText(scene) };
+    if (t.p != null) { src.value = t.p; try { lad = cleanLad(JSON.parse(t.l)); graf = cleanGraf(JSON.parse(t.g)); } catch (x) { /* schémas laissés tels quels */ } saveLad(); saveGraf(); }
+    const e = setScene(t.s);
+    if (e) { setScene(cur.s); edMsg(e, true); } else { to.push(cur); edMsg(word, false); }
+    if (t.p != null && mode === 'sim' && progOk && wantRun) X.set_run(1);
     undoBtns();
   }
   $('bUndo').addEventListener('click', () => stepHistory(undo, redo, 'Modification annulée.'));
@@ -1377,7 +1466,7 @@
       const acts = (Array.isArray(st0.acts) ? st0.acts : []).filter((a) => typeof a === 'string' && NAME_RE.test(a)).slice(0, 16);
       const ints = (v) => (Array.isArray(v) ? v : Number.isInteger(v) ? [v] : []).filter((k) => Number.isInteger(k));
       const tr = (Array.isArray(st0.tr) ? st0.tr : []).slice(0, 3).map((t) => ({ c: t && okCond(t.c) ? t.c : '', ms: t && okMs(t.ms) ? t.ms : 0, to: ints(t && t.to), and: ints(t && t.and) }));
-      r.steps.push({ acts, tr });
+      r.steps.push({ nm: okTitle(st0.nm), acts, tr });
     });
     if (!r.steps.length) r.steps.push({ acts: [], tr: [] });
     const n = r.steps.length, uniq = (a) => a.filter((k, j) => k >= 0 && k < n && a.indexOf(k) === j);
@@ -1415,6 +1504,8 @@
     L.push('END_VAR', '', "// Au premier cycle : l'étape initiale est active", 'IF NOT G_INIT THEN ' + xs[0] + ' := TRUE; G_INIT := TRUE; END_IF;');
     if (pre.length) L.push('', "// Temps passé dans l'étape", ...pre);
     if (fire.length) L.push('', "// Transitions franchissables (calculées avant de changer d'étape)", ...fire, '', '// Évolution : on désactive, puis on active', ...off, ...on);
+    const named = graf.steps.map((s2, i) => (s2.nm ? '//   ' + xs[i] + ' : ' + s2.nm : '')).filter(Boolean);
+    if (named.length) L.splice(2, 0, '// Étapes :', ...named);
     if (acts.length) L.push('', '// Actions', ...acts);
     return { text: L.join('\n') + '\n', xs };
   }
@@ -1429,6 +1520,7 @@
       if (i === 0) g.appendChild(svg('rect', { x: X1 + 5, y: y + 5, width: SQ - 10, height: SQ - 10, fill: 'none', stroke: TXT, 'stroke-width': 1.5 }));
       const lab0 = svg('text', { x: X1 + SQ / 2, y: y + SQ / 2 + 5, 'text-anchor': 'middle', fill: TXT, 'font-size': 14, 'font-weight': 700, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, 'E' + i);
       g.appendChild(lab0); grafBoxes.push([r, lab0]);
+      if (s2.nm) g.appendChild(svg('text', { x: X1 + SQ + (s2.acts.length ? 16 : 10), y: y - 3, fill: '#9aa4b2', 'font-size': 11, 'font-family': 'system-ui,sans-serif' }, s2.nm.length > 40 ? s2.nm.slice(0, 39) + '…' : s2.nm));
       if (s2.acts.length) {
         const txt = s2.acts.join(', '), aw = Math.min(W - X1 - SQ - 30, 16 + txt.length * 7.4);
         g.appendChild(svg('line', { x1: X1 + SQ, y1: y + SQ / 2, x2: X1 + SQ + 16, y2: y + SQ / 2, stroke: TXT, 'stroke-width': 1.5 }));
@@ -1471,7 +1563,10 @@
     const redo2 = () => { saveGraf(); renderGraf(); };
     graf.steps.forEach((s2, i) => {
       const card = mk('div', 'rung');
-      const head = mk('div', 'row'); head.append(mk('b', null, 'Étape E' + i + (i === 0 ? ' (initiale)' : '')), mk('span', 'grow'));
+      const head = mk('div', 'row'), sn = mk('input', 'ltitle');
+      sn.type = 'text'; sn.maxLength = 60; sn.value = s2.nm || ''; sn.placeholder = "nom de l'étape (facultatif)"; sn.setAttribute('aria-label', "Nom de l'étape E" + i); sn.autocomplete = 'off';
+      sn.addEventListener('change', () => { s2.nm = okTitle(sn.value); sn.value = s2.nm; saveGraf(); drawGraf(); grafKey = ''; });
+      head.append(mk('b', null, 'E' + i + (i === 0 ? ' (initiale)' : '')), sn);
       if (n > 1) head.appendChild(iconBtn('✕', "Supprimer l'étape E" + i, () => {
         graf.steps.splice(i, 1);
         const shift = (a) => a.filter((k) => k !== i).map((k) => (k > i ? k - 1 : k));
@@ -1850,12 +1945,14 @@
       if (!$('tab-vars').hidden) {
         X.vars_dump();
         const lines = out().split('\n').filter(Boolean), box = $('mems');
-        if (box.dataset.n !== String(lines.length)) {
-          box.dataset.n = String(lines.length); box.textContent = '';
+        const memKey = lines.map((l) => l.split('\t')[0]).join(',');
+        if (box.dataset.n !== memKey && !box.querySelector('.renbox')) {
+          box.dataset.n = memKey; box.textContent = '';
           if (!lines.length) box.appendChild(mk('p', 'sub', 'Ce programme ne déclare aucune variable interne.'));
-          lines.forEach(() => { const row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small')); row.append(nm, mk('span', 'mono')); box.appendChild(row); });
+          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small')); row.append(nm, renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)), mk('span', 'mono')); box.appendChild(row); });
         }
-        lines.forEach((l, k2) => { const f = l.split('\t'), row = box.children[k2]; if (!row) return; row.querySelector('b').textContent = f[0]; row.querySelector('small').textContent = f[1]; row.lastChild.textContent = f[2]; });
+        const rowsM = Array.from(box.children).filter((r) => r.classList.contains('io'));
+        lines.forEach((l, k2) => { const f = l.split('\t'), row = rowsM[k2]; if (!row) return; row.querySelector('b').textContent = f[0]; row.querySelector('small').textContent = f[1]; row.lastChild.textContent = f[2]; });
       }
       let s, c = '#9aa4b2';
       if (mode === 'edit') { s = "Mode Édition : l'usine est à l'arrêt. Revenez en Simulation pour la faire tourner."; c = '#f2b53a'; }

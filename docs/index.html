@@ -147,6 +147,10 @@ button.chip[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-colo
 .ltrash{display:none;position:absolute;inset:0;z-index:4;align-items:center;justify-content:center;border:2px dashed var(--red);border-radius:8px;color:#ffb4ab;background:var(--panel)}
 #ladEdit[data-lmove="1"] .ltrash{display:flex}
 .ltrash.over{background:#3a1d1a}
+.renbox{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;margin-top:-4px;border:1px solid var(--amber);border-radius:10px;background:var(--bg)}
+.renbox input{flex:1 1 140px;width:auto}
+.renbox p{flex:1 1 100%;margin:0}
+button.ren{flex:none;font-size:16px;color:var(--mut)}
 input.ltitle{flex:1 1 120px;width:auto;min-width:0;background:transparent;border-color:transparent;border-bottom:1px dashed var(--line);border-radius:0;padding:0 4px}
 input.ltitle:focus{background:#0f1216;border-color:var(--line);border-radius:8px}
 .lscroll{overflow-x:auto;padding-bottom:4px}
@@ -408,6 +412,8 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="card" id="tab-vars" hidden>
+<p class="sub">Touchez <b>✎</b> pour renommer : le nouveau nom est reporté partout, dans la scène, le programme, le ladder et le GRAFCET.</p>
+<p id="varMsg" role="status"></p>
 <h2>Entrées (la scène vers l'automate)</h2>
 <div class="list" id="ins"></div>
 <h2>Sorties (l'automate vers la scène)</h2>
@@ -498,6 +504,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.8.1"></script>
+<script src="app.js?v=0.8.2"></script>
 </body>
 </html>

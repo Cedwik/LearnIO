@@ -53,7 +53,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 
 Les capteurs optiques et inductifs ont une option « contact inversé (NF) » : à 1 quand ils ne voient rien.
 
-Chaque pièce porte un nom, modifiable, que le programme utilise. Les adresses (`%I0.0`, `%Q0.0`…) sont attribuées automatiquement, entrées puis sorties.
+Chaque pièce porte un nom, modifiable, que le programme utilise. Renommer une pièce (depuis l'inspecteur, la liste du pupitre ou le bouton ✎ de l'onglet Variables, en Simulation comme en Édition) reporte le nouveau nom partout : scène, programme, ladder et GRAFCET ; le cœur fait le remplacement dans le texte en laissant les commentaires intacts, et refuse un nom déjà employé. Les variables internes se renomment de la même façon, et Annuler défait un renommage en entier. Les adresses (`%I0.0`, `%Q0.0`…) sont attribuées automatiquement, entrées puis sorties.
 
 ### Le format d'une scène
 
@@ -125,7 +125,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.5 (fait) | Éditeur ladder, éditeur GRAFCET, Annuler et Rétablir en mode Édition, étiquettes de la scène revues (taille fixe, posées au-dessus de la pièce), export SCL vers TIA Portal (non testé dans TIA) |
 | 0.6 (fait) | Exercices guidés, schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET, capteurs correctement cachés par les caisses, largeur du panneau de droite réglable sur grand écran, plein écran pour l'usine ou pour le programme, qui occupe alors toute la hauteur (0.6.2) |
 | 0.7 (fait) | Éditeur ladder refait en schéma, avec palette et glisser-déposer |
-| 0.8 (fait) | Caisses de trois tailles, cellules sur trois hauteurs et superposées sur une même case, modèle et exercice de tri par hauteur |
+| 0.8 (fait) | Caisses de trois tailles, cellules sur trois hauteurs et superposées sur une même case, modèle et exercice de tri par hauteur. 0.8.1 : nom des réseaux ladder. 0.8.2 : renommer partout d'un coup, nom des étapes GRAFCET |
 | 0.9 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 

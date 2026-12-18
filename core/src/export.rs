@@ -172,3 +172,108 @@ pub fn export_scl(src: &str, io: &[(String, bool, bool)]) -> Result<String, Stri
     out.push_str("END_FUNCTION_BLOCK\n");
     Ok(out)
 }
+
+/// Vrai si `n` peut servir de nom de variable : lettre ou _, puis lettres, chiffres ou _, 24 caractères au plus.
+pub fn valid_name(n: &str) -> bool {
+    let mut ch = n.chars();
+    matches!(ch.next(), Some(c) if c.is_ascii_uppercase() || c == '_')
+        && n.len() <= 24
+        && n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && !is_keyword(n)
+}
+
+/// Renomme des variables dans un texte de programme, sans toucher aux commentaires, aux durées (`T#2s`),
+/// aux nombres (`16#047F`) ni aux membres (`.Q`, `.%X3`). Les renommages sont appliqués ensemble,
+/// donc échanger deux noms fonctionne. Refuse si un nouveau nom est déjà employé ailleurs dans le texte.
+pub fn rename_idents(src: &str, pairs: &[(String, String)]) -> Result<(String, usize), String> {
+    if src.len() > 16_000 {
+        return Err("Programme trop long".to_string());
+    }
+    if pairs.is_empty() || pairs.len() > 8 {
+        return Err("Renommage invalide".to_string());
+    }
+    for (a, b) in pairs {
+        if !valid_name(a) || !valid_name(b) {
+            return Err(format!("« {} » n'est pas un nom valide (lettres, chiffres et _, 24 caractères au plus, pas un mot réservé)", b));
+        }
+    }
+    let c: Vec<char> = src.chars().collect();
+    let n = c.len();
+    // Deux passages : le premier repère les conflits, le second écrit.
+    for pass in 0..2 {
+        let mut out = String::with_capacity(src.len() + 64);
+        let mut count = 0usize;
+        let mut i = 0usize;
+        let mut last = ' ';
+        while i < n {
+            let ch = c[i];
+            if ch == '/' && i + 1 < n && c[i + 1] == '/' {
+                let s = i;
+                while i < n && c[i] != '\n' {
+                    i += 1;
+                }
+                out.extend(&c[s..i]);
+                continue;
+            }
+            if ch == '(' && i + 1 < n && c[i + 1] == '*' {
+                let s = i;
+                i += 2;
+                while i + 1 < n && !(c[i] == '*' && c[i + 1] == ')') {
+                    i += 1;
+                }
+                i = (i + 2).min(n);
+                out.extend(&c[s..i]);
+                continue;
+            }
+            if ch.is_ascii_digit() {
+                let s = i;
+                while i < n && (c[i].is_ascii_alphanumeric() || c[i] == '_' || c[i] == '#') {
+                    i += 1;
+                }
+                out.extend(&c[s..i]);
+                last = '0';
+                continue;
+            }
+            if ch.is_ascii_alphabetic() || ch == '_' {
+                let s = i;
+                while i < n && (c[i].is_ascii_alphanumeric() || c[i] == '_') {
+                    i += 1;
+                }
+                let up: String = c[s..i].iter().collect::<String>().to_ascii_uppercase();
+                if up == "T" && i < n && c[i] == '#' {
+                    i += 1;
+                    while i < n && c[i].is_ascii_alphanumeric() {
+                        i += 1;
+                    }
+                    out.extend(&c[s..i]);
+                    last = '0';
+                    continue;
+                }
+                let member = last == '.' || last == '%';
+                match pairs.iter().find(|(a, _)| *a == up) {
+                    Some((_, b)) if !member => {
+                        out.push_str(b);
+                        count += 1;
+                    }
+                    _ => {
+                        if pass == 0 && !member && pairs.iter().any(|(a, b)| *b == up && !pairs.iter().any(|(a2, _)| a2 == b) && a != b) {
+                            return Err(format!("« {} » est déjà utilisé dans le programme : choisissez un autre nom", up));
+                        }
+                        out.extend(&c[s..i]);
+                    }
+                }
+                last = 'a';
+                continue;
+            }
+            if !ch.is_whitespace() {
+                last = ch;
+            }
+            out.push(ch);
+            i += 1;
+        }
+        if pass == 1 {
+            return Ok((out, count));
+        }
+    }
+    unreachable!()
+}

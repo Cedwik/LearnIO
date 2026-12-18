@@ -833,3 +833,47 @@ fn tailles_fixes_metal_et_inductif_en_hauteur() {
     assert!(w.load_goals("bin 1 grand >= 2\nbin 0 petit = 0\nbin 0 moyen <= 3").is_ok());
     assert!(w.load_goals("bin 1 geant >= 2").unwrap_err().contains("taille"));
 }
+
+#[test]
+fn renommer_des_variables_dans_le_programme() {
+    use learnio_core::export::rename_idents;
+    let p = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let src = "// S1 reste dans ce commentaire\n(* S1 aussi *)\nVAR t : TON; END_VAR\nt(IN := s1 AND V1_RENTRE, PT := T#500ms);\nM1 := t.Q AND S1 AND NOT S10;\nH1 := VF1_ETAT.%X3; n := 16#00S1;\n";
+    let (out, n) = rename_idents(src, &[p("S1", "ENTREE")]).unwrap();
+    assert_eq!(n, 2);
+    assert!(out.contains("// S1 reste dans ce commentaire") && out.contains("(* S1 aussi *)"));
+    assert!(out.contains("t(IN := ENTREE AND V1_RENTRE, PT := T#500ms);") && out.contains("M1 := t.Q AND ENTREE AND NOT S10;"));
+    // Vérin : le nom et ses deux fins de course ensemble
+    let (out, _) = rename_idents(src, &[p("V1", "VERIN"), p("V1_RENTRE", "VERIN_RENTRE"), p("V1_SORTI", "VERIN_SORTI")]).unwrap();
+    assert!(out.contains("s1 AND VERIN_RENTRE"));
+    // Membres et bits jamais renommés
+    let (out, _) = rename_idents("X := T1.Q AND W.%X3;", &[p("Q", "QQ"), p("X3", "Y")]).unwrap();
+    assert_eq!(out, "X := T1.Q AND W.%X3;");
+    // Échanger deux noms
+    let (out, _) = rename_idents("A := B; B := A;", &[p("A", "B"), p("B", "A")]).unwrap();
+    assert_eq!(out, "B := A; A := B;");
+    // Conflits et noms invalides
+    assert!(rename_idents("M1 := S1 AND S2;", &[p("S1", "S2")]).unwrap_err().contains("déjà utilisé"));
+    assert!(rename_idents("M1 := S1;", &[p("S1", "IF")]).is_err());
+    assert!(rename_idents("M1 := S1;", &[p("S1", "1ABC")]).is_err());
+    assert!(rename_idents("M1 := S1;", &[p("S1", "a")]).is_err(), "les noms arrivent en majuscules");
+    assert!(rename_idents(&"x".repeat(20_000), &[p("S1", "S2")]).is_err());
+    // Le programme renommé se compile avec la scène renommée
+    let mut w = World::new();
+    w.load_scene(&include_str!("../../docs/modeles/tri.scene.txt").replace(" S2", " CAPTEUR_VERIN")).unwrap();
+    let (t, _) = rename_idents(TRI, &[p("S2", "CAPTEUR_VERIN")]).unwrap();
+    w.load(&t).unwrap();
+    // N'importe quel texte : jamais de plantage, et le nombre de remplacements reste cohérent
+    let mut seed: u32 = 7;
+    let bits = ["S1", "s1", "S1_", ".", "%", "T#", "16#", "//", "(*", "*)", "\n", " ", ";", "é", "X"];
+    for _ in 0..3000 {
+        let mut t = String::new();
+        for _ in 0..30 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            t.push_str(bits[(seed >> 8) as usize % bits.len()]);
+        }
+        if let Ok((o, k)) = rename_idents(&t, &[p("S1", "ABCD")]) {
+            assert!(o.len() <= t.len() + k * 2);
+        }
+    }
+}
