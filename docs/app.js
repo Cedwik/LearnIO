@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.8.0', BUILD = '18/12/2026 18:55'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.8.1', BUILD = '18/12/2026 18:57'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1099,6 +1099,8 @@
   // --- Ladder : une liste de réseaux. Chaque réseau = des branches en parallèle (OU) de contacts en série (ET), puis une bobine.
   const COILS = [['=', 'Bobine ( )'], ['S', 'Mise à 1 (S)'], ['R', 'Mise à 0 (R)'], ['TON', 'Temporisation (TON)']];
   let lad = { rungs: [] }, ladGen = null;
+  // Nom libre d'un réseau : une seule ligne, 60 caractères, sans caractère de commande (il finit en commentaire dans le programme).
+  const okTitle = (t) => (typeof t === 'string' ? t.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '');
   function cleanLad(o) { // tout ce qui vient du stockage est revérifié
     const r = { rungs: [] };
     if (!o || !Array.isArray(o.rungs)) return r;
@@ -1106,7 +1108,7 @@
       if (!g || !Array.isArray(g.br) || !g.coil) return;
       const br = g.br.slice(0, 6).map((b) => (Array.isArray(b) ? b.slice(0, 8) : []).map((c) => ({ n: c && typeof c.n === 'string' && REF_RE.test(c.n) ? c.n : '', neg: !!(c && c.neg) })));
       const t = COILS.some((c) => c[0] === g.coil.t) ? g.coil.t : '=';
-      r.rungs.push({ br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000 } });
+      r.rungs.push({ t: okTitle(g.t), br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000 } });
     });
     return r;
   }
@@ -1130,7 +1132,7 @@
       }
       const e = !terms.length ? 'TRUE' : terms.length === 1 ? terms[0] : terms.map((t) => '(' + t + ')').join(' OR ');
       if (g.coil.t !== 'TON' && !io.has(g.coil.n)) mems.add(g.coil.n);
-      lines.push('// Réseau ' + (k + 1));
+      lines.push('// Réseau ' + (k + 1) + (okTitle(g.t) ? ' : ' + okTitle(g.t) : ''));
       if (g.coil.t === '=') lines.push(g.coil.n + ' := ' + e + ';');
       else if (g.coil.t === 'S') lines.push('IF ' + e + ' THEN ' + g.coil.n + ' := TRUE; END_IF;');
       else if (g.coil.t === 'R') lines.push('IF ' + e + ' THEN ' + g.coil.n + ' := FALSE; END_IF;');
@@ -1256,7 +1258,10 @@
     const target = (el, d, k, b2, i, label) => { el.dataset.d = d; if (k != null) el.dataset.k = k; if (b2 != null) el.dataset.b = b2; if (i != null) el.dataset.i = i; el.setAttribute('aria-label', label); return el; };
     lad.rungs.forEach((g, k) => {
       const card = mk('div', 'rung lrung');
-      const head = mk('div', 'row'); head.append(mk('b', null, 'Réseau ' + (k + 1)), mk('span', 'grow'));
+      const head = mk('div', 'row'), ti = mk('input', 'ltitle');
+      ti.type = 'text'; ti.maxLength = 60; ti.value = okTitle(g.t); ti.placeholder = 'nom du réseau (facultatif)'; ti.setAttribute('aria-label', 'Nom du réseau ' + (k + 1)); ti.autocomplete = 'off';
+      ti.addEventListener('change', () => { g.t = okTitle(ti.value); ti.value = g.t; saveLad(); });
+      head.append(mk('b', null, 'Réseau ' + (k + 1)), ti);
       if (k > 0) head.appendChild(iconBtn('↑', 'Monter le réseau ' + (k + 1), () => { lad.rungs.splice(k - 1, 0, lad.rungs.splice(k, 1)[0]); ladSel = null; redo2(); }));
       if (k < lad.rungs.length - 1) head.appendChild(iconBtn('↓', 'Descendre le réseau ' + (k + 1), () => { lad.rungs.splice(k + 1, 0, lad.rungs.splice(k, 1)[0]); ladSel = null; redo2(); }));
       head.appendChild(iconBtn('✕', 'Supprimer le réseau ' + (k + 1), () => { lad.rungs.splice(k, 1); ladSel = null; redo2(); }));
