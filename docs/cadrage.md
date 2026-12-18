@@ -1,8 +1,10 @@
-# LearnIO : document de cadrage
+# LearnI/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.2, éditeur d'usine). LearnIO devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.2, éditeur d'usine). LearnI/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
+
+Nom affiché : **LearnI/O**. Le dépôt et les adresses gardent « LearnIO », la barre oblique n'y étant pas permise.
 
 Un simulateur d'usine **libre**, pour apprendre la programmation d'automates sans aucun matériel ni licence : on écrit un programme, l'automate simulé l'exécute, et l'usine réagit à l'écran.
 
@@ -104,7 +106,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.6 | Application de bureau sur le même cœur, pilotes Modbus TCP puis S7comm |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
 
-Marques de matériel : LearnIO modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
+Marques de matériel : LearnI/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
 
 ## 8. Questions ouvertes
 

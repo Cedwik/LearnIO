@@ -1,4 +1,4 @@
-# LearnIO
+# LearnI/O
 
 Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec son **propre automate simulé** : aucun matériel, aucune licence, tout dans le navigateur.
 
@@ -32,7 +32,7 @@ Le site ne communique avec rien : pas de serveur, pas de compte, aucun automate 
 
 ## Mentions
 
-LearnIO est un projet indépendant. Il n'est affilié ni à Real Games (Factory I/O), ni à Siemens. SIMATIC, TIA Portal, PLCSIM et S7 sont des marques de Siemens AG.
+LearnI/O est un projet indépendant. Il n'est affilié ni à Real Games (Factory I/O), ni à Siemens. SIMATIC, TIA Portal, PLCSIM et S7 sont des marques de Siemens AG.
 
 ## Licence
 

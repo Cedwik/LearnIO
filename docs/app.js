@@ -1,9 +1,13 @@
-// LearnIO : interface web. Toute la logique (automate simulé, physique de la
+// LearnI/O : interface web. Toute la logique (automate simulé, physique de la
 // scène, vérification des textes) est dans le cœur Rust compilé en WebAssembly ;
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
+  const VERSION = '0.2.2', BUILD = '18/12/2026 16:27'; // date et heure de cette version (heure de Bruxelles)
+  // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
+  const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
+  $('ver').textContent = 'v' + VERSION + ' · ' + BUILD;
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
@@ -20,7 +24,7 @@
   // ---------- Chargement du cœur ----------
   let X;
   try {
-    const res = await fetch('learnio_core.wasm');
+    const res = await fetch('learnio_core.wasm' + Q);
     if (!res.ok) throw new Error('fichier introuvable');
     const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
     X = instance.exports;
@@ -49,7 +53,7 @@
   // ---------- Modèles ----------
   const files = {};
   async function grab(path) {
-    try { const r = await fetch(path); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
+    try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
     ['tri', 'metal', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
@@ -448,15 +452,19 @@
   }
 
   // ---------- Éditeur ----------
-  const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
+  const TOOLS = [['move', 'Déplacer la vue', '#e6e9ed'], ['sel', 'Sélection', '#9aa4b2'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['stop', 'Butée', '#f2b53a'], ['erase', 'Gomme', '#ff6b5e']];
-  let tool = 'sel', toolDir = 'E';
+  let tool = 'move', toolDir = 'E';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
     b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
-    b.addEventListener('click', () => { tool = id; document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o === b)); edMsg(''); });
+    b.addEventListener('click', () => { tool = id; document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o === b)); edMsg(''); toolHint(); });
     $('tools').appendChild(b);
   });
+  const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler. Glisser déplace la vue.',
+    conv: 'Touchez une case, ou glissez le doigt pour tracer. Deux doigts : déplacer la vue.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
+  function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Touchez une case pour poser la pièce. Deux doigts : déplacer et zoomer la vue.'; }
+  toolHint();
   const setDir = (d) => { toolDir = d; $('rotLbl').textContent = DLBL[d]; };
   setDir('E');
   $('bRot').addEventListener('click', () => setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]));
@@ -489,6 +497,7 @@
     const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g];
     const occupied = () => { if (!dragging) edMsg("Cette case est déjà occupée : utilisez la gomme d'abord.", true); };
     const needBelt = () => { if (!dragging) edMsg('Cette pièce se pose sur un convoyeur.', true); };
+    if (tool === 'move') return;
     if (tool === 'sel') {
       if (dragging) return;
       const here = [sensAt[g], stopAt[g], fp].filter((i) => i >= 0);
@@ -535,8 +544,10 @@
   function viewInfo() { $('viewInfo').textContent = 'Zoom ×' + cam.zoom.toFixed(1).replace('.', ',') + ' · vue ' + cam.rot * 90 + '°'; }
   function clampCam() {
     cam.zoom = Math.min(5, Math.max(1, cam.zoom));
-    cam.px = Math.min(0, Math.max((view.cssW || 0) * (1 - cam.zoom), cam.px));
-    cam.py = Math.min(0, Math.max((view.cssH || 0) * (1 - cam.zoom), cam.py));
+    // On peut pousser la scène jusqu'à 60 % hors du cadre, même sans zoom : elle suit toujours le doigt.
+    const mx = (view.cssW || 0) * 0.6, my = (view.cssH || 0) * 0.6;
+    cam.px = Math.min(mx, Math.max((view.cssW || 0) * (1 - cam.zoom) - mx, cam.px));
+    cam.py = Math.min(my, Math.max((view.cssH || 0) * (1 - cam.zoom) - my, cam.py));
     viewInfo();
   }
   function zoomAt(x, y, z) {
@@ -572,7 +583,7 @@
       if (mode === 'edit') {
         g.cell = cellAt(ev);
         // À la souris, l'outil agit tout de suite. Au doigt, on attend de savoir si c'est un toucher ou un geste à deux doigts.
-        if (ev.pointerType === 'mouse' && tool !== 'sel' && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
+        if (ev.pointerType === 'mouse' && tool !== 'sel' && tool !== 'move' && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
       }
     } else if (pts.size === 2) g = two();
   });
@@ -586,14 +597,14 @@
       const nz = Math.min(5, Math.max(1, g.zoom0 * d / g.d0)), k = nz / g.zoom0;
       cam.zoom = nz; cam.px = mx - (g.mx - g.px0) * k; cam.py = my - (g.my - g.py0) * k; clampCam();
       let da = ang - g.a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
-      if (Math.abs(da) > 0.7) { rotateView(da > 0 ? 1 : -1); g = two(); } // un quart de tour par torsion des doigts
+      if (Math.abs(da) > 0.55) { rotateView(da > 0 ? 1 : -1); g = two(); } // un quart de tour par torsion des doigts
     } else if (g.kind === 'one') {
       const dx = p[0] - g.x0, dy = p[1] - g.y0;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
       if (paints()) {
         if (!g.painting && g.moved && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
         if (g.painting) { const c = cellAt(ev); if (c && !(g.last && c.x === g.last.x && c.y === g.last.y)) { applyTool(c, true, g.last); g.last = c; } }
-      } else if (g.moved && (mode === 'sim' || tool === 'sel')) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
+      } else if (g.moved && (mode === 'sim' || tool === 'sel' || tool === 'move')) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
     }
   });
   function release(ev) {
