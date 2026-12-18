@@ -114,6 +114,13 @@ input.bad{border-color:var(--red)}
 button.chip{padding:0 10px;font-size:13px}
 button.chip[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
 #tiaOut{min-height:220px}
+.goals{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.goals li{padding:8px 10px 8px 38px;border:1px solid var(--line);border-radius:10px;background:var(--bg);position:relative}
+.goals li::before{content:"○";position:absolute;left:12px;color:var(--mut);font-weight:700}
+.goals li.done{border-color:var(--green)}
+.goals li.done::before{content:"✓";color:var(--green)}
+.hint{margin:0;padding:8px 10px;border-left:3px solid var(--amber);background:var(--bg);border-radius:0 8px 8px 0}
+.win{font-weight:700;font-size:16px}
 .valw{flex:none;min-width:74px;text-align:right;font-weight:700}
 .forcew{display:flex;flex:none;gap:6px}
 .forcew input{width:76px;min-height:44px}
@@ -246,7 +253,9 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <button data-tab="prog" aria-pressed="true">Programme</button>
 <button data-tab="lad" aria-pressed="false">Ladder</button>
 <button data-tab="graf" aria-pressed="false">Grafcet</button>
+<button data-tab="exo" aria-pressed="false">Exercices</button>
 <button data-tab="vars" aria-pressed="false">Variables</button>
+<button data-tab="wire" aria-pressed="false">Câblage</button>
 <button data-tab="chrono" aria-pressed="false">Chronogramme</button>
 <button data-tab="fault" aria-pressed="false">Dépannage</button>
 <button data-tab="help" aria-pressed="false">Aide</button>
@@ -274,7 +283,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div id="ladEdit" class="stack" hidden>
 <p class="sub">Construisez le programme réseau par réseau. Sur une ligne, les contacts sont en série (ET) ; les lignes d'un même réseau sont en parallèle (OU). Touchez <b class="mono">┤ ├</b> pour inverser un contact.</p>
 <div id="ladEd" class="stack"></div>
-<div class="row"><button id="ladAdd">+ Réseau</button><button id="ladClear" class="danger">Tout vider</button></div>
+<div class="row"><button id="ladAdd">+ Réseau</button><button id="ladImport">Reprendre le programme chargé</button><button id="ladClear" class="danger">Tout vider</button></div>
 <div class="row"><button class="primary" id="ladApply">Appliquer au programme</button></div>
 <p id="ladMsg" role="status"></p>
 <p class="sub">« Appliquer » remplace le texte de l'onglet Programme par celui de ce schéma. Un nom qui n'existe pas dans la scène devient une mémoire interne.</p>
@@ -290,7 +299,31 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="row"><button id="grafAdd">+ Étape</button><button id="grafClear" class="danger">Tout vider</button></div>
 <div class="row"><button class="primary" id="grafApply">Appliquer au programme</button></div>
 <p id="grafMsg" role="status"></p>
-<p class="sub">« Appliquer » remplace le texte de l'onglet Programme et remet l'usine à zéro. Une condition s'écrit comme dans le programme : <code>S1 AND NOT S2</code>. Limite actuelle : pas encore de branches qui tournent en même temps (divergence en ET).</p>
+<p class="sub">« Appliquer » remplace le texte de l'onglet Programme et remet l'usine à zéro. Une condition s'écrit comme dans le programme : <code>S1 AND NOT S2</code>. Plusieurs étapes dans « vers » démarrent ensemble ; « attendre aussi » ne franchit la transition que si ces étapes sont actives elles aussi.</p>
+</div>
+
+<div class="card" id="tab-exo" hidden>
+<p class="sub" id="exoNone" hidden>Les exercices n'ont pas pu être chargés.</p>
+<div id="exoPick" class="stack">
+<label for="exoSel" class="sub">Exercice</label>
+<select id="exoSel"></select>
+<p id="exoText"></p>
+<div class="row"><button class="primary" id="exoStart">Commencer cet exercice</button></div>
+<div id="exoPlay" class="stack" hidden>
+<h2>Objectifs</h2>
+<ul id="exoGoals" class="goals"></ul>
+<p id="exoMsg" role="status"></p>
+<div id="exoHints" class="stack"></div>
+<div class="row"><button id="exoHint">Un indice</button><button id="exoSol">Voir la solution</button><button id="exoQuit">Quitter l'exercice</button></div>
+<p class="sub">Écrivez votre programme dans l'onglet Programme (ou en Ladder, ou en Grafcet), chargez-le, puis faites tourner l'usine. Les objectifs se cochent tout seuls.</p>
+</div>
+</div>
+</div>
+
+<div class="card" id="tab-wire" hidden>
+<p class="sub">Comment cette usine serait câblée sur un automate. En vert : ce qui est sous tension en ce moment.</p>
+<div class="scroll"><svg id="wireSvg" role="img" aria-label="Schéma de câblage"></svg></div>
+<p class="sub">Schéma de principe pour apprendre à lire un câblage : les protections, les alimentations et les relais d'une vraie armoire n'y figurent pas. Les mots d'un variateur passent par le réseau, pas par des fils.</p>
 </div>
 
 <div class="card" id="tab-chrono" hidden>
@@ -360,6 +393,11 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Exercices et câblage</h3>
+<ul>
+<li>Onglet <b>Exercices</b> : cinq exercices, du plus simple au variateur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
+<li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
+</ul>
 <h3>Ladder et GRAFCET</h3>
 <ul>
 <li>Onglet <b>Ladder</b>, « Modifier en ladder » : chaque réseau a des contacts et une bobine. « Appliquer » écrit le programme correspondant.</li>
@@ -392,6 +430,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.5.0"></script>
+<script src="app.js?v=0.6.0"></script>
 </body>
 </html>

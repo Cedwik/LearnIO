@@ -1,0 +1,79 @@
+titre: 5. Piloter un variateur
+--- enonce
+Le convoyeur est entraîné par le variateur VF1. Il ne démarre pas avec un simple 1 : il faut lui envoyer le mot de commande 16#047E (prêt), puis 16#047F (marche), et une consigne de vitesse dans VF1_CONS (16384 = 100 %). Faites tourner le convoyeur à au moins la moitié de sa vitesse et amenez deux caisses au bac.
+--- indice
+Commencez par VF1_CONS := 16384; et un IF qui envoie 16#047F quand la marche est mémorisée, sinon 16#047E.
+--- indice
+Le variateur refuse la marche s'il n'a pas vu « prêt » avant : la mémoire de marche doit donc être à 0 au tout début.
+--- indice
+Voyant : H_MARCHE := VF1_ETAT.%X2; (bit 2 du mot d'état = en fonctionnement).
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+conv 8 3 E
+bin 9 3
+vfd 2 3 VF1 2000
+sens 6 3 las LASER
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_ACQ
+pot POT1
+lamp vert H_MARCHE
+lamp rouge H_DEFAUT
+disp AFF_VITESSE
+disp AFF_DISTANCE
+--- depart
+// Exercice 5 : démarrez le variateur VF1.
+// Sorties : VF1_CMD (mot de commande), VF1_CONS (consigne), H_MARCHE, H_DEFAUT.
+// Entrées : BP_MARCHE, BP_ARRET, BP_ACQ, POT1, VF1_ETAT, VF1_VIT, LASER.
+VAR
+  marche : BOOL;
+END_VAR
+
+--- objectifs
+reach VF1_VIT 8000 | Le convoyeur a atteint la moitié de sa vitesse
+seen H_MARCHE | Le voyant H_MARCHE s'est allumé
+sorted >= 2 | Deux caisses sont arrivées dans le bac
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Variateur de vitesse : le convoyeur suit le potentiomètre du pupitre.
+// Un variateur ne se commande pas par un simple 0 ou 1, mais par un
+// MOT DE COMMANDE (16 bits) et une CONSIGNE de vitesse. Il répond par
+// un MOT D'ÉTAT et sa vitesse réelle.
+
+VAR
+  marche : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// 1. Le mot de commande
+//    16#047E = prêt, à l'arrêt      16#047F = marche (bit 0 à 1)
+//    16#04FE = acquittement d'un défaut (bit 7 à 1)
+IF BP_ACQ THEN
+  VF1_CMD := 16#04FE;
+ELSIF marche AND NOT VF1_ETAT.%X6 AND NOT VF1_ETAT.%X3 THEN
+  VF1_CMD := 16#047F;
+ELSE
+  VF1_CMD := 16#047E;   // repasse toujours par « prêt » avant la marche
+END_IF;
+
+// 2. La consigne : le potentiomètre donne 0 à 27648, le variateur attend 0 à 16384 (100 %)
+VF1_CONS := POT1 * 16384 / 27648;
+
+// 3. Le mot d'état : bit 2 = en fonctionnement, bit 3 = défaut, bit 6 = enclenchement bloqué
+H_MARCHE := VF1_ETAT.%X2;
+H_DEFAUT := VF1_ETAT.%X3;
+
+// 4. Affichages : vitesse réelle en %, et distance mesurée par le laser en millimètres
+AFF_VITESSE := VF1_VIT * 100 / 16384;
+AFF_DISTANCE := LASER * 5000 / 27648;

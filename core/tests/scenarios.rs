@@ -710,3 +710,44 @@ fn export_scl_pour_tia() {
     assert!(w.export_scl("M1 := ;").is_err());
     assert!(w.export_scl(&"M1 := TRUE;\n".repeat(2000)).is_err());
 }
+
+// ----- v0.6 -----
+
+fn section<'a>(file: &'a str, name: &str) -> &'a str {
+    let tag = format!("--- {}\n", name);
+    let s = file.find(&tag).unwrap_or_else(|| panic!("section {} absente", name)) + tag.len();
+    let e = file[s..].find("\n--- ").map(|k| s + k + 1).unwrap_or(file.len());
+    &file[s..e]
+}
+
+#[test]
+fn exercices_la_solution_reussit_et_le_depart_non() {
+    let files = [
+        include_str!("../../docs/exercices/1.txt"),
+        include_str!("../../docs/exercices/2.txt"),
+        include_str!("../../docs/exercices/3.txt"),
+        include_str!("../../docs/exercices/4.txt"),
+        include_str!("../../docs/exercices/5.txt"),
+    ];
+    for (n, f) in files.iter().enumerate() {
+        assert!(f.starts_with("titre: "), "exercice {}", n + 1);
+        assert!(!section(f, "enonce").trim().is_empty());
+        let goals: String = section(f, "objectifs").lines().map(|l| l.split('|').next().unwrap().trim().to_string() + "\n").collect();
+        let n_goals = goals.lines().filter(|l| !l.is_empty()).count();
+        assert!(section(f, "objectifs").lines().filter(|l| !l.trim().is_empty()).all(|l| l.split('|').count() == 2));
+        let play = |prog: &str| -> String {
+            let mut w = World::new();
+            w.load_scene(section(f, "scene")).unwrap_or_else(|e| panic!("exercice {} : {}", n + 1, e));
+            w.load(prog).unwrap_or_else(|e| panic!("exercice {} : {}", n + 1, e));
+            w.load_goals(&goals).unwrap_or_else(|e| panic!("exercice {} : {}", n + 1, e));
+            w.set_run(true);
+            w.set_analog(0, 20000);
+            secs(&mut w, 0.5);
+            w.set_button(0, true); // on garde le doigt sur MARCHE (nécessaire à l'exercice 1)
+            secs(&mut w, 90.0);
+            w.goals_dump()
+        };
+        assert_eq!(play(section(f, "solution")), format!("-{}", "1".repeat(n_goals)), "exercice {} : la solution doit réussir", n + 1);
+        assert!(play(section(f, "depart")).contains('0'), "exercice {} : le programme de départ ne doit pas réussir", n + 1);
+    }
+}

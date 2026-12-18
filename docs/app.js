@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.5.0', BUILD = '18/12/2026 17:19'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.6.0', BUILD = '18/12/2026 17:45'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -58,7 +58,8 @@
   }
   await Promise.all([].concat(
     ['tri', 'metal', 'variateur', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'vide'].map((n) => grab('exemples/' + n + '.txt'))));
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    [1, 2, 3, 4, 5].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -139,6 +140,7 @@
 
   // ---------- Synchronisation avec le cœur ----------
   let mode = 'sim', wantRun = true, progOk = false, sel = -1;
+  let exo = null; // exercice en cours : { x, hints, won }
   let loadedSrc = '', paused = false, speed = 1, fault = null, fFound = 0, fTotal = 0, fTries = 0;
   const src = $('src');
   function compile(announce) {
@@ -161,6 +163,9 @@
     scene.parts.forEach((p) => { if (p.t === 'conv') delete p.name; });
     IO.forEach((d) => { if (d.kind === 'motor' && scene.parts[d.part]) scene.parts[d.part].name = d.name; });
     indexScene(); layout(); buildTables(); buildDesk(); buildDeskList(); refreshInspector(); endFault('');
+    // Le cœur oublie les objectifs à chaque changement de scène : on les lui redonne, ou l'exercice s'arrête.
+    if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
+    wireKey = '';
     const text = toText(scene);
     $('sceneText').value = text; store.set(K_SCENE, text);
     $('gridSize').value = scene.w + 'x' + scene.h;
@@ -361,17 +366,24 @@
         return;
       }
       if (p.t === 'sens') {
-        B.push({ k: dk(ex, ey) + 0.3, f: () => {
-          if (p.kind === 'opt') {
-            for (const s of [-0.5, 0.5]) seg([ex + q[0] * s, ey + q[1] * s, 1], [ex + q[0] * s, ey + q[1] * s, 1.6], '#9aa4b2', 3);
+        // Chaque poteau est dessiné à sa propre profondeur : celui du fond passe derrière la caisse, celui de devant passe devant.
+        const post = (sd, h) => { const x2 = ex + q[0] * sd, y2 = ey + q[1] * sd; return { k: dk(x2, y2), x2, y2, h }; };
+        if (p.kind === 'opt') {
+          const a2 = post(-0.5, 1.6), b2 = post(0.5, 1.6), far = a2.k <= b2.k ? a2 : b2, near = far === a2 ? b2 : a2;
+          B.push({ k: far.k - 0.02, f: () => {
+            seg([far.x2, far.y2, 1], [far.x2, far.y2, 1.6], '#9aa4b2', 3);
             ctx.globalAlpha = on ? 1 : 0.55;
-            seg([ex - q[0] * 0.5, ey - q[1] * 0.5, 1.45], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.45], on ? '#4ccb7f' : '#e0584c', 2);
+            seg([far.x2, far.y2, 1.45], [near.x2, near.y2, 1.45], on ? '#4ccb7f' : '#e0584c', 2);
             ctx.globalAlpha = 1;
-          } else {
-            seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.55], '#9aa4b2', 3);
-            seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1.55], [ex + q[0] * 0.05, ey + q[1] * 0.05, 1.55], on ? '#4ccb7f' : '#5aa9ff', 6);
-          }
-        } });
+          } });
+          B.push({ k: near.k + 0.02, f: () => seg([near.x2, near.y2, 1], [near.x2, near.y2, 1.6], '#9aa4b2', 3) });
+        } else {
+          const c2 = post(0.5, 1.55);
+          B.push({ k: c2.k + (c2.k > dk(ex, ey) ? 0.02 : -0.02), f: () => {
+            seg([c2.x2, c2.y2, 1], [c2.x2, c2.y2, 1.55], '#9aa4b2', 3);
+            seg([c2.x2, c2.y2, 1.55], [ex + q[0] * 0.05, ey + q[1] * 0.05, 1.55], on ? '#4ccb7f' : '#5aa9ff', 6);
+          } });
+        }
         labels.push({ t: p.name, p: P(ex + q[0] * 0.5, ey + q[1] * 0.5, 2.0), on });
       } else {
         B.push({ k: dk(ex, ey) + 0.28, f: () => {
@@ -809,6 +821,7 @@
   MODELS.forEach(([id, label]) => { const o = mk('option', null, label); o.value = id; mSel.appendChild(o); });
   const disarmModel = twoStep($('loadModel'), 'Charger', 'Confirmer le remplacement', () => {
     const m = MODELS.find((x) => x[0] === mSel.value) || MODELS[0];
+    if (exo) quitExo('Un modèle a été chargé : exercice arrêté.');
     src.value = progFile(m[3]);
     const e = replaceScene(sceneFile(m[2]));
     if (mode === 'sim') { X.reset(); if (progOk && wantRun) X.set_run(1); }
@@ -817,7 +830,7 @@
   mSel.addEventListener('change', disarmModel);
 
   // ---------- Commandes de l'automate et onglets ----------
-  const TABS = ['prog', 'lad', 'graf', 'vars', 'chrono', 'fault', 'help'];
+  const TABS = ['prog', 'lad', 'graf', 'exo', 'vars', 'wire', 'chrono', 'fault', 'help'];
   // Pas à pas : pause, vitesse réduite, un cycle à la fois.
   function setPaused(v) { paused = v; $('bPause').setAttribute('aria-pressed', v); $('bPause').textContent = v ? 'Reprendre' : 'Pause'; }
   $('bPause').addEventListener('click', () => setPaused(!paused));
@@ -1180,11 +1193,16 @@
     if (o && Array.isArray(o.steps)) o.steps.slice(0, 12).forEach((st0) => {
       if (!st0) return;
       const acts = (Array.isArray(st0.acts) ? st0.acts : []).filter((a) => typeof a === 'string' && NAME_RE.test(a)).slice(0, 16);
-      const tr = (Array.isArray(st0.tr) ? st0.tr : []).slice(0, 3).map((t) => ({ c: t && okCond(t.c) ? t.c : '', ms: t && okMs(t.ms) ? t.ms : 0, to: t && Number.isInteger(t.to) ? t.to : 0 }));
+      const ints = (v) => (Array.isArray(v) ? v : Number.isInteger(v) ? [v] : []).filter((k) => Number.isInteger(k));
+      const tr = (Array.isArray(st0.tr) ? st0.tr : []).slice(0, 3).map((t) => ({ c: t && okCond(t.c) ? t.c : '', ms: t && okMs(t.ms) ? t.ms : 0, to: ints(t && t.to), and: ints(t && t.and) }));
       r.steps.push({ acts, tr });
     });
     if (!r.steps.length) r.steps.push({ acts: [], tr: [] });
-    r.steps.forEach((s2) => s2.tr.forEach((t) => { if (!(t.to >= 0 && t.to < r.steps.length)) t.to = 0; }));
+    const n = r.steps.length, uniq = (a) => a.filter((k, j) => k >= 0 && k < n && a.indexOf(k) === j);
+    r.steps.forEach((s2, i) => s2.tr.forEach((t) => {
+      t.to = uniq(t.to).slice(0, 3); if (!t.to.length) t.to = [0];
+      t.and = uniq(t.and).filter((k) => k !== i).slice(0, 2);
+    }));
     return r;
   }
   const saveGraf = () => store.set(K_GRAF, JSON.stringify(graf));
@@ -1199,11 +1217,11 @@
         const t = s2.tr[k], f = 'F' + i + '_' + k;
         if (!okCond(t.c)) return { err: 'Étape E' + i + ' : une condition contient un caractère non permis.' };
         if (!t.c.trim() && !t.ms) return { err: 'Étape E' + i + ' : une transition n\'a ni condition ni délai.' };
-        let e = xs[i] + (t.c.trim() ? ' AND (' + t.c.trim() + ')' : '');
+        let e = [i].concat(t.and).map((k) => xs[k]).join(' AND ') + (t.c.trim() ? ' AND (' + t.c.trim() + ')' : '');
         if (t.ms) { const tn = 'T' + i + '_' + k; ts.push(tn); pre.push(tn + '(IN := ' + xs[i] + ', PT := T#' + t.ms + 'ms);'); e += ' AND ' + tn + '.Q'; }
         fs.push(f); fire.push(f + ' := ' + e + ';');
-        off.push('IF ' + f + ' THEN ' + xs[i] + ' := FALSE; END_IF;');
-        on.push('IF ' + f + ' THEN ' + xs[t.to] + ' := TRUE; END_IF;');
+        off.push('IF ' + f + ' THEN ' + [i].concat(t.and).map((k) => xs[k] + ' := FALSE;').join(' ') + ' END_IF;');
+        on.push('IF ' + f + ' THEN ' + t.to.map((k) => xs[k] + ' := TRUE;').join(' ') + ' END_IF;');
       }
     }
     const acts = [];
@@ -1239,10 +1257,13 @@
       const cx = X1 + SQ / 2;
       s2.tr.forEach((t) => {
         g.appendChild(svg('line', { x1: cx, y1: y, x2: cx, y2: y + 30, stroke: OFF, 'stroke-width': 1.5 }));
+        const par = t.to.length > 1 || t.and.length > 0;
         g.appendChild(svg('line', { x1: cx - 13, y1: y + 15, x2: cx + 13, y2: y + 15, stroke: TXT, 'stroke-width': 3 }));
+        if (par) g.appendChild(svg('line', { x1: cx - 13, y1: y + 20, x2: cx + 13, y2: y + 20, stroke: TXT, 'stroke-width': 3 }));
         let lab = (t.c.trim() || '') + (t.ms ? (t.c.trim() ? ' et ' : '') + (t.ms >= 1000 && t.ms % 100 === 0 ? t.ms / 1000 + ' s' : t.ms + ' ms') + ' écoulées' : '');
         if (!lab) lab = '(à compléter)';
-        if (t.to !== i + 1) lab += '  → E' + t.to;
+        if (t.and.length) lab = '(avec ' + t.and.map((k) => 'E' + k).join(', ') + ') ' + lab;
+        if (t.to.length > 1 || t.to[0] !== i + 1) lab += '  → ' + t.to.map((k) => 'E' + k).join(' + ');
         g.appendChild(svg('text', { x: cx + 22, y: y + 19, fill: TXT, 'font-size': 12, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, lab.length > 38 ? lab.slice(0, 37) + '…' : lab));
         y += 30;
       });
@@ -1271,7 +1292,8 @@
       const head = mk('div', 'row'); head.append(mk('b', null, 'Étape E' + i + (i === 0 ? ' (initiale)' : '')), mk('span', 'grow'));
       if (n > 1) head.appendChild(iconBtn('✕', "Supprimer l'étape E" + i, () => {
         graf.steps.splice(i, 1);
-        graf.steps.forEach((o) => { o.tr = o.tr.filter((t) => t.to !== i); o.tr.forEach((t) => { if (t.to > i) t.to--; }); });
+        const shift = (a) => a.filter((k) => k !== i).map((k) => (k > i ? k - 1 : k));
+        graf.steps.forEach((o) => { o.tr.forEach((t) => { t.to = shift(t.to); t.and = shift(t.and); }); o.tr = o.tr.filter((t) => t.to.length); });
         redo2();
       }));
       card.appendChild(head);
@@ -1289,15 +1311,28 @@
         const ci = mk('input', 'mono cond'); ci.type = 'text'; ci.value = t.c; ci.maxLength = 120; ci.setAttribute('list', 'dlConds'); ci.placeholder = 'condition, ex. S1 AND NOT S2';
         ci.setAttribute('aria-label', 'Condition de la transition'); ci.autocomplete = 'off'; ci.spellcheck = false; ci.autocapitalize = 'characters';
         ci.addEventListener('change', () => { const ok = okCond(ci.value); ci.classList.toggle('bad', !ok); if (ok) { t.c = ci.value; saveGraf(); drawGraf(); grafKey = ''; } });
-        const to = mk('select'); to.setAttribute('aria-label', 'Étape suivante');
-        graf.steps.forEach((_, j) => { const o = mk('option', null, 'E' + j); o.value = String(j); to.appendChild(o); });
-        to.value = String(t.to);
-        to.addEventListener('change', () => { t.to = parseInt(to.value, 10) || 0; redo2(); });
-        row.append(mk('span', 'mono', '━╋━'), ci, mk('span', 'sub', 'après'), msField(t.ms, 'Délai dans l\'étape, en millisecondes', (v) => { t.ms = v; saveGraf(); drawGraf(); grafKey = ''; }), mk('span', 'sub', 'ms, vers'), to,
+        row.append(mk('span', 'mono', '━╋━'), ci, mk('span', 'sub', 'après'), msField(t.ms, 'Délai dans l\'étape, en millisecondes', (v) => { t.ms = v; saveGraf(); drawGraf(); grafKey = ''; }), mk('span', 'sub', 'ms'),
           iconBtn('✕', 'Supprimer cette transition', () => { s2.tr.splice(k, 1); redo2(); }));
         card.appendChild(row);
+        // Étapes suivantes (plusieurs = elles démarrent ensemble) et étapes à attendre en plus de celle-ci.
+        const chips = (cls, label, list, max, min, skip) => {
+          const r2 = mk('div', 'acts ' + cls); r2.setAttribute('role', 'group'); r2.setAttribute('aria-label', label);
+          r2.appendChild(mk('span', 'sub', label));
+          graf.steps.forEach((_, j) => {
+            if (j === skip) return;
+            const on = list.indexOf(j) >= 0, b = mk('button', 'chip mono', 'E' + j); b.setAttribute('aria-pressed', on);
+            b.addEventListener('click', () => {
+              if (on) { if (list.length > min) list.splice(list.indexOf(j), 1); } else if (list.length < max) { list.push(j); list.sort((a, c) => a - c); }
+              redo2();
+            });
+            r2.appendChild(b);
+          });
+          return r2;
+        };
+        card.appendChild(chips('to', 'vers', t.to, 3, 1, -1));
+        if (n > 2) card.appendChild(chips('and', 'attendre aussi', t.and, 2, 0, i));
       });
-      if (s2.tr.length < 3) { const add = mk('button', 'add', '+ transition'); add.addEventListener('click', () => { s2.tr.push({ c: '', ms: 0, to: i + 1 < n ? i + 1 : 0 }); redo2(); }); card.appendChild(add); }
+      if (s2.tr.length < 3) { const add = mk('button', 'add', '+ transition'); add.addEventListener('click', () => { s2.tr.push({ c: '', ms: 0, to: [i + 1 < n ? i + 1 : 0], and: [] }); redo2(); }); card.appendChild(add); }
       box.appendChild(card);
     });
     $('grafAdd').disabled = n >= 12;
@@ -1328,6 +1363,176 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   });
 
+
+  // --- Reprendre le programme chargé dans l'éditeur ladder (à partir du schéma calculé par le cœur)
+  function netToBranches(nt) { // -> liste de branches (OU) de contacts (ET), ou null si ce n'est pas dessinable ici
+    if (!nt) return null;
+    if (nt.t === 'w') return [[]];
+    if (nt.t === 'c') return typeof nt.s === 'string' && REF_RE.test(nt.s) ? [[{ n: nt.s, neg: !!nt.n }]] : null;
+    if (nt.t === 'p' || nt.t === 's') {
+      let acc = nt.t === 'p' ? [] : [[]];
+      for (const k of Array.isArray(nt.k) ? nt.k : []) {
+        const b = netToBranches(k);
+        if (!b) return null;
+        if (nt.t === 'p') acc = acc.concat(b);
+        else { const nx = []; for (const x of acc) for (const y of b) nx.push(x.concat(y)); acc = nx; }
+        if (acc.length > 6) return null;
+      }
+      return acc.every((b) => b.length <= 8) && acc.length ? acc : null;
+    }
+    return null;
+  }
+  twoStep($('ladImport'), 'Reprendre le programme chargé', 'Confirmer : remplacer ce schéma', () => {
+    const m = $('ladMsg');
+    let rungs0;
+    X.ladder_dump();
+    try { rungs0 = JSON.parse(out()); } catch (e) { rungs0 = null; }
+    if (!progOk || !Array.isArray(rungs0)) { m.textContent = "Aucun programme valide n'est chargé."; m.className = 'err'; return; }
+    const res = [], skipped = [];
+    rungs0.forEach((r) => {
+      const br = r && !r.z ? netToBranches(r.n) : null, coils = r && Array.isArray(r.o) ? r.o : [];
+      const ok = br && coils.length && coils.every((c) => c && typeof c.s === 'string' && NAME_RE.test(c.s) && (['=', 'S', 'R'].indexOf(c.t) >= 0 || (c.t === 'TON' && okMs(c.pt))));
+      if (!ok) { skipped.push(r && r.l); return; }
+      coils.forEach((c) => res.push({ br: br.map((b) => b.map((x) => ({ n: x.n, neg: x.neg }))), coil: { t: c.t, n: c.s, ms: c.t === 'TON' ? c.pt : 1000 } }));
+    });
+    lad = cleanLad({ rungs: res }); saveLad(); renderLadEd();
+    m.textContent = lad.rungs.length + ' réseau(x) repris.' + (skipped.length ? ' Attention : ' + skipped.length + " instruction(s) ne se dessinent pas en ladder ici (ligne" + (skipped.length > 1 ? 's ' : ' ') + skipped.slice(0, 8).join(', ') + ') : elles seraient perdues en appliquant ce schéma.' : '');
+    m.className = skipped.length ? 'err' : 'okmsg';
+  });
+
+  // ---------- Exercices guidés ----------
+  // Chaque exercice est un fichier texte : énoncé, indices, scène, programme de départ, objectifs, solution.
+  // Les objectifs sont vérifiés par le cœur, pas ici.
+  function parseExo(text) {
+    if (typeof text !== 'string' || text.indexOf('titre: ') !== 0) return null;
+    const x = { title: text.split('\n')[0].slice(7).trim(), hints: [], enonce: '', scene: '', depart: '', solution: '', labels: [], conds: '' };
+    text.split(/\n--- /).slice(1).forEach((part) => {
+      const nl = part.indexOf('\n'), key = part.slice(0, nl).trim(), body = part.slice(nl + 1);
+      if (key === 'indice') x.hints.push(body.trim());
+      else if (key === 'enonce') x.enonce = body.trim();
+      else if (key === 'scene' || key === 'depart' || key === 'solution') x[key] = body;
+      else if (key === 'objectifs') body.split('\n').forEach((l) => { const k = l.indexOf('|'); if (k > 0) { x.conds += l.slice(0, k).trim() + '\n'; x.labels.push(l.slice(k + 1).trim()); } });
+    });
+    return x.scene && x.labels.length ? x : null;
+  }
+  const EXOS = [1, 2, 3, 4, 5].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
+  const exoSel = $('exoSel');
+  EXOS.forEach((x, k) => { const o = mk('option', null, x.title); o.value = String(k); exoSel.appendChild(o); });
+  let exoKey = '';
+  function renderExo() {
+    const x = exo ? exo.x : EXOS[parseInt(exoSel.value, 10) || 0];
+    $('exoNone').hidden = EXOS.length > 0; $('exoPick').hidden = !EXOS.length;
+    if (!x) return;
+    $('exoText').textContent = x.enonce;
+    $('exoPlay').hidden = !exo; exoSel.disabled = !!exo; $('exoStart').hidden = !!exo;
+    const hb = $('exoHints'); hb.textContent = '';
+    if (exo) x.hints.slice(0, exo.hints).forEach((h, k) => hb.appendChild(mk('p', 'hint', 'Indice ' + (k + 1) + ' : ' + h)));
+    $('exoHint').disabled = !exo || exo.hints >= x.hints.length;
+    $('exoHint').textContent = exo && exo.hints >= x.hints.length ? "Plus d'indice" : 'Un indice';
+    const gl = $('exoGoals'); gl.textContent = '';
+    if (exo) x.labels.forEach((l) => { const li = mk('li', null, l); gl.appendChild(li); });
+    exoKey = '';
+  }
+  function quitExo(msg) {
+    exo = null; send(X.load_goals, '');
+    $('exoMsg').textContent = msg || ''; $('exoMsg').className = msg ? 'sub' : '';
+    renderExo();
+  }
+  function exoLive() {
+    if (!exo) return;
+    X.goals_dump();
+    const d = out();
+    if (d === exoKey) return;
+    exoKey = d;
+    const items = $('exoGoals').children; let all = d.length > 1;
+    for (let k = 0; k < items.length; k++) { const ok = d[k + 1] === '1'; all = all && ok; items[k].className = ok ? 'done' : ''; }
+    const m = $('exoMsg');
+    if (all) exo.won = true;
+    if (d[0] === 'F') { m.textContent = "Un forçage a été utilisé : touchez « Remise à zéro » pour que l'exercice compte."; m.className = 'err'; }
+    else if (all) { m.textContent = 'Exercice réussi : tous les objectifs sont atteints.'; m.className = 'okmsg win'; }
+    else if (exo.won) { m.textContent = 'Déjà réussi une fois. Les objectifs sont de nouveau en cours.'; m.className = 'okmsg'; }
+    else { m.textContent = "Objectifs en cours. Ils ne comptent que si l'automate est en RUN, sans forçage."; m.className = 'sub'; }
+  }
+  exoSel.addEventListener('change', renderExo);
+  twoStep($('exoStart'), 'Commencer cet exercice', 'Confirmer : remplacer la scène et le programme', () => {
+    const x = EXOS[parseInt(exoSel.value, 10) || 0];
+    if (!x) return;
+    exo = null;
+    const e = replaceScene(x.scene);
+    if (e) { $('exoMsg').textContent = e; $('exoMsg').className = 'err'; return; }
+    src.value = x.depart; compile(false);
+    exo = { x, hints: 0, won: false };
+    const [ok, msg] = send(X.load_goals, x.conds);
+    if (!ok) { quitExo(msg); return; }
+    X.reset(); wantRun = true; if (mode === 'sim' && progOk) X.set_run(1);
+    $('exoMsg').textContent = ''; renderExo();
+  });
+  $('exoHint').addEventListener('click', () => { if (exo && exo.hints < exo.x.hints.length) { exo.hints++; renderExo(); } });
+  twoStep($('exoSol'), 'Voir la solution', 'Confirmer : remplacer mon programme', () => {
+    if (!exo) return;
+    src.value = exo.x.solution; compile(true); X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1);
+    $('exoMsg').textContent = "Solution chargée dans l'onglet Programme : lisez-la, puis faites tourner l'usine."; $('exoMsg').className = 'sub'; exoKey = '';
+  });
+  $('exoQuit').addEventListener('click', () => quitExo('Exercice quitté. La scène et le programme restent en place.'));
+
+  // ---------- Schéma de câblage ----------
+  // Schéma de principe, dessiné à partir des entrées/sorties de la scène. Les fils sous tension passent au vert.
+  let wireKey = '', wireEls = [];
+  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur' };
+  function drawWire() {
+    const key = IO.map((d) => d.name + d.kind).join('|');
+    if (key === wireKey) return;
+    wireKey = key; wireEls = [];
+    const g = $('wireSvg'); g.textContent = '';
+    const W = 344, RH = 40, MONO = 'ui-monospace,Menlo,Consolas,monospace';
+    const txt = (x, y, t, o) => g.appendChild(svg('text', Object.assign({ x, y, fill: TXT, 'font-size': 11, 'font-family': MONO }, o || {}), t));
+    const line = (x1, y1, x2, y2, o) => g.appendChild(svg('line', Object.assign({ x1, y1, x2, y2, stroke: OFF, 'stroke-width': 1.6 }, o || {})));
+    let y = 18, ki = 0, kq = 0, wi = 0, wq = 0;
+    const addrOf = (d) => (d.int ? (d.input ? '%IW' + (64 + 2 * wi++) : '%QW' + (64 + 2 * wq++)) : (d.input ? '%I' + (ki >> 3) + '.' + (ki++ & 7) : '%Q' + (kq >> 3) + '.' + (kq++ & 7)));
+    const block = (title, input, railLabel) => {
+      const list = IO.map((d, i) => [d, i]).filter((p) => p[0].input === input);
+      txt(4, y, title, { 'font-size': 12, 'font-weight': 700, fill: '#9aa4b2' }); y += 12;
+      const top = y, h = Math.max(1, list.length) * RH + 8;
+      // Automate à gauche pour les sorties, à droite pour les entrées ; rail d'alimentation de l'autre côté.
+      const px = input ? W - 96 : 4, rail = input ? 12 : W - 12;
+      g.appendChild(svg('rect', { x: px, y: top, width: 92, height: h, fill: '#1c2128', stroke: TXT, 'stroke-width': 1.5, rx: 4 }));
+      txt(px + 46, top + h - 6, 'AUTOMATE', { 'text-anchor': 'middle', 'font-size': 9, fill: '#9aa4b2' });
+      line(rail, top, rail, top + h, { stroke: input ? '#ff6b5e' : '#5aa9ff', 'stroke-width': 2.2 });
+      txt(rail, top - 3, railLabel, { 'text-anchor': input ? 'start' : 'end', 'font-size': 10, fill: input ? '#ff6b5e' : '#5aa9ff' });
+      list.forEach(([d, i], k) => {
+        const cy = top + 4 + k * RH + RH / 2, a = addrOf(d);
+        const tx = input ? px : px + 92, sx = input ? 120 : W - 120; // borne de l'automate, centre du symbole
+        txt(input ? px + 6 : px + 86, cy + 4, a, { 'text-anchor': input ? 'start' : 'end' });
+        const bus = d.kind === 'detat' || d.kind === 'dvit' || d.kind === 'dcmd' || d.kind === 'dcons';
+        const w1 = line(rail, cy, sx - (input ? 16 : -16), cy, bus ? { 'stroke-dasharray': '2 4', stroke: '#2c333d' } : {});
+        const w2 = line(sx + (input ? 16 : -16), cy, tx, cy, bus ? { 'stroke-dasharray': '5 3' } : {});
+        const box = g.appendChild(svg(d.kind === 'motor' || d.kind === 'lamp' ? 'circle' : 'rect', d.kind === 'motor' || d.kind === 'lamp'
+          ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR' }[d.kind] || '?';
+        txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
+        const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
+        txt(sx, cy - 16, nm, { 'text-anchor': 'middle', 'font-weight': 700 });
+        txt(sx, cy + 23, bus ? 'par le réseau' : (WSYM[d.kind] || ''), { 'text-anchor': 'middle', 'font-size': 9, fill: '#9aa4b2' });
+        if (!bus) wireEls.push({ i, int: d.int, input, w1, w2, box });
+      });
+      if (!list.length) txt(W / 2, top + RH / 2 + 8, input ? 'aucune entrée' : 'aucune sortie', { 'text-anchor': 'middle', fill: '#9aa4b2' });
+      y = top + h + 26;
+    };
+    block('ENTRÉES', true, '+24 V');
+    block('SORTIES', false, '0 V');
+    g.setAttribute('viewBox', '0 0 ' + W + ' ' + y); g.setAttribute('width', W); g.setAttribute('height', y);
+  }
+  function wireLive(st) {
+    drawWire();
+    for (const e of wireEls) {
+      const on = e.int ? st[ST.IO + e.i] !== 0 : st[ST.IO + e.i] > 0.5;
+      // Entrée : le courant passe du +24 V à l'automate quand le contact est fermé. Sortie : de l'automate à la charge.
+      (e.input ? e.w2 : e.w1).setAttribute('stroke', on ? ON : OFF);
+      e.box.setAttribute('stroke', on ? ON : TXT);
+    }
+  }
+  renderExo();
+
   $('bRun').addEventListener('click', () => { wantRun = true; if (mode === 'sim' && progOk) X.set_run(1); });
   $('bStop').addEventListener('click', () => { wantRun = false; X.set_run(0); });
   $('bReset').addEventListener('click', () => { X.reset(); });
@@ -1336,6 +1541,7 @@
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
     TABS.forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
     if (b.dataset.tab === 'graf') renderGraf();
+    if (b.dataset.tab === 'wire') drawWire();
     if (b.dataset.tab === 'lad' && !$('ladEdit').hidden) renderLadEd();
   }));
   function setMode(m) {
@@ -1380,6 +1586,8 @@
       fast = now;
       if (!$('tab-lad').hidden) renderLadder();
       if (!$('tab-graf').hidden) grafLive();
+      if (!$('tab-exo').hidden) exoLive();
+      if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();
     }
     if (now - slow > 200) { // les panneaux : 5 fois par seconde suffisent

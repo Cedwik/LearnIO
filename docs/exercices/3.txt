@@ -1,0 +1,62 @@
+titre: 3. Trier avec un vérin
+--- enonce
+Le convoyeur ne mène plus au bac : il faut pousser chaque caisse avec le vérin V1 quand elle passe devant le capteur S2. Le vérin doit sortir à fond (V1_SORTI), puis rentrer (V1_RENTRE) avant la caisse suivante. Arrêtez le convoyeur pendant la poussée. Triez trois caisses sans en perdre.
+--- indice
+Reprenez la mémoire « marche » de l'exercice 2, et ajoutez une mémoire « pousse ».
+--- indice
+La poussée démarre quand S2 voit une caisse et que le vérin est rentré ; elle se termine quand V1_SORTI passe à 1.
+--- indice
+Sorties : V1 := pousse; et M1 := marche AND NOT pousse AND V1_RENTRE;
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+conv 8 3 E
+push 5 2 S V1
+bin 5 4
+sens 2 3 opt S1
+sens 5 3 opt S2
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp jaune H1
+--- depart
+// Exercice 3 : poussez chaque caisse dans le bac.
+// Entrées : BP_MARCHE, BP_ARRET, S1, S2, V1_RENTRE, V1_SORTI. Sorties : M1, V1, H1.
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+--- objectifs
+bin 0 carton >= 3 | Trois caisses sont dans le bac
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Tri automatique : chaque caisse est poussée dans le bac.
+// Appuyez sur MARCHE pour démarrer, sur ARRÊT pour stopper.
+
+VAR
+  marche : BOOL;   // mémoire : l'installation est en marche
+  pousse : BOOL;   // mémoire : une poussée est en cours
+END_VAR
+
+// 1. Marche / arrêt (l'arrêt est prioritaire)
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// 2. Une caisse est devant le poussoir : on lance une poussée
+IF S2 AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+
+// 3. Le vérin est arrivé au bout : la poussée est finie
+IF V1_SORTI THEN pousse := FALSE; END_IF;
+
+// 4. Les sorties
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE;
+H1 := marche;

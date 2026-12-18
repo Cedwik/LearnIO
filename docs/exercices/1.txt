@@ -1,0 +1,32 @@
+titre: 1. Premier programme : faire avancer les caisses
+--- enonce
+Le convoyeur M1 doit tourner tant que l'on appuie sur le bouton vert BP_MARCHE, et le voyant H1 doit s'allumer en même temps. Gardez le doigt sur le bouton jusqu'à ce que deux caisses arrivent dans le bac.
+--- indice
+Une sortie se commande par une affectation : SORTIE := condition;
+--- indice
+Le moteur suit simplement le bouton : M1 := BP_MARCHE;
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp vert H1
+--- depart
+// Exercice 1 : écrivez votre programme ici.
+// Entrées : BP_MARCHE, BP_ARRET. Sorties : M1 (convoyeur), H1 (voyant).
+
+--- objectifs
+sorted >= 2 | Deux caisses sont arrivées dans le bac
+seen H1 | Le voyant H1 s'est allumé
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Le moteur et le voyant suivent le bouton.
+M1 := BP_MARCHE;
+H1 := BP_MARCHE;

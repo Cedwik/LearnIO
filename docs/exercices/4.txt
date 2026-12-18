@@ -1,0 +1,64 @@
+titre: 4. Trier le métal
+--- enonce
+Les caisses arrivent mélangées : carton et métal. Le capteur inductif S_METAL ne voit que le métal. Poussez les caisses en métal dans le premier bac avec V1, et laissez le carton continuer jusqu'au bac du bout (le second convoyeur est M2).
+--- indice
+C'est l'exercice 3, mais la poussée ne démarre que si S_METAL est à 1.
+--- indice
+N'oubliez pas de faire tourner M2, le convoyeur après le virage.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E mix
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+conv 8 3 S M2
+conv 8 4 S
+conv 8 5 S
+bin 8 6
+push 4 2 S V1
+bin 4 4
+sens 4 3 ind S_METAL
+sens 8 5 opt S_FIN
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp jaune H1
+--- depart
+// Exercice 4 : le métal dans le premier bac, le carton au bout.
+// Entrées : BP_MARCHE, BP_ARRET, S_METAL, S_FIN, V1_RENTRE, V1_SORTI. Sorties : M1, M2, V1, H1.
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+--- objectifs
+bin 1 metal >= 2 | Deux caisses en métal sont dans le bac du vérin
+bin 0 carton >= 2 | Deux caisses en carton sont dans le bac du bout
+bin 1 carton = 0 | Aucun carton dans le bac du métal
+bin 0 metal = 0 | Aucun métal dans le bac du carton
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Tri du métal : le capteur inductif ne voit que les caisses en métal.
+// Elles sont poussées dans le premier bac ; les cartons continuent
+// jusqu'au bout, prennent le virage et tombent dans le second bac.
+
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Une caisse en métal est devant le poussoir
+IF S_METAL AND V1_RENTRE AND marche THEN pousse := TRUE; END_IF;
+IF V1_SORTI THEN pousse := FALSE; END_IF;
+
+V1 := pousse;
+M1 := marche AND NOT pousse AND V1_RENTRE;   // convoyeur principal
+M2 := marche;                                // convoyeur du virage
+H1 := marche;
