@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.8.2', BUILD = '18/12/2026 19:50'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.0', BUILD = '19/12/2026 02:23'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -12,6 +12,7 @@
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
   const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 5 };
+  let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
     ['tri', 'Tri automatique (départ conseillé)', 'tri', 'tri'],
@@ -286,6 +287,7 @@
     cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
     view = { scale, minX, minY, dpr, cssW, cssH };
     clampCam();
+    size3d();
   }
   function path(a, proj, fill, stroke) {
     ctx.beginPath();
@@ -766,7 +768,38 @@
   $('zOut').addEventListener('click', () => zoomAt(view.cssW / 2, view.cssH / 2, cam.zoom / 1.4));
   $('rotL').addEventListener('click', () => rotateView(-1));
   $('rotR').addEventListener('click', () => rotateView(1));
-  $('vReset').addEventListener('click', () => { cam.zoom = 1; cam.px = 0; cam.py = 0; cam.rot = 0; layout(); });
+  $('vReset').addEventListener('click', () => { if (v3dOn && v3d) { v3d.resetCamera(); return; } cam.zoom = 1; cam.px = 0; cam.py = 0; cam.rot = 0; layout(); });
+
+  // ---------- Vue 3D ----------
+  // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
+  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene) };
+  function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
+  async function set3d(on) {
+    if (v3dBusy || on === v3dOn) return;
+    const b = $('v3d');
+    if (!on) {
+      v3dOn = false; if (v3d) v3d.stop();
+      $('scene3d').hidden = true; cv.hidden = false;
+      for (const id of ['zOut', 'zIn', 'rotL', 'rotR']) $(id).hidden = false;
+      $('viewHint').textContent = HINT_2D; b.setAttribute('aria-pressed', 'false'); b.textContent = 'Vue 3D';
+      layout(); return;
+    }
+    v3dBusy = true; b.textContent = 'Chargement…'; b.disabled = true;
+    try {
+      if (!v3d) v3d = await import('./vue3d.js?v=' + encodeURIComponent(VERSION));
+      v3dOn = true; cv.hidden = true; $('scene3d').hidden = false; size3d();
+      await v3d.start(api3d, $('scene3d'));
+      for (const id of ['zOut', 'zIn', 'rotL', 'rotR']) $(id).hidden = true;
+      $('viewHint').textContent = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Les modifications de l\'usine se font en vue 2D.';
+      b.setAttribute('aria-pressed', 'true'); b.textContent = 'Vue 2D';
+    } catch (e) {
+      v3dOn = false; $('scene3d').hidden = true; cv.hidden = false;
+      $('viewInfo').textContent = 'La vue 3D n\'a pas pu s\'ouvrir : ' + (e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue');
+      b.textContent = 'Vue 3D';
+    } finally { v3dBusy = false; b.disabled = mode === 'edit'; }
+  }
+  const HINT_2D = $('viewHint').textContent;
+  $('v3d').addEventListener('click', () => set3d(!v3dOn));
   cv.addEventListener('wheel', (ev) => { ev.preventDefault(); const l = local(ev); zoomAt(l[0], l[1], cam.zoom * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)); }, { passive: false });
 
   const pts = new Map();
@@ -1824,6 +1857,8 @@
   }));
   function setMode(m) {
     mode = m;
+    if (m === 'edit') set3d(false);
+    $('v3d').disabled = m === 'edit';
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
     $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
     if (started) layout();
@@ -1903,7 +1938,7 @@
     const run = st[0] > 0.5, error = st[1] > 0.5;
     // Défilement des bandes
     runIo.forEach((d, r) => { if (!d) return; const sp = d.drive ? Math.max(0, Math.min(1, st[ST.IO + d.i] / 16384)) : (io(d.i) ? 1 : 0); if (sp > 0 && !(paused && mode === 'sim')) phase[r] = (phase[r] + 1.2 * sp * dt * (mode === 'sim' ? speed : 0) / 1000) % 1; });
-    render(st);
+    if (!v3dOn) render(st);
     for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
 

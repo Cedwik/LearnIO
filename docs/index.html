@@ -29,6 +29,9 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .left{flex:999 1 520px;min-width:0;background:#101317}
 .right{flex:1 1 400px;min-width:0;padding:14px;display:flex;flex-direction:column;gap:14px}
 .stage{display:flex;justify-content:center}
+#scene3d{width:100%;touch-action:none}
+#scene3d canvas{display:block}
+#v3d[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 #split{display:none}
 @media (min-width:960px){
 .left{flex:1 1 0}
@@ -216,16 +219,17 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="wrap">
 <section class="left" aria-label="Usine">
 <div class="story" role="status"><i class="dot" id="dot"></i><span id="story">Chargement du simulateur…</span></div>
-<div class="stage" id="stage"><canvas id="scene" role="img" aria-label="Vue de l'usine"></canvas></div>
+<div class="stage" id="stage"><canvas id="scene" role="img" aria-label="Vue de l'usine"></canvas><div id="scene3d" hidden></div></div>
 <div class="viewbar" role="group" aria-label="Vue">
 <button id="zOut" aria-label="Dézoomer">−</button>
 <button id="zIn" aria-label="Zoomer">+</button>
 <button id="rotL" aria-label="Tourner la vue vers la gauche">⟲</button>
 <button id="rotR" aria-label="Tourner la vue vers la droite">⟳</button>
+<button id="v3d" aria-pressed="false">Vue 3D</button>
 <button id="vReset">Recentrer</button>
 <button id="fsScene" aria-pressed="false">Plein écran</button>
 <span class="sub" id="viewInfo"></span>
-<span class="sub">Un doigt : déplacer la scène. Deux doigts : zoomer, et tourner d'un quart de tour.</span>
+<span class="sub" id="viewHint">Un doigt : déplacer la scène. Deux doigts : zoomer, et tourner d'un quart de tour.</span>
 </div>
 
 <div class="desk" id="desk" aria-label="Pupitre de commande">
@@ -504,6 +508,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.8.2"></script>
+<script src="app.js?v=0.9.0"></script>
 </body>
 </html>

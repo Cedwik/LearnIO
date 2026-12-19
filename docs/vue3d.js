@@ -1,0 +1,217 @@
+// Vue 3D de Learn I/O (three.js, copié dans docs/vendor/three).
+// Elle ne fait qu'afficher : elle lit la scène et l'état calculés par le cœur Rust, sans rien modifier.
+// Une case = 1 m ; repère : X vers l'est, Z vers le sud, Y vers le haut ; le centre de la grille est à l'origine.
+import * as THREE from './vendor/three/three.module.js';
+import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from './vendor/three/addons/controls/OrbitControls.js';
+
+const ROT = { E: 0, S: -Math.PI / 2, O: Math.PI, N: Math.PI / 2 };  // le modèle regarde vers +X
+const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] };
+const BELT = 0.60;                          // dessus de la bande (REGLES.md)
+const BOX_H = [0.24, 0.40, 0.58];           // petite, moyenne, grande
+const BOX_W = 0.52;
+const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 }; // hauteur des faisceaux : entre les hauts de caisses
+const MAX_BOXES = 24;
+const nameOf = (n) => THREE.PropertyBinding.sanitizeNodeName(n);
+
+let api = null, host = null, renderer = null, scene3 = null, camera = null, controls = null;
+let root = null, models = null, key = '', live = [], boxes = [], running = false, raf = 0, ro = null;
+const shared = {};
+
+function mat(color, opts) { return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.7, metalness: 0.1 }, opts || {})); }
+function geoBox(w, h, d) { const k = 'b' + w + ',' + h + ',' + d; return shared[k] || (shared[k] = new THREE.BoxGeometry(w, h, d)); }
+function mesh(g, m, x, y, z) { const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); return o; }
+
+async function loadModels(v) {
+  const ld = new GLTFLoader(), q = '?v=' + encodeURIComponent(v);
+  const [conv, verin] = await Promise.all(['convoyeur', 'verin'].map((n) => ld.loadAsync('modeles3d/' + n + '.glb' + q)));
+  return { conv: conv.scene, verin: verin.scene };
+}
+
+function setup() {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setClearColor(0x14181d);
+  host.appendChild(renderer.domElement);
+  renderer.domElement.setAttribute('aria-label', "Vue 3D de l'usine");
+  renderer.domElement.setAttribute('role', 'img');
+  scene3 = new THREE.Scene();
+  scene3.add(new THREE.HemisphereLight(0xdfe8f2, 0x1a1f26, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(6, 10, 4); scene3.add(sun);
+  camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.12;
+  controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.minDistance = 1.5; controls.maxDistance = 60;
+  ro = new ResizeObserver(resize); ro.observe(host);
+}
+
+function resize() {
+  const w = Math.max(200, host.clientWidth), h = Math.max(200, host.clientHeight);
+  renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+
+export function resetCamera() {
+  const sc = api.scene, s = Math.max(sc.w, sc.h);
+  controls.target.set(0, 0.5, 0);
+  camera.position.set(s * 0.32, s * 0.52, s * 0.62);
+  controls.update();
+}
+
+// Repère : centre de la case (x, y) de la grille.
+function cell(sc, x, y) { return [x + 0.5 - sc.w / 2, y + 0.5 - sc.h / 2]; }
+
+function build() {
+  const sc = api.scene, IO = api.IO;
+  if (root) scene3.remove(root);
+  root = new THREE.Group(); live = [];
+  // Sol et quadrillage
+  const floor = mesh(geoBox(sc.w, 0.02, sc.h), mat(0x1c2128, { roughness: 0.95 }), 0, -0.011, 0);
+  root.add(floor);
+  const pts = [];
+  for (let i = 0; i <= sc.w; i++) pts.push(i - sc.w / 2, 0.001, -sc.h / 2, i - sc.w / 2, 0.001, sc.h / 2);
+  for (let j = 0; j <= sc.h; j++) pts.push(-sc.w / 2, 0.001, j - sc.h / 2, sc.w / 2, 0.001, j - sc.h / 2);
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2c333d })));
+  // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
+  const dirAt = {}, vfdAt = {};
+  sc.parts.forEach((p) => { if (p.t === 'conv') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
+  const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
+  let kPush = 0;
+  const M = {
+    src: mat(0x2b3f57), srcDark: mat(0x0f1216), bin: mat(0x2b3a48, { side: THREE.DoubleSide }), post: mat(0x9aa4b2, { metalness: 0.5, roughness: 0.4 }),
+    stop: mat(0xf2b53a), vfd: mat(0xd9a43a), ind: mat(0x5aa9ff), red: mat(0xff6b5e),
+  };
+  sc.parts.forEach((p, i) => {
+    if (p.x == null) return;
+    const [cx, cz] = cell(sc, p.x, p.y);
+    const d = p.d || dirAt[p.x + ',' + p.y] || 'E', rot = ROT[d] || 0, dv = DV[d] || [1, 0], q = [-dv[1], dv[0]];
+    if (p.t === 'conv') {
+      const o = models.conv.clone(true); o.position.set(cx, 0, cz); o.rotation.y = rot; root.add(o);
+      // Un seul moteur par tronçon : sur la case de tête (celle qui porte le nom du moteur), ou sous un variateur.
+      const mot = o.getObjectByName(nameOf('Moteur'));
+      if (mot) mot.visible = !!p.name || vfdAt[p.x + ',' + p.y] === true;
+    } else if (p.t === 'push') {
+      const o = models.verin.clone(true); o.position.set(cx, 0, cz); o.rotation.y = rot; root.add(o);
+      const et = o.getObjectByName(nameOf('Etage 1')), tige = o.getObjectByName(nameOf('Tige'));
+      const fr = o.getObjectByName(nameOf('Fin de course rentré')), fs = o.getObjectByName(nameOf('Fin de course sorti'));
+      [fr, fs].forEach((f) => { if (f && f.material) f.material = f.material.clone(); });
+      live.push({ t: 'push', k: kPush++, et, tige, fr, fs, ir: ioOf(i, 'rentre'), is: ioOf(i, 'sorti') });
+    } else if (p.t === 'src') {
+      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
+      g.add(mesh(geoBox(0.8, 1.2, 0.8), M.src, 0, 0.6, 0));
+      g.add(mesh(geoBox(0.04, 0.42, 0.56), M.srcDark, 0.40, 0.84, 0)); // ouverture de sortie, vers le convoyeur
+      root.add(g);
+    } else if (p.t === 'bin') {
+      const g = new THREE.Group(); g.position.set(cx, 0, cz);
+      g.add(mesh(geoBox(0.9, 0.03, 0.9), M.bin, 0, 0.015, 0));
+      for (const [x, z, w, dd] of [[0, -0.435, 0.9, 0.03], [0, 0.435, 0.9, 0.03], [-0.435, 0, 0.03, 0.9], [0.435, 0, 0.03, 0.9]]) g.add(mesh(geoBox(w, 0.36, dd), M.bin, x, 0.18, z));
+      root.add(g);
+    } else if (p.t === 'sens') {
+      const ex = cx, ez = cz, y = p.kind === 'las' ? 0.85 : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
+      const side = (s) => [ex + q[0] * 0.38 * s, ez + q[1] * 0.38 * s];
+      if (p.kind === 'opt') {
+        for (const s of [-1, 1]) { const [x, z] = side(s); root.add(mesh(geoBox(0.04, y + 0.08, 0.04), M.post, x, (y + 0.08) / 2, z)); }
+        const bm = new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, opacity: 0.8 });
+        const beam = mesh(geoBox(0.012, 0.012, 0.76), bm, ex, y, ez); beam.rotation.y = rot;
+        root.add(beam); live.push({ t: 'opt', io, bm, nf: !!p.nf });
+      } else if (p.kind === 'ind') {
+        const [x, z] = side(1);
+        root.add(mesh(geoBox(0.04, y, 0.04), M.post, x, y / 2, z));
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 16), M.ind.clone());
+        head.rotation.x = Math.PI / 2; const hold = new THREE.Group(); hold.add(head);
+        hold.position.set(ex + q[0] * 0.33, y, ez + q[1] * 0.33); hold.rotation.y = rot; root.add(hold);
+        live.push({ t: 'ind', io, m: head.material, nf: !!p.nf });
+      } else {
+        // Laser : il vise vers l'amont du convoyeur, sur 5 cases au plus.
+        const [x, z] = side(1);
+        root.add(mesh(geoBox(0.05, y + 0.06, 0.05), M.post, x, (y + 0.06) / 2, z));
+        const bm = new THREE.MeshBasicMaterial({ color: 0xff3b2e, transparent: true, opacity: 0.85 });
+        const beam = new THREE.Mesh(geoBox(1, 0.01, 0.01), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
+        const g = new THREE.Group(); g.position.set(ex, y, ez); g.rotation.y = rot; g.add(beam); root.add(g);
+        live.push({ t: 'las', io, beam });
+      }
+    } else if (p.t === 'stop') {
+      const io = ioOf(i);
+      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
+      for (const s of [-1, 1]) g.add(mesh(geoBox(0.05, 0.62, 0.05), M.post, 0, 0.31, 0.36 * s));
+      const bar = mesh(geoBox(0.05, 0.12, 0.66), M.stop, 0, 0.5, 0); g.add(bar); root.add(g);
+      live.push({ t: 'stop', io, bar });
+    } else if (p.t === 'vfd') {
+      const g = new THREE.Group(); g.position.set(cx + q[0] * 0.43, 0, cz + q[1] * 0.43); g.rotation.y = rot;
+      const box = mesh(geoBox(0.3, 0.5, 0.12), M.vfd.clone(), 0, 0.8, 0); g.add(box);
+      g.add(mesh(geoBox(0.04, 0.55, 0.04), M.post, 0, 0.275, 0)); root.add(g);
+      live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), m: box.material });
+    }
+  });
+  // Caisses : une réserve de 24, réutilisées à chaque image
+  boxes = [];
+  const cm = [mat(0xd9a442, { roughness: 0.85 }), mat(0x8e9aa6, { metalness: 0.7, roughness: 0.35 })];
+  for (let b = 0; b < MAX_BOXES; b++) {
+    const ms = [mat(cm[0].color.getHex(), { roughness: 0.85, transparent: true }), mat(cm[1].color.getHex(), { metalness: 0.7, roughness: 0.35, transparent: true })];
+    const o = new THREE.Mesh(geoBox(BOX_W, 1, BOX_W), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
+  }
+  scene3.add(root);
+}
+
+function update() {
+  const st = api.state(), ST = api.ST, sc = api.scene;
+  const on = (i) => i >= 0 && st[ST.IO + i] > 0.5;
+  for (const it of live) {
+    if (it.t === 'push') {
+      const r = Math.max(0, Math.min(1, st[ST.RODS + it.k] || 0));
+      if (it.et) it.et.position.x = r * 0.575;
+      if (it.tige) it.tige.position.x = r * 1.15;
+      for (const [o, io] of [[it.fr, it.ir], [it.fs, it.is]]) if (o && o.material) o.material.emissive.setHex(on(io) ? 0x2fbf6a : 0x000000);
+    } else if (it.t === 'opt') {
+      const sees = on(it.io) !== it.nf; // contact inversé : à 1 quand il ne voit rien
+      it.bm.color.setHex(sees ? 0x4ccb7f : 0xff6b5e); it.bm.opacity = sees ? 0.95 : 0.5;
+    } else if (it.t === 'ind') {
+      it.m.emissive.setHex(on(it.io) !== it.nf ? 0x2fbf6a : 0x000000);
+    } else if (it.t === 'las') {
+      const v = it.io >= 0 ? st[ST.IO + it.io] : 27648;
+      it.beam.scale.x = Math.max(0.02, Math.min(5, v / 27648 * 5));
+    } else if (it.t === 'stop') {
+      it.bar.position.y = on(it.io) ? 0.72 : 0.5;
+    } else if (it.t === 'vfd') {
+      const e = it.io >= 0 ? st[ST.IO + it.io] : 0;
+      it.m.color.setHex(e & 8 ? 0xff6b5e : e & 4 ? 0x4ccb7f : 0xd9a43a);
+    }
+  }
+  const nb = Math.min(MAX_BOXES, Math.round(st[5]) || 0);
+  for (let b = 0; b < MAX_BOXES; b++) {
+    const o = boxes[b];
+    if (b >= nb) { o.visible = false; continue; }
+    const k = ST.BOXES + b * ST.BF, code = Math.round(st[k + 4]), h = BOX_H[code >> 1] || BOX_H[1];
+    const m = o.userData.ms[code & 1];
+    if (o.material !== m) o.material = m;
+    m.opacity = Math.max(0, Math.min(1, st[k + 3]));
+    o.visible = m.opacity > 0.02;
+    o.scale.y = h;
+    // Le cœur donne la position en cases et la hauteur en « niveaux » : 1 = posée sur la bande.
+    o.position.set(st[k] - sc.w / 2, st[k + 2] * BELT + h / 2, st[k + 1] - sc.h / 2);
+  }
+}
+
+function loop() {
+  if (!running) return;
+  const k = api.sceneKey();
+  if (k !== key) { key = k; build(); }
+  update(); controls.update(); renderer.render(scene3, camera);
+  raf = requestAnimationFrame(loop);
+}
+
+// Démarre la vue 3D dans `el`. Renvoie une promesse ; une erreur (WebGL absent, fichier manquant) est remontée.
+export async function start(a, el) {
+  api = a; host = el;
+  if (!renderer) {
+    const probe = document.createElement('canvas');
+    if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) throw new Error("Ce navigateur n'affiche pas la 3D (WebGL indisponible).");
+    setup();
+    models = await loadModels(api.ver);
+    key = ''; resize(); resetCamera();
+  } else resize();
+  running = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+}
+
+export function stop() { running = false; cancelAnimationFrame(raf); }

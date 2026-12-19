@@ -58,7 +58,10 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |
 | `core/src/lib.rs` | Fonctions exportées vers WebAssembly (le seul `unsafe` du projet) |
 | `core/tests/scenarios.rs` | Tests du cœur, dont des tests au hasard (fuzz) |
-| `docs/index.html`, `docs/app.js` | Le site : affichage, éditeurs, pupitre. HTML + JavaScript sans bibliothèque |
+| `docs/index.html`, `docs/app.js` | Le site : affichage 2D, éditeurs, pupitre. HTML + JavaScript sans bibliothèque |
+| `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
+| `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |
+| `docs/modeles3d/` | Modèles 3D (.glb). `fabrique/fabrique.py` fabrique convoyeur, vérin et citerne : modifier le script puis le relancer, jamais le .glb à la main |
 | `docs/learnio_core.wasm` | Le cœur compilé (ne pas modifier à la main) |
 | `docs/modeles/`, `docs/exemples/`, `docs/exercices/` | Scènes, programmes et exercices en texte ; plusieurs sont lus par les tests Rust |
 | `docs/cadrage.md` | Document de cadrage et feuille de route : **à mettre à jour à chaque version** |
@@ -78,7 +81,7 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 ### Architecture
 - **Toute la logique est dans le cœur Rust.** L'interface ne fait qu'afficher et transmettre. Ce qui s'exécute ou se vérifie (programme, scène, objectifs, renommages, export) passe par le cœur.
 - Exception connue, à corriger avant l'application de bureau : la traduction des éditeurs ladder et GRAFCET en texte est faite dans `app.js`. Le cœur revérifie le texte produit.
-- **Zéro dépendance externe**, ni en Rust ni en JavaScript, tant que ce n'est pas indispensable. Si une dépendance devient nécessaire : projet connu et maintenu, version fixée, et me le demander d'abord.
+- **Zéro dépendance externe** tant que ce n'est pas indispensable. Seule exception acceptée : three.js 0.187.0 pour la vue 3D, copié dans `docs/vendor/three/`. Toute autre dépendance : projet connu et maintenu, version fixée, et me le demander d'abord.
 - Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (16 000 caractères, profondeur, nombre de variables, calculs vérifiés).
 
 ### Sécurité de la page
@@ -96,6 +99,11 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 - Ne rien reprendre de Factory I/O (nom, logo, modèles, textes, captures). Learn I/O a sa propre identité.
 - Les marques de matériel (Siemens, Sick, ifm, Festo, Danfoss, SEW…) ne sont jamais représentées par un logo, une photo ou une documentation de constructeur : les pièces restent génériques.
 - Le variateur est un modèle simplifié inspiré du télégramme standard 1 PROFIdrive : le dire ainsi, sans prétendre reproduire un appareil précis.
+
+### Modèles 3D
+- Une case = 1 × 1 m, origine au centre de la case au sol, axe Y vers le haut, la pièce regarde vers +X.
+- Dessus de la bande des convoyeurs à y = 0,60 ; passage des caisses de z = -0,30 à 0,30 ; rien d'autre que la bande et les rouleaux au-dessus de y = 0,56 dans ce passage.
+- Modèles originaux uniquement ; vérifier chaque fichier (dimensions, validateur glTF) avant de le livrer.
 
 ### Interface
 - Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.

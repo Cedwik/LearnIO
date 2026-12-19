@@ -8,6 +8,7 @@ Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec s
 
 - **Construire son usine** sur une grille : convoyeurs avec virages, arrivées de caisses (carton ou métal, de trois tailles), bacs, vérins, capteurs optiques et inductifs réglables sur trois hauteurs (jusqu'à trois sur la même case), butées, boutons et voyants.
 - **La programmer** : chaque pièce crée ses entrées/sorties, et le programme de l'automate (langage proche du SCL de Siemens) se modifie et se recharge à volonté. Renommer une pièce ou une variable met à jour la scène et le programme d'un coup.
+- **La voir en 3D** : bouton « Vue 3D », caméra libre au doigt ou à la souris.
 - **La faire tourner** : RUN / STOP, suivi des entrées/sorties en direct, forçage à 0 ou à 1.
 - **Programmer en ladder ou en GRAFCET** : deux éditeurs qui écrivent le programme pour vous, en plus du texte type SCL. Export du programme en source SCL pour TIA Portal (non testé dans TIA).
 - **Apprendre pas à pas** : six exercices guidés dont les objectifs se cochent tout seuls, et le schéma de câblage de la scène.

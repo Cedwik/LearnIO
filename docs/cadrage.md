@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.8, caisses de trois tailles et cellules en hauteur). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 18/12/2026 (version 0.9, première vue 3D). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,9 +12,11 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.8)
+## 2. Ce qui existe (version 0.9)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
+- **Vue 3D** (bouton « Vue 3D ») : la même usine, en relief, avec les caisses qui roulent, les vérins qui poussent, les faisceaux des cellules qui changent de couleur et les bacs. Caméra libre : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Elle ne fait qu'afficher l'état calculé par le cœur ; l'édition reste en 2D. Affichage par three.js 0.187.0, chargé seulement à l'ouverture de la vue 3D.
+- **Modèles 3D** (`docs/modeles3d/`) : convoyeur, vérin et citerne, fabriqués par `docs/modeles3d/fabrique/fabrique.py` (sans bibliothèque) et vérifiés avec le validateur glTF officiel. La citerne est prête (niveau réglable, vannes, capteurs de niveau) mais pas encore simulée. Les autres pièces sont pour l'instant de simples volumes.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
 - **Automate simulé** : RUN, STOP, remise à zéro, voyants RUN / STOP / ERREUR, cycle de 10 ms.
 - **Programme modifiable**, dans un langage proche du SCL de Siemens.
@@ -82,7 +84,7 @@ Volontairement **sans boucle** : un cycle se termine toujours. Une erreur d'exé
 1. La sécurité passe avant les fonctions et le design.
 2. Toute la logique est dans le cœur Rust : l'interface ne fait qu'afficher et transmettre.
 3. Une scène doit toujours fonctionner sans matériel.
-4. Aucune dépendance externe tant qu'elle n'est pas indispensable (aujourd'hui : zéro).
+4. Aucune dépendance externe tant qu'elle n'est pas indispensable. Une seule aujourd'hui : three.js 0.187.0 pour la vue 3D (licence MIT), copiée dans `docs/vendor/three/` avec sa version, son empreinte et la seule modification faite (les chemins d'import), voir `VERSION.md`.
 5. Aucun élément (modèle, texte, logo) repris d'un logiciel existant.
 
 ## 4. Architecture
@@ -90,20 +92,20 @@ Volontairement **sans boucle** : un cycle se termine toujours. Une erreur d'exé
 | Brique | Choix | Rôle |
 |---|---|---|
 | `core/` | Rust, sans dépendance | Automate simulé (`plc.rs`), lecture et physique de la scène (`scene.rs`), liaison des deux (`world.rs`) |
-| `docs/` | HTML + JavaScript, sans dépendance | Le site : affichage de la scène, pupitre, éditeur, table des variables |
+| `docs/` | HTML + JavaScript | Le site : affichage de la scène, pupitre, éditeur, table des variables. Vue 3D dans `vue3d.js` (three.js) |
 | Liaison | WebAssembly | Le cœur Rust est compilé en `learnio_core.wasm` et chargé par la page |
 | Application future | Même cœur Rust, en natif | Ajoute les pilotes vers de vrais automates |
 
 Point important : **un navigateur ne peut pas ouvrir de connexion directe vers un automate** (ni S7comm, ni Modbus TCP). La connexion à un automate réel ou à PLCSIM passera donc par l'application de bureau, pas par le site.
 
-Godot, envisagé au départ pour la 3D, est mis de côté. À réévaluer si un vrai rendu 3D devient prioritaire.
+La 3D passe par three.js dans le navigateur (Godot, envisagé au départ, est abandonné).
 
 Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie le fichier dans `docs/`).
 
 ## 5. Sécurité
 
 - Tout s'exécute dans le navigateur : aucune donnée envoyée, aucun compte, aucun serveur.
-- Le site ne charge que ses propres fichiers (règle CSP stricte), sans aucune bibliothèque externe.
+- Le site ne charge que ses propres fichiers (règle CSP stricte, inchangée par la 3D). La seule bibliothèque, three.js, est copiée dans le site, version fixée et empreinte vérifiée contre le registre npm ; elle ne contient ni `eval` ni `new Function`.
 - Les éditeurs ladder et GRAFCET ne font qu'écrire du texte de programme : le cœur le vérifie comme un texte tapé à la main. Leurs schémas, gardés dans le navigateur, sont revérifiés à chaque ouverture.
 - Le texte du programme est limité à 16 000 caractères et entièrement vérifié par le cœur avant exécution ; il n'est jamais exécuté comme du JavaScript.
 - Le programme de l'utilisateur est mémorisé uniquement dans le navigateur (stockage local).
@@ -126,8 +128,10 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.6 (fait) | Exercices guidés, schéma de câblage, reprise d'un programme existant dans l'éditeur ladder, branches simultanées dans le GRAFCET, capteurs correctement cachés par les caisses, largeur du panneau de droite réglable sur grand écran, plein écran pour l'usine ou pour le programme, qui occupe alors toute la hauteur (0.6.2) |
 | 0.7 (fait) | Éditeur ladder refait en schéma, avec palette et glisser-déposer |
 | 0.8 (fait) | Caisses de trois tailles, cellules sur trois hauteurs et superposées sur une même case, modèle et exercice de tri par hauteur. 0.8.1 : nom des réseaux ladder. 0.8.2 : renommer partout d'un coup, nom des étapes GRAFCET |
-| 0.9 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
-| Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, vraie 3D |
+| 0.9 (fait) | Première vue 3D : three.js, modèles du convoyeur et du vérin, caisses, capteurs, butées, bacs ; modèle de citerne préparé |
+| 0.10 | Citerne simulée (remplissage, vidange, capteurs de niveau), autres pièces en 3D, étiquettes en 3D |
+| 0.11 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
+| Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, édition de l'usine en 3D |
 
 Marques de matériel : Learn I/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.
 
