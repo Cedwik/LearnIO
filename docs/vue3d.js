@@ -10,13 +10,16 @@ const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] };
 const BELT = 0.60;                          // dessus de la bande (REGLES.md)
 const BOX_H = [0.24, 0.40, 0.58];           // petite, moyenne, grande
 const BOX_W = 0.52;
-const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 }; // hauteur des faisceaux : entre les hauts de caisses
+const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 };
+const LV = { bas: 0, milieu: 1, haut: 2 }; // hauteur des faisceaux : entre les hauts de caisses
 const MAX_BOXES = 24;
 const SLATS = 4;               // lattes par case de convoyeur
 const nameOf = (n) => THREE.PropertyBinding.sanitizeNodeName(n);
 
 let api = null, host = null, renderer = null, scene3 = null, camera = null, controls = null;
 let root = null, models = null, key = '', live = [], boxes = [], running = false, raf = 0, ro = null;
+let layer = null, tags = [];  // étiquettes (noms des pièces), en HTML par-dessus la 3D
+const V3 = new THREE.Vector3();
 const shared = {};
 
 function mat(color, opts) { return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.7, metalness: 0.1 }, opts || {})); }
@@ -34,6 +37,7 @@ function setup() {
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setClearColor(0x14181d);
   host.appendChild(renderer.domElement);
+  layer = document.createElement('div'); layer.className = 'l3d'; layer.setAttribute('aria-hidden', 'true'); host.appendChild(layer);
   renderer.domElement.setAttribute('aria-label', "Vue 3D de l'usine");
   renderer.domElement.setAttribute('role', 'img');
   scene3 = new THREE.Scene();
@@ -65,7 +69,10 @@ function cell(sc, x, y) { return [x + 0.5 - sc.w / 2, y + 0.5 - sc.h / 2]; }
 function build() {
   const sc = api.scene, IO = api.IO;
   if (root) scene3.remove(root);
-  root = new THREE.Group(); live = [];
+  root = new THREE.Group(); live = []; tags = []; layer.textContent = '';
+  // Étiquette accrochée à un point de la scène ; `up` décale vers le haut à l'écran (cellules superposées).
+  const tag = (text, x, y, z, up) => { const el = document.createElement('span'); el.textContent = text; layer.appendChild(el); const t = { el, p: new THREE.Vector3(x, y, z), up: up || 0, text, cls: '' }; tags.push(t); return t; };
+  const world = (o, x, y, z) => { o.updateMatrixWorld(true); return o.localToWorld(new THREE.Vector3(x, y, z)); };
   // Sol et quadrillage
   const floor = mesh(geoBox(sc.w, 0.02, sc.h), mat(0x1c2128, { roughness: 0.95 }), 0, -0.011, 0);
   root.add(floor);
@@ -93,6 +100,14 @@ function build() {
       // Un seul moteur par tronçon : sur la case de tête (celle qui porte le nom du moteur), ou sous un variateur.
       const mot = o.getObjectByName(nameOf('Moteur'));
       if (mot) mot.visible = !!p.name || vfdAt[p.x + ',' + p.y] === true;
+      if (mot && mot.visible) {
+        // Le moteur passe au vert quand il tourne : sortie du moteur à 1, ou vitesse du variateur au-dessus de 0.
+        mot.material = mot.material.clone(); const c0 = mot.material.color.getHex();
+        const vfd = sc.parts.find((v) => v.t === 'vfd' && v.x === p.x && v.y === p.y);
+        const im = p.name ? ioOf(i, 'motor') : -1, iv = vfd ? IO.findIndex((dd) => dd.name === vfd.name + '_VIT') : -1;
+        const tg = p.name ? tag(p.name, ...world(o, 0.33, 0.75, 0.40).toArray()) : null;
+        live.push({ t: 'motor', m: mot.material, c0, im, iv, tg });
+      }
       // Lattes claires qui défilent sur la bande : 4 par case, au rythme réel du tapis.
       const slats = [];
       for (let k = 0; k < SLATS; k++) { const sl = mesh(geoBox(0.035, 0.004, 0.58), slatMat, 0, BELT + 0.002, 0); o.add(sl); slats.push(sl); }
@@ -102,7 +117,7 @@ function build() {
       const et = o.getObjectByName(nameOf('Etage 1')), tige = o.getObjectByName(nameOf('Tige'));
       const fr = o.getObjectByName(nameOf('Fin de course rentré')), fs = o.getObjectByName(nameOf('Fin de course sorti'));
       [fr, fs].forEach((f) => { if (f && f.material) f.material = f.material.clone(); });
-      live.push({ t: 'push', k: kPush++, et, tige, fr, fs, ir: ioOf(i, 'rentre'), is: ioOf(i, 'sorti') });
+      live.push({ t: 'push', k: kPush++, et, tige, fr, fs, ir: ioOf(i, 'rentre'), is: ioOf(i, 'sorti'), iv: ioOf(i, 'push'), tg: tag(p.name, ...world(o, -0.12, 1.02, 0).toArray()) });
     } else if (p.t === 'src') {
       const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
       g.add(mesh(geoBox(0.8, 1.2, 0.8), M.src, 0, 0.6, 0));
@@ -120,14 +135,14 @@ function build() {
         for (const s of [-1, 1]) { const [x, z] = side(s); root.add(mesh(geoBox(0.04, y + 0.08, 0.04), M.post, x, (y + 0.08) / 2, z)); }
         const bm = new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, opacity: 0.8 });
         const beam = mesh(geoBox(0.012, 0.012, 0.76), bm, ex, y, ez); beam.rotation.y = rot;
-        root.add(beam); live.push({ t: 'opt', io, bm, nf: !!p.nf });
+        root.add(beam); const [lx, lz] = side(1); live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, lx, y + 0.16, lz, LV[p.lvl] || 0) });
       } else if (p.kind === 'ind') {
         const [x, z] = side(1);
         root.add(mesh(geoBox(0.04, y, 0.04), M.post, x, y / 2, z));
         const head = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 16), M.ind.clone());
         head.rotation.x = Math.PI / 2; const hold = new THREE.Group(); hold.add(head);
         hold.position.set(ex + q[0] * 0.33, y, ez + q[1] * 0.33); hold.rotation.y = rot; root.add(hold);
-        live.push({ t: 'ind', io, m: head.material, nf: !!p.nf });
+        live.push({ t: 'ind', io, m: head.material, nf: !!p.nf, tg: tag(p.name, x, y + 0.16, z, LV[p.lvl] || 0) });
       } else {
         // Laser : il vise vers l'amont du convoyeur, sur 5 cases au plus.
         const [x, z] = side(1);
@@ -135,19 +150,19 @@ function build() {
         const bm = new THREE.MeshBasicMaterial({ color: 0xff3b2e, transparent: true, opacity: 0.85 });
         const beam = new THREE.Mesh(geoBox(1, 0.01, 0.01), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
         const g = new THREE.Group(); g.position.set(ex, y, ez); g.rotation.y = rot; g.add(beam); root.add(g);
-        live.push({ t: 'las', io, beam });
+        live.push({ t: 'las', io, beam, name: p.name, tg: tag(p.name, x, y + 0.16, z) });
       }
     } else if (p.t === 'stop') {
       const io = ioOf(i);
       const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
       for (const s of [-1, 1]) g.add(mesh(geoBox(0.05, 0.62, 0.05), M.post, 0, 0.31, 0.36 * s));
       const bar = mesh(geoBox(0.05, 0.12, 0.66), M.stop, 0, 0.5, 0); g.add(bar); root.add(g);
-      live.push({ t: 'stop', io, bar });
+      live.push({ t: 'stop', io, bar, tg: tag(p.name, ...world(g, 0, 0.95, 0.36).toArray()) });
     } else if (p.t === 'vfd') {
       const g = new THREE.Group(); g.position.set(cx + q[0] * 0.43, 0, cz + q[1] * 0.43); g.rotation.y = rot;
       const box = mesh(geoBox(0.3, 0.5, 0.12), M.vfd.clone(), 0, 0.8, 0); g.add(box);
       g.add(mesh(geoBox(0.04, 0.55, 0.04), M.post, 0, 0.275, 0)); root.add(g);
-      live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), m: box.material });
+      live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), iv: IO.findIndex((dd) => dd.name === p.name + '_VIT'), m: box.material, name: p.name, tg: tag(p.name, ...world(g, 0, 1.18, 0).toArray()) });
     }
   });
   // Caisses : une réserve de 24, réutilisées à chaque image
@@ -164,6 +179,13 @@ function update() {
   const st = api.state(), ST = api.ST, sc = api.scene;
   const on = (i) => i >= 0 && st[ST.IO + i] > 0.5;
   for (const it of live) {
+    if (it.t === 'motor') {
+      const runs = on(it.im) || (it.iv >= 0 && st[ST.IO + it.iv] > 0);
+      it.m.color.setHex(runs ? 0x4ccb7f : it.c0);
+      if (it.tg) setTag(it.tg, it.tg.text, runs ? 'on' : '');
+      continue;
+    }
+    if (it.tg && (it.t === 'opt' || it.t === 'ind' || it.t === 'stop')) setTag(it.tg, it.tg.text, on(it.io) ? 'on' : '');
     if (it.t === 'belt') {
       const ph = api.beltPhase(it.x, it.y);
       for (let k = 0; k < SLATS; k++) {
@@ -175,6 +197,7 @@ function update() {
       if (it.et) it.et.position.x = r * 0.575;
       if (it.tige) it.tige.position.x = r * 1.15;
       for (const [o, io] of [[it.fr, it.ir], [it.fs, it.is]]) if (o && o.material) o.material.emissive.setHex(on(io) ? 0x2fbf6a : 0x000000);
+      setTag(it.tg, it.tg.text, on(it.iv) ? 'on' : '');
     } else if (it.t === 'opt') {
       const sees = on(it.io) !== it.nf; // contact inversé : à 1 quand il ne voit rien
       it.bm.color.setHex(sees ? 0x4ccb7f : 0xff6b5e); it.bm.opacity = sees ? 0.95 : 0.5;
@@ -183,11 +206,14 @@ function update() {
     } else if (it.t === 'las') {
       const v = it.io >= 0 ? st[ST.IO + it.io] : 27648;
       it.beam.scale.x = Math.max(0.02, Math.min(5, v / 27648 * 5));
+      setTag(it.tg, it.name + ' ' + Math.round(v), v < 27648 ? 'on' : '');
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
     } else if (it.t === 'vfd') {
       const e = it.io >= 0 ? st[ST.IO + it.io] : 0;
       it.m.color.setHex(e & 8 ? 0xff6b5e : e & 4 ? 0x4ccb7f : 0xd9a43a);
+      const pc = it.iv >= 0 ? Math.round(st[ST.IO + it.iv] / 163.84) : 0;
+      setTag(it.tg, it.name + ' ' + (e & 8 ? 'DÉFAUT' : pc + ' %'), e & 8 ? 'bad' : e & 4 ? 'on' : '');
     }
   }
   const nb = Math.min(MAX_BOXES, Math.round(st[5]) || 0);
@@ -205,11 +231,29 @@ function update() {
   }
 }
 
+function setTag(t, text, cls) {
+  if (t.text !== text) { t.text = text; t.el.textContent = text; }
+  if (t.cls !== cls) { t.cls = cls; t.el.className = cls; }
+}
+// Place chaque étiquette à l'écran, au-dessus de son point d'accroche.
+function placeTags() {
+  const w = host.clientWidth, h = host.clientHeight;
+  for (const t of tags) {
+    V3.copy(t.p).project(camera);
+    const hide = V3.z > 1 || V3.x < -1.1 || V3.x > 1.1 || V3.y < -1.1 || V3.y > 1.1;
+    if (hide) { if (!t.hid) { t.el.style.visibility = 'hidden'; t.hid = true; } continue; }
+    if (t.hid) { t.el.style.visibility = ''; t.hid = false; }
+    const x = Math.round((V3.x + 1) / 2 * w), y = Math.round((1 - V3.y) / 2 * h) - t.up * 20;
+    const tr = 'translate(' + x + 'px,' + y + 'px) translate(-50%,-100%)';
+    if (t.tr !== tr) { t.tr = tr; t.el.style.transform = tr; }
+  }
+}
+
 function loop() {
   if (!running) return;
   const k = api.sceneKey();
   if (k !== key) { key = k; build(); }
-  update(); controls.update(); renderer.render(scene3, camera);
+  update(); controls.update(); renderer.render(scene3, camera); placeTags();
   raf = requestAnimationFrame(loop);
 }
 
