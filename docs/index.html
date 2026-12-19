@@ -186,7 +186,7 @@ input.ltitle:focus{background:#0f1216;border-color:var(--line);border-radius:8px
 .lc.sel,.lcoil.sel{outline:2px solid var(--amber);outline-offset:-2px;background:#2b2718}
 .lwire{flex:1 1 20px;min-width:20px;height:2px;margin-top:51px;background:var(--txt)}
 .ljoin{position:absolute;right:0;top:51px;width:2px;background:var(--txt)}
-.lnewbr{height:36px;min-height:0;margin:4px 8px 4px 16px;border-style:dashed;color:var(--mut);font-size:12px;align-self:flex-start}
+.lnewbr{height:44px;min-height:0;margin:4px 8px 4px 16px;border-style:dashed;color:var(--mut);font-size:12px;align-self:flex-start}
 .lnew{border-style:dashed;color:var(--mut);min-height:56px}
 /* Les cibles s'élargissent par-dessus leurs voisins sans rien déplacer : ce qu'on vise ne bouge pas quand on commence à glisser. */
 .lslot{position:relative}
@@ -194,10 +194,12 @@ input.ltitle:focus{background:#0f1216;border-color:var(--line);border-radius:8px
 #ladEdit[data-ltool=contact] .lslot::before{content:"";position:absolute;top:2px;bottom:2px;left:-11px;right:-11px;border:2px dashed var(--amber);border-radius:6px;background:rgba(242,181,58,.16)}
 #ladEdit[data-ltool=contact] .lslot.last::before{left:-11px;right:0}
 #ladEdit[data-ltool=contact] .lnewbr,#ladEdit[data-ltool=contact] .lnew,#ladEdit[data-ltool=coil] .lnew,#ladEdit[data-ltool=coil] .lcoil{outline:2px dashed var(--amber);outline-offset:-3px;color:var(--txt);cursor:copy}
+.lghost.ok{outline:3px solid #4ccb7f}
+.lghost::after{content:'';position:absolute;left:50%;top:100%;width:2px;height:22px;background:var(--amber);transform:translateX(-50%)}
 .lnewbr.over,.lnew.over,.lcoil.over{background-color:rgba(242,181,58,.45)!important}
 #ladEdit .lslot.over::before{background:rgba(242,181,58,.6)}
 .linsp{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--amber);border-radius:8px;background:var(--panel)}
-.lghost{position:fixed;z-index:50;pointer-events:none;transform:translate(-50%,-130%);padding:6px 10px;border-radius:8px;background:var(--amber);color:#0c0f12;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.lghost{position:fixed;z-index:50;pointer-events:none;transform:translate(-50%,-150%);padding:6px 10px;border-radius:8px;background:var(--amber);color:#0c0f12;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.5)}
 .valw{flex:none;min-width:74px;text-align:right;font-weight:700}
 .forcew{display:flex;flex:none;gap:6px}
 .forcew input{width:76px;min-height:44px}
@@ -530,6 +532,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.9.5"></script>
+<script src="app.js?v=0.9.6"></script>
 </body>
 </html>

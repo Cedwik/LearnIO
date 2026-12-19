@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.5', BUILD = '19/12/2026 12:36'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.6', BUILD = '19/12/2026 14:23'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1722,6 +1722,10 @@
         act('→', 'right', () => { if (ladSel.c < row0.length - 1) { row0.splice(ladSel.c + 1, 0, row0.splice(ladSel.c, 1)[0]); ladSel.c++; redo2(); } }, 'ic'),
         act('Supprimer', 'del', () => ladDelContact(k, ladSel.b, ladSel.c), 'danger'));
       box.appendChild(row);
+      const row2 = mk('div', 'row');
+      row2.append(act('+ en parallèle (OU)', 'par', () => ladPut(c.neg ? 'nc' : 'no', { d: 'newbr', k })),
+        act('+ en série (ET)', 'ser', () => ladPut('no', { d: 'slot', k, b: ladSel.b, i: ladSel.c + 1 })));
+      box.appendChild(row2);
     }
     return box;
   }
@@ -1766,11 +1770,11 @@
         lbr.appendChild(r);
       });
       if (g.br.length < 6) {
-        const nb = target(mk('button', 'lnewbr', '+ branche en parallèle (OU)'), 'newbr', k, null, null, 'Nouvelle branche en parallèle dans le réseau ' + (k + 1));
+        const nb = target(mk('button', 'lnewbr', '+ contact en parallèle (OU)'), 'newbr', k, null, null, 'Nouvelle branche en parallèle dans le réseau ' + (k + 1));
         nb.addEventListener('click', () => { if (ladSkip) return; ladPut(ladTool && isCT(ladTool) ? ladTool : 'no', { d: 'newbr', k }); });
         lbr.appendChild(nb);
       }
-      if (g.br.length > 1) { const j = mk('i', 'ljoin'); j.style.bottom = (g.br.length < 6 ? 44 + 13 : 13) + 'px'; lbr.appendChild(j); }
+      if (g.br.length > 1) { const j = mk('i', 'ljoin'); j.style.bottom = (g.br.length < 6 ? 52 + 13 : 13) + 'px'; lbr.appendChild(j); }
       const coil = target(mk('button', 'lcoil' + (ladSel && ladSel.coil && ladSel.k === k ? ' sel' : '') + (g.coil.n ? '' : ' bad')), 'coil', k, null, null, 'Bobine ' + (g.coil.n || 'sans nom') + ', réseau ' + (k + 1));
       coil.append(mk('span', 'mono lnm', (g.coil.n || '?') + (g.coil.t === 'TON' ? ' ' + g.coil.ms + ' ms' : '')), symCoil(g.coil.t));
       coil.addEventListener('click', () => { if (ladSkip) return; if (ladTool && !isCT(ladTool)) ladPut(ladTool, { d: 'coil', k }); else { ladSel = { k, coil: true }; renderLadEd(); } });
@@ -1808,17 +1812,39 @@
       ladArm(d.from || isCT(d.type) ? 'contact' : 'coil', !!d.from);
     }
     d.ghost.style.left = e.clientX + 'px'; d.ghost.style.top = e.clientY + 'px';
-    const el = document.elementFromPoint(e.clientX, e.clientY), t = el && el.closest ? el.closest('[data-d]') : null, ok = t && ladAccept(d, t) ? t : null;
+    d.cx = e.clientX; d.cy = e.clientY;
+    ladOver(d);
+    // Près du haut ou du bas de l'écran : la page défile toute seule, pour atteindre un réseau plus bas.
+    if (!d.raf) d.raf = requestAnimationFrame(function tick() {
+      if (ladDrag !== d) return;
+      const box = scrollBox($('ladEd')), r = box === document.scrollingElement ? { top: 0, bottom: innerHeight } : box.getBoundingClientRect();
+      const v = d.cy < r.top + 70 ? -Math.ceil((r.top + 70 - d.cy) / 6) : d.cy > r.bottom - 70 ? Math.ceil((d.cy - r.bottom + 70) / 6) : 0;
+      if (v) { box.scrollTop += v; ladOver(d); }
+      d.raf = requestAnimationFrame(tick);
+    });
+  });
+  // L'endroit visé est sous le doigt (pas sous l'étiquette, qui flotte au-dessus).
+  function ladOver(d) {
+    const el = document.elementFromPoint(d.cx, d.cy), t = el && el.closest ? el.closest('[data-d]') : null, ok = t && ladAccept(d, t) ? t : null;
     // Près du bord d'un réseau plus large que le panneau : on le fait défiler pour atteindre la suite.
     const sc = el && el.closest ? el.closest('.lscroll') : null;
-    if (sc) { const r = sc.getBoundingClientRect(); if (e.clientX > r.right - 40) sc.scrollLeft += 16; else if (e.clientX < r.left + 40) sc.scrollLeft -= 16; }
+    if (sc) { const r = sc.getBoundingClientRect(); if (d.cx > r.right - 40) sc.scrollLeft += 16; else if (d.cx < r.left + 40) sc.scrollLeft -= 16; }
     if (d.over && d.over !== ok) d.over.classList.remove('over');
     d.over = ok; if (ok) ok.classList.add('over');
-  });
+    if (d.ghost) d.ghost.classList.toggle('ok', !!ok);
+  }
+  function scrollBox(el) {
+    for (let n = el && el.parentElement; n && n !== document.body; n = n.parentElement) {
+      const o = getComputedStyle(n).overflowY;
+      if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 2) return n;
+    }
+    return document.scrollingElement;
+  }
   function ladDrop(cancel) {
     const d = ladDrag;
     if (!d) return;
     ladDrag = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
     if (!d.on) return;
     d.ghost.remove(); ladSkip = true; setTimeout(() => { ladSkip = false; }, 60);
     const t = d.over;
