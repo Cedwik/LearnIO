@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.0', BUILD = '19/12/2026 02:23'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.1', BUILD = '19/12/2026 02:33'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -772,7 +772,9 @@
 
   // ---------- Vue 3D ----------
   // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
-  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene) };
+  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
+    // Avancée de la bande d'une case, en cases (0 à 1), la même que la vue 2D : elle suit le moteur ou le variateur.
+    beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; } };
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
   async function set3d(on) {
     if (v3dBusy || on === v3dOn) return;

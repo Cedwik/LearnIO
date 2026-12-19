@@ -12,6 +12,7 @@ const BOX_H = [0.24, 0.40, 0.58];           // petite, moyenne, grande
 const BOX_W = 0.52;
 const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 }; // hauteur des faisceaux : entre les hauts de caisses
 const MAX_BOXES = 24;
+const SLATS = 4;               // lattes par case de convoyeur
 const nameOf = (n) => THREE.PropertyBinding.sanitizeNodeName(n);
 
 let api = null, host = null, renderer = null, scene3 = null, camera = null, controls = null;
@@ -78,6 +79,7 @@ function build() {
   sc.parts.forEach((p) => { if (p.t === 'conv') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
   let kPush = 0;
+  const slatMat = mat(0x8a95a3, { roughness: 0.6 });
   const M = {
     src: mat(0x2b3f57), srcDark: mat(0x0f1216), bin: mat(0x2b3a48, { side: THREE.DoubleSide }), post: mat(0x9aa4b2, { metalness: 0.5, roughness: 0.4 }),
     stop: mat(0xf2b53a), vfd: mat(0xd9a43a), ind: mat(0x5aa9ff), red: mat(0xff6b5e),
@@ -91,6 +93,10 @@ function build() {
       // Un seul moteur par tronçon : sur la case de tête (celle qui porte le nom du moteur), ou sous un variateur.
       const mot = o.getObjectByName(nameOf('Moteur'));
       if (mot) mot.visible = !!p.name || vfdAt[p.x + ',' + p.y] === true;
+      // Lattes claires qui défilent sur la bande : 4 par case, au rythme réel du tapis.
+      const slats = [];
+      for (let k = 0; k < SLATS; k++) { const sl = mesh(geoBox(0.035, 0.004, 0.58), slatMat, 0, BELT + 0.002, 0); o.add(sl); slats.push(sl); }
+      live.push({ t: 'belt', x: p.x, y: p.y, slats });
     } else if (p.t === 'push') {
       const o = models.verin.clone(true); o.position.set(cx, 0, cz); o.rotation.y = rot; root.add(o);
       const et = o.getObjectByName(nameOf('Etage 1')), tige = o.getObjectByName(nameOf('Tige'));
@@ -158,7 +164,13 @@ function update() {
   const st = api.state(), ST = api.ST, sc = api.scene;
   const on = (i) => i >= 0 && st[ST.IO + i] > 0.5;
   for (const it of live) {
-    if (it.t === 'push') {
+    if (it.t === 'belt') {
+      const ph = api.beltPhase(it.x, it.y);
+      for (let k = 0; k < SLATS; k++) {
+        const p = ((k / SLATS + ph) % 1) - 0.5, sl = it.slats[k];
+        sl.position.x = p; sl.visible = Math.abs(p) < 0.43; // pas de latte sur les rouleaux
+      }
+    } else if (it.t === 'push') {
       const r = Math.max(0, Math.min(1, st[ST.RODS + it.k] || 0));
       if (it.et) it.et.position.x = r * 0.575;
       if (it.tige) it.tige.position.x = r * 1.15;
