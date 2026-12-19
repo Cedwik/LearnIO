@@ -31,7 +31,9 @@ fn disposition_du_tableau_d_etat() {
     // L'interface (docs/app.js) lit le tableau d'état avec ces positions.
     use learnio_core::world::{BOX_FIELDS, STATE_LEN, ST_BINS, ST_BOXES, ST_FORCE, ST_IO, ST_RODS};
     use learnio_core::world::{ST_TANKS, TANK_FIELDS};
-    assert_eq!((ST_IO, ST_FORCE, ST_RODS, ST_BINS, ST_BOXES, BOX_FIELDS, ST_TANKS, TANK_FIELDS, STATE_LEN), (16, 80, 144, 160, 192, 5, 312, 5, 332));
+    assert_eq!((ST_IO, ST_FORCE, ST_RODS, ST_BINS, ST_BOXES, BOX_FIELDS, ST_TANKS, TANK_FIELDS, STATE_LEN), (16, 80, 144, 160, 192, 6, 336, 5, 388));
+    use learnio_core::world::{ST_LIFTS, ST_PALS, ST_SRCS, ST_TURNS};
+    assert_eq!((ST_LIFTS, ST_TURNS, ST_PALS, ST_SRCS), (356, 362, 368, 380));
 }
 
 #[test]
@@ -1045,4 +1047,125 @@ fn compteurs_tof_et_front_descendant() {
     assert!(e("VAR c : CTU; END_VAR M1 := c.ET > 1;").contains("un compteur donne .Q"));
     assert!(e("VAR c : CTU; END_VAR c := 1;").contains("est un bloc"));
     let _ = ba;
+}
+
+// ----- v0.12 : arrivées réglables, convoyeur en hauteur, ascenseur, table tournante, palettiseur, balance, lecteur de code -----
+
+fn on_belt(w: &World) -> usize {
+    w.sim.boxes.iter().filter(|b| b.state == learnio_core::scene::BoxState::On).count()
+}
+
+#[test]
+fn arrivees_cadence_maximum_commande_et_bouton() {
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 12 4\nsrc 0 1 E carton cadence 3000 max 2 nom ARR\nconv 1 1 E M1\nconv 2 1 E\nconv 3 1 E\nconv 4 1 E\nconv 5 1 E\nconv 6 1 E\nconv 7 1 E\nbin 8 1\n").unwrap();
+    assert!(w.io_index("ARR").is_some());
+    w.load("M1 := TRUE; ARR := TRUE;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 2.0);
+    assert_eq!(w.sim.src_count[0], 1, "première caisse après 0,5 s");
+    secs(&mut w, 2.0);
+    assert_eq!(w.sim.src_count[0], 1, "cadence de 3 s");
+    secs(&mut w, 2.0);
+    assert_eq!(w.sim.src_count[0], 2);
+    secs(&mut w, 10.0);
+    assert_eq!(w.sim.src_count[0], 2, "maximum de 2");
+    // Réglage en marche : plus de maximum, cadence 1 s
+    assert!(w.set_source(0, 1000, 0, 0));
+    assert!(!w.set_source(0, 50, 0, 0), "cadence trop courte refusée");
+    assert!(!w.set_source(5, 1000, 0, 0));
+    secs(&mut w, 3.5);
+    assert!(w.sim.src_count[0] >= 4);
+    // L'automate coupe l'arrivée
+    w.load("M1 := TRUE; ARR := FALSE;").unwrap();
+    let n = w.sim.src_count[0];
+    secs(&mut w, 5.0);
+    assert_eq!(w.sim.src_count[0], n);
+    // Bouton du pupitre : une caisse quand même
+    let before = w.sim.bins[0][0] + on_belt(&w) as u32;
+    w.drop_box(0);
+    secs(&mut w, 0.5);
+    assert_eq!(w.sim.bins[0][0] + on_belt(&w) as u32, before + 1);
+    assert!(World::new().load_scene("learnio-scene 1\ngrid 8 4\nsrc 0 1 E carton cadence 10\n").unwrap_err().contains("cadence"));
+    assert!(World::new().load_scene("learnio-scene 1\ngrid 8 4\nsrc 0 1 E carton grand cadence 2000 hasard 1000 max 5 nom A\nconv 1 1 E\n").is_ok());
+}
+
+#[test]
+fn ascenseur_et_convoyeur_en_hauteur() {
+    let mut w = World::new();
+    // Sol → ascenseur → convoyeur en hauteur → bac
+    w.load_scene("learnio-scene 1\ngrid 10 4\nsrc 0 1 E carton max 1\nconv 1 1 E M1\nconv 2 1 E\nlift 3 1 E L1\nconv 4 1 E M2 haut\nconv 5 1 E haut\nbin 6 1\n").unwrap();
+    let names: Vec<String> = w.lay.io.iter().map(|d| d.name.clone()).collect();
+    assert!(names.contains(&"L1_BAS".to_string()) && names.contains(&"L1_MONTE".to_string()) && names.contains(&"L1_M".to_string()));
+    // Ascenseur en haut : la caisse attend en bas, devant
+    w.load("M1 := TRUE; M2 := TRUE; L1_MONTE := TRUE; L1_M := TRUE;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 6.0);
+    assert!(w.io("L1_HAUT"));
+    assert_eq!(w.sim.lost, 0);
+    let b = w.sim.boxes[0];
+    assert!(b.x < 3.0 && b.x > 2.0, "caisse bloquée devant l'ascenseur pas au bon niveau : {}", b.x);
+    // Programme : descend chercher la caisse, monte, l'envoie sur le convoyeur du haut
+    w.load("VAR monte : BOOL; END_VAR\nM1 := TRUE; M2 := TRUE;\nIF L1_BAS AND S_IN THEN monte := TRUE; END_IF;\nL1_MONTE := monte; L1_M := L1_BAS OR L1_HAUT;").unwrap_err();
+    w.load_scene("learnio-scene 1\ngrid 10 4\nsrc 0 1 E carton max 1\nconv 1 1 E M1\nconv 2 1 E\nlift 3 1 E L1\nsens 2 1 opt S_IN\nconv 4 1 E M2 haut\nconv 5 1 E haut\nsens 5 1 opt S_HAUT\nbin 6 1\n").unwrap();
+    w.load("VAR monte : BOOL; t : TON; END_VAR\nM1 := TRUE; M2 := TRUE;\nt(IN := L1_BAS AND NOT S_IN, PT := T#1500ms);\nIF t.Q THEN monte := TRUE; END_IF;\nL1_MONTE := monte; L1_M := L1_BAS OR L1_HAUT;").unwrap();
+    w.set_run(true);
+    let mut seen_high = false;
+    for _ in 0..120 {
+        secs(&mut w, 0.1);
+        if w.io("S_HAUT") {
+            seen_high = true;
+            let on: Vec<(f32, f32)> = w.sim.boxes.iter().filter(|b| b.state == learnio_core::scene::BoxState::On).map(|b| (b.x, b.z)).collect();
+            assert!(on.iter().all(|b| b.0 < 5.0 || b.1 > 2.0), "caisse portée en hauteur : {:?}", on);
+        }
+    }
+    assert!(seen_high, "la caisse est passée sur le convoyeur du haut");
+    assert_eq!(w.sim.bins[0][0], 1);
+    assert_eq!(w.sim.lost, 0);
+}
+
+#[test]
+fn table_tournante_palettiseur_balance_lecteur() {
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 8 8\nsrc 0 1 E metal grand\nconv 1 1 E M1\nsens 1 1 bal POIDS\nconv 2 1 E\nsens 2 1 code CODE\nturn 3 1 E T1\nconv 3 2 S M2\npal 3 3 P1\n").unwrap();
+    w.load("M1 := TRUE; M2 := TRUE; T1_M := TRUE; T1_TOURNE := T1_A AND FALSE OR T1_B OR S0;").unwrap_err();
+    w.load("VAR tourne : BOOL; END_VAR\nM1 := TRUE; M2 := TRUE;\nIF CODE > 0 THEN tourne := TRUE; END_IF;\nT1_TOURNE := tourne; T1_M := T1_B;\nP1_EVAC := P1_PLEINE;").unwrap();
+    w.load_goals("pallets >= 1\nlost = 0\n").unwrap();
+    w.set_run(true);
+    let (mut wmax, mut cmax) = (0, 0);
+    for _ in 0..300 {
+        secs(&mut w, 0.1);
+        wmax = wmax.max(w.io_int("POIDS"));
+        cmax = cmax.max(w.io_int("CODE"));
+    }
+    assert_eq!(wmax, 16000, "une grande caisse en métal pèse 16 kg");
+    assert!((1..=3).contains(&cmax));
+    assert!(w.io("T1_B"), "la table a tourné");
+    assert_eq!(w.goals_dump(), "-11", "palette pleine évacuée, rien de perdu");
+    assert!(w.state[12] >= 1.0);
+    // Palette pleine sans évacuation : les caisses attendent, rien ne tombe
+    w.load("VAR tourne : BOOL; END_VAR\nM1 := TRUE; M2 := TRUE;\nIF CODE > 0 THEN tourne := TRUE; END_IF;\nT1_TOURNE := tourne; T1_M := T1_B;").unwrap();
+    w.reset();
+    w.set_run(true);
+    secs(&mut w, 40.0);
+    assert!(w.io("P1_PLEINE") && w.io_int("P1_N") == 4);
+    assert_eq!(w.sim.lost, 0);
+    // Erreurs
+    let e = |s: &str| World::new().load_scene(s).unwrap_err();
+    assert!(e("learnio-scene 1\ngrid 8 4\nconv 1 1 E\nsens 1 1 bal B nf\n").contains("type"));
+    assert!(e("learnio-scene 1\ngrid 8 4\nturn 1 1 E\n").contains("table tournante"));
+    assert!(e("learnio-scene 1\ngrid 8 4\npal 1 1 P\nbtn vert P_EVAC\n").contains("déjà utilisé"));
+}
+
+#[test]
+fn modele_machines_trie_sans_rien_perdre() {
+    let mut w = World::new();
+    w.load_scene(include_str!("../../docs/modeles/machines.scene.txt")).unwrap();
+    w.load(include_str!("../../docs/exemples/machines.txt")).unwrap();
+    w.load_goals("pallets >= 1\nlost = 0\n").unwrap();
+    w.set_run(true);
+    press(&mut w, 0);
+    secs(&mut w, 150.0);
+    assert_eq!(w.goals_dump(), "-11", "palettes : {}, perdues : {}, bac : {:?}", w.sim.pallets, w.sim.lost, w.sim.bins);
+    assert!(w.sim.bins[0][0] >= 3, "caisses montées par l'ascenseur jusqu'au bac : {:?}", w.sim.bins);
 }

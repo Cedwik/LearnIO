@@ -1,0 +1,22 @@
+learnio-scene 1
+grid 12 8
+src 0 2 E carton varie cadence 3000 nom ARR
+conv 1 2 E M1 rouleaux
+sens 1 2 bal POIDS
+conv 2 2 E
+sens 2 2 code CODE
+turn 3 2 E TT1
+conv 4 2 E M2
+sens 4 2 opt S_ASC
+lift 5 2 E ASC1
+conv 6 2 E M3 haut
+conv 7 2 E haut
+conv 8 2 E haut
+bin 9 2
+conv 3 3 S M4
+conv 3 4 S
+pal 3 5 PAL1
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp vert H1
+disp AFF_POIDS

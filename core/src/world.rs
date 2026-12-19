@@ -15,11 +15,16 @@ pub const ST_FORCE: usize = ST_IO + MAX_IO;
 pub const ST_RODS: usize = ST_FORCE + MAX_IO;
 pub const ST_BINS: usize = ST_RODS + MAX_PUSH;
 pub const ST_BOXES: usize = ST_BINS + MAX_BINS * 2;
-pub const BOX_FIELDS: usize = 5;
+pub const BOX_FIELDS: usize = 6;
 pub const ST_TANKS: usize = ST_BOXES + MAX_BOXES * BOX_FIELDS;
 /// Par citerne : niveau (0 à 1), ouverture vanne d'entrée, ouverture vanne de sortie, pompe, alarme (1 débordement, 2 pompe à sec).
 pub const TANK_FIELDS: usize = 5;
-pub const STATE_LEN: usize = ST_TANKS + MAX_TANKS * TANK_FIELDS;
+/// Ascenseurs (position 0 à 1), tables tournantes (0 à 1), palettiseurs (caisses, évacuation 0 à 1), arrivées (caisses sorties)
+pub const ST_LIFTS: usize = ST_TANKS + MAX_TANKS * TANK_FIELDS;
+pub const ST_TURNS: usize = ST_LIFTS + crate::scene::MAX_MACH;
+pub const ST_PALS: usize = ST_TURNS + crate::scene::MAX_MACH;
+pub const ST_SRCS: usize = ST_PALS + crate::scene::MAX_MACH * 2;
+pub const STATE_LEN: usize = ST_SRCS + 8;
 
 const DEFAULT_SCENE: &str = include_str!("../../docs/modeles/tri.scene.txt");
 
@@ -138,6 +143,8 @@ enum Goal {
     Overflow(Cmp, u32),
     /// Secondes de pompe à sec.
     Dry(Cmp, u32),
+    /// Palettes pleines évacuées.
+    Pallets(Cmp, u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -314,6 +321,30 @@ impl World {
         }
     }
 
+    /// Règle l'arrivée de caisses n° `k` pendant que l'usine tourne : cadence et part au hasard (ms), maximum (0 : sans limite).
+    pub fn set_source(&mut self, k: usize, every: u32, rand: u32, max: u32) -> bool {
+        if !(200..=60_000).contains(&every) || rand > 60_000 || max > 999 {
+            return false;
+        }
+        match self.lay.srcs.get_mut(k) {
+            Some(s) => {
+                s.every = every;
+                s.rand = rand;
+                s.max = max;
+                self.sim.retime(k, every);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Fait tomber une caisse de l'arrivée n° `k` dès que la place est libre (bouton du pupitre).
+    pub fn drop_box(&mut self, k: usize) {
+        if let Some(d) = self.sim.drop_req.get_mut(k) {
+            *d = true;
+        }
+    }
+
     /// Met le variateur n° `k` en défaut (défaut acquittable par le programme).
     pub fn drive_trip(&mut self, k: usize) {
         if let Some(d) = self.drives.get_mut(k) {
@@ -403,6 +434,10 @@ impl World {
                     let (c, v) = cmp(1)?;
                     Goal::Dry(c, v)
                 }
+                "pallets" => {
+                    let (c, v) = cmp(1)?;
+                    Goal::Pallets(c, v)
+                }
                 "bin" => {
                     let k = match t.get(1).and_then(|v| v.parse::<usize>().ok()) {
                         Some(k) if k < self.sim.bins.len() => k,
@@ -462,6 +497,7 @@ impl World {
                     Goal::Lost(c, v) => c.test(self.sim.lost, v),
                     Goal::Overflow(c, v) => c.test(self.sim.overflow.round() as u32, v),
                     Goal::Dry(c, v) => c.test(self.sim.dry.floor() as u32, v),
+                    Goal::Pallets(c, v) => c.test(self.sim.pallets, v),
                     Goal::Bin(b, m, c, v) => c.test(if m < 2 { self.sim.bins[b][m] } else { self.sim.bin_sizes[b][m - 2] }, v),
                     Goal::Seen(_) | Goal::Reach(_, _) => self.goal_done[k],
                 };
@@ -542,6 +578,22 @@ impl World {
                 "las" => {
                     self.mem[i].i = self.sim.laser(&self.lay, ks);
                     ks += 1;
+                }
+                "bal" | "code" => {
+                    self.mem[i].i = self.sim.reading(&self.lay, ks);
+                    ks += 1;
+                }
+                "lbas" | "lhaut" | "ta" | "tb" | "pfull" | "pn" => {
+                    let r = self.lay.part_rank(&self.lay.io[i]);
+                    let sim = &self.sim;
+                    match self.lay.io[i].kind {
+                        "lbas" => self.mem[i].b = sim.lift_pos.get(r).map(|p| *p <= 0.001).unwrap_or(false),
+                        "lhaut" => self.mem[i].b = sim.lift_pos.get(r).map(|p| *p >= 0.999).unwrap_or(false),
+                        "ta" => self.mem[i].b = sim.turn_ang.get(r).map(|a| *a <= 0.001).unwrap_or(false),
+                        "tb" => self.mem[i].b = sim.turn_ang.get(r).map(|a| *a >= 0.999).unwrap_or(false),
+                        "pfull" => self.mem[i].b = sim.pals.get(r).map(|p| p.n >= crate::scene::PAL_CAP).unwrap_or(false),
+                        _ => self.mem[i].i = sim.pals.get(r).map(|p| p.n as i32).unwrap_or(0),
+                    }
                 }
                 "rentre" => self.mem[i].b = self.sim.rods[kp] <= 0.02,
                 "sorti" => {
@@ -666,6 +718,25 @@ impl World {
                         }
                     }
                 }
+                "lm" | "lup" | "tm" | "trot" | "pevac" => {
+                    let r = self.lay.part_rank(&self.lay.io[i]);
+                    let sim = &mut self.sim;
+                    match self.lay.io[i].kind {
+                        "lm" => if let Some(c) = sim.cmd_lift.get_mut(r) { c.0 = v },
+                        "lup" => if let Some(c) = sim.cmd_lift.get_mut(r) { c.1 = v },
+                        "tm" => if let Some(c) = sim.cmd_turn.get_mut(r) { c.0 = v },
+                        "trot" => if let Some(c) = sim.cmd_turn.get_mut(r) { c.1 = v },
+                        _ => if let Some(c) = sim.cmd_pal.get_mut(r) { *c = v },
+                    }
+                }
+                "srcon" => {
+                    let part = self.lay.io[i].part;
+                    if let Some(k) = self.lay.src_parts.iter().position(|p| *p == part) {
+                        if let Some(c) = self.sim.src_on.get_mut(k) {
+                            *c = v;
+                        }
+                    }
+                }
                 "dcmd" => cmd = self.mem[i].i,
                 "dcons" => {
                     // La panne cachée d'un variateur est portée par son mot de commande (la sortie juste avant).
@@ -746,6 +817,25 @@ impl World {
             st[o + 3] = if b.state == BoxState::On { 1.0 } else { (1.2 - b.t).clamp(0.0, 0.4) / 0.4 };
             // Matière (bit 0 : métal) et taille (0 petite, 1 moyenne, 2 grande) dans le même nombre.
             st[o + 4] = (if b.mat == Mat::Metal { 1.0 } else { 0.0 }) + 2.0 * b.size.min(2) as f32;
+            // Code de la caisse (1 à 3), + 16 si elle est posée sur une palette
+            st[o + 5] = b.code as f32 + if matches!(b.state, BoxState::Stacked(_)) { 16.0 } else { 0.0 };
+            if let BoxState::Stacked(_) = b.state {
+                st[o + 3] = (1.0 - b.t).clamp(0.0, 1.0);
+            }
+        }
+        st[12] = self.sim.pallets.min(999_999) as f32;
+        for (k, p) in self.sim.lift_pos.iter().enumerate() {
+            st[ST_LIFTS + k] = *p;
+        }
+        for (k, a) in self.sim.turn_ang.iter().enumerate() {
+            st[ST_TURNS + k] = *a;
+        }
+        for (k, p) in self.sim.pals.iter().enumerate() {
+            st[ST_PALS + k * 2] = p.n as f32;
+            st[ST_PALS + k * 2 + 1] = if p.evac > 0.0 { 1.0 - p.evac / crate::scene::PAL_TIME } else { 0.0 };
+        }
+        for (k, n) in self.sim.src_count.iter().take(8).enumerate() {
+            st[ST_SRCS + k] = (*n).min(999_999) as f32;
         }
         for (k, t) in self.sim.tanks.iter().take(MAX_TANKS).enumerate() {
             let o = ST_TANKS + k * TANK_FIELDS;

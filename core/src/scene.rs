@@ -19,6 +19,16 @@ const MAX_LAMP: usize = 12;
 const MAX_ANALOG_DESK: usize = 8;
 pub const MAX_DRIVES: usize = 8;
 pub const MAX_TANKS: usize = 4;
+pub const MAX_MACH: usize = 6; // ascenseurs, tables tournantes, palettiseurs : chacun
+/// Hauteur du dessus d'un convoyeur : 1 au sol, 2,2 en hauteur (étage).
+pub const DECK0: f32 = 1.0;
+pub const DECK_UP: f32 = 1.2;
+pub const LIFT_TIME: f32 = 2.0;
+pub const TURN_TIME: f32 = 1.0;
+pub const PAL_CAP: u32 = 4;
+pub const PAL_TIME: f32 = 2.0;
+/// Poids des caisses en grammes : [petite, moyenne, grande], carton puis métal.
+pub const WEIGHTS: [[i32; 3]; 2] = [[1500, 3000, 6000], [4000, 9000, 16000]];
 /// Citerne : contenance en litres, débits nominaux en litres par seconde.
 pub const TANK_CAP: f32 = 1000.0;
 pub const TANK_Q_IN: f32 = 50.0;
@@ -92,11 +102,19 @@ pub enum SensKind {
     Ind,
     /// Laser de distance : valeur analogique
     Las,
+    /// Balance : poids de la caisse posée, en grammes
+    Bal,
+    /// Lecteur de code : numéro de la caisse devant lui (1 à 3), 0 sinon
+    Code,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Floor {
-    Belt { d: Dir, run: usize },
+    /// `lvl` : 0 au sol, 1 en hauteur
+    Belt { d: Dir, run: usize, lvl: u8 },
+    Lift { idx: usize },
+    Turn { idx: usize },
+    Pal { idx: usize },
     Src,
     Bin { idx: usize },
     PushBody,
@@ -125,6 +143,18 @@ pub struct TankDef {
     pub conso: bool,
 }
 
+/// Arrivée de caisses : cadence (ms), part au hasard (ms), nombre maximal (0 : sans limite), commandée par l'automate.
+#[derive(Clone, Copy, Debug)]
+pub struct SrcDef {
+    c: Cell,
+    kind: SrcKind,
+    size: u8,
+    pub every: u32,
+    pub rand: u32,
+    pub max: u32,
+    pub named: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Cell {
     x: i32,
@@ -137,7 +167,12 @@ pub struct Layout {
     pub w: usize,
     pub h: usize,
     floor: Vec<Option<Floor>>,
-    srcs: Vec<(Cell, SrcKind, u8)>,
+    pub srcs: Vec<SrcDef>,
+    /// Numéro de pièce de chaque arrivée
+    pub src_parts: Vec<usize>,
+    lifts: Vec<Cell>,
+    turns: Vec<Cell>,
+    pals: Vec<(i32, i32)>,
     bins: Vec<(i32, i32)>,
     pushers: Vec<Cell>,
     sensors: Vec<(Cell, SensKind)>,
@@ -203,8 +238,11 @@ impl Layout {
             return Err(format!("Scène trop grande (maximum {} caractères).", MAX_SCENE_SRC));
         }
         enum P {
-            Conv(Cell, Option<String>),
-            Src(Cell, SrcKind, u8),
+            Conv(Cell, Option<String>, u8),
+            Src(SrcDef, Option<String>),
+            Lift(Cell, String),
+            Turn(Cell, String),
+            Pal(i32, i32, String),
             Bin(i32, i32),
             Push(Cell, String),
             Sens(i32, i32, SensKind, String, bool, u8),
@@ -273,14 +311,48 @@ impl Layout {
                 "conv" => {
                     let (x, y) = xy(1)?;
                     let d = dir(3)?;
-                    if t.len() > 5 {
+                    if t.len() > 7 {
                         return err(line, "trop d'éléments sur la ligne");
                     }
-                    let name = match t.get(4) {
-                        Some(n) => Some(check_name(n, line, &mut used)?),
-                        None => None,
-                    };
-                    P::Conv(Cell { x, y, d }, name)
+                    // Options : rouleaux (dessin seulement), haut (convoyeur en hauteur), et le nom du moteur
+                    let (mut name, mut lvl, mut rol) = (None, 0u8, false);
+                    for o in &t[4..] {
+                        match *o {
+                            "rouleaux" if !rol => rol = true,
+                            "haut" if lvl == 0 => lvl = 1,
+                            n if name.is_none() => name = Some(check_name(n, line, &mut used)?),
+                            _ => return err(line, "un convoyeur s'écrit : conv x y direction [NOM] [rouleaux] [haut]"),
+                        }
+                    }
+                    P::Conv(Cell { x, y, d }, name, lvl)
+                }
+                "lift" | "turn" => {
+                    let (x, y) = xy(1)?;
+                    let d = dir(3)?;
+                    if t.len() != 5 {
+                        return err(line, if t[0] == "lift" { "un ascenseur s'écrit : lift x y direction NOM" } else { "une table tournante s'écrit : turn x y direction NOM" });
+                    }
+                    let n = check_name(t[4], line, &mut used)?;
+                    let suf: [&str; 4] = if t[0] == "lift" { ["_M", "_MONTE", "_BAS", "_HAUT"] } else { ["_M", "_TOURNE", "_A", "_B"] };
+                    for s2 in suf {
+                        check_name(&format!("{}{}", n, s2), line, &mut used).map_err(|_| format!("Scène, ligne {} : nom trop long ou déjà pris", line))?;
+                    }
+                    if t[0] == "lift" {
+                        P::Lift(Cell { x, y, d }, n)
+                    } else {
+                        P::Turn(Cell { x, y, d }, n)
+                    }
+                }
+                "pal" => {
+                    let (x, y) = xy(1)?;
+                    if t.len() != 4 {
+                        return err(line, "un palettiseur s'écrit : pal x y NOM");
+                    }
+                    let n = check_name(t[3], line, &mut used)?;
+                    for s2 in ["_EVAC", "_PLEINE", "_N"] {
+                        check_name(&format!("{}{}", n, s2), line, &mut used).map_err(|_| format!("Scène, ligne {} : nom de palettiseur trop long ou déjà pris", line))?;
+                    }
+                    P::Pal(x, y, n)
                 }
                 "src" => {
                     let (x, y) = xy(1)?;
@@ -292,17 +364,40 @@ impl Layout {
                         _ => return err(line, "type de caisses attendu : carton, metal ou mix"),
                     };
                     // Taille des caisses : 0 petite, 1 moyenne, 2 grande, 3 variable (tirée au hasard).
-                    let size = match t.get(5).copied() {
-                        None | Some("moyen") => 1,
-                        Some("petit") => 0,
-                        Some("grand") => 2,
-                        Some("varie") => 3,
-                        _ => return err(line, "taille de caisses attendue : petit, moyen, grand ou varie"),
-                    };
-                    if t.len() > 6 {
-                        return err(line, "trop d'éléments sur la ligne");
+                    // Taille : 0 petite, 1 moyenne, 2 grande, 3 variable ; puis cadence, hasard, max, nom (facultatifs)
+                    let mut def = SrcDef { c: Cell { x, y, d }, kind: k, size: 1, every: 1000, rand: 0, max: 0, named: false };
+                    let mut name = None;
+                    let bad = "élément en trop ou inconnu ; une arrivée s'écrit : src x y direction carton|metal|mix [petit|moyen|grand|varie] [cadence MS] [hasard MS] [max N] [nom NOM]";
+                    let mut i = 5;
+                    while i < t.len() {
+                        let num = |j: usize| -> Option<u32> { t.get(j).and_then(|v| v.parse::<u32>().ok()) };
+                        match t[i] {
+                            "moyen" if i == 5 => def.size = 1,
+                            "petit" if i == 5 => def.size = 0,
+                            "grand" if i == 5 => def.size = 2,
+                            "varie" if i == 5 => def.size = 3,
+                            "cadence" => match num(i + 1) {
+                                Some(v) if (200..=60_000).contains(&v) => { def.every = v; i += 1; }
+                                _ => return err(line, "cadence de 200 à 60000 ms"),
+                            },
+                            "hasard" => match num(i + 1) {
+                                Some(v) if v <= 60_000 => { def.rand = v; i += 1; }
+                                _ => return err(line, "part au hasard de 0 à 60000 ms"),
+                            },
+                            "max" => match num(i + 1) {
+                                Some(v) if v <= 999 => { def.max = v; i += 1; }
+                                _ => return err(line, "nombre maximal de caisses de 0 (sans limite) à 999"),
+                            },
+                            "nom" if name.is_none() => match t.get(i + 1) {
+                                Some(n) => { name = Some(check_name(n, line, &mut used)?); def.named = true; i += 1; }
+                                None => return err(line, bad),
+                            },
+                            _ if i == 5 => return err(line, "taille de caisses attendue : petit, moyen, grand ou varie"),
+                            _ => return err(line, bad),
+                        }
+                        i += 1;
                     }
-                    P::Src(Cell { x, y, d }, k, size)
+                    P::Src(def, name)
                 }
                 "bin" => {
                     let (x, y) = xy(1)?;
@@ -328,7 +423,9 @@ impl Layout {
                         Some("opt") => SensKind::Opt,
                         Some("ind") => SensKind::Ind,
                         Some("las") => SensKind::Las,
-                        _ => return err(line, "type de capteur attendu : opt, ind ou las"),
+                        Some("bal") => SensKind::Bal,
+                        Some("code") => SensKind::Code,
+                        _ => return err(line, "type de capteur attendu : opt, ind, las, bal ou code"),
                     };
                     let bad = "un capteur s'écrit : sens x y type NOM, suivi si besoin de nf (contact inversé) et de bas, milieu ou haut (hauteur)";
                     if t.len() < 5 || t.len() > 7 {
@@ -337,8 +434,8 @@ impl Layout {
                     let (mut nf, mut lvl, mut seen_lvl) = (false, 0u8, false);
                     for opt in &t[5..] {
                         match *opt {
-                            "nf" if !nf && k != SensKind::Las => nf = true,
-                            "bas" | "milieu" | "haut" if !seen_lvl && k != SensKind::Las => {
+                            "nf" if !nf && matches!(k, SensKind::Opt | SensKind::Ind) => nf = true,
+                            "bas" | "milieu" | "haut" if !seen_lvl && matches!(k, SensKind::Opt | SensKind::Ind) => {
                                 seen_lvl = true;
                                 lvl = match *opt {
                                     "milieu" => 1,
@@ -440,6 +537,10 @@ impl Layout {
             h,
             floor: vec![None; w * h],
             srcs: Vec::new(),
+            src_parts: Vec::new(),
+            lifts: Vec::new(),
+            turns: Vec::new(),
+            pals: Vec::new(),
             bins: Vec::new(),
             pushers: Vec::new(),
             sensors: Vec::new(),
@@ -463,16 +564,34 @@ impl Layout {
         let mut belts: Vec<(Cell, Option<String>, usize)> = Vec::new(); // case, nom, n° de pièce
         for (pi, (p, line)) in parts.iter().enumerate() {
             let (x, y, f) = match p {
-                P::Conv(c, n) => {
+                P::Conv(c, n, lvl) => {
                     belts.push((*c, n.clone(), pi));
-                    (c.x, c.y, Floor::Belt { d: c.d, run: usize::MAX })
+                    (c.x, c.y, Floor::Belt { d: c.d, run: usize::MAX, lvl: *lvl })
                 }
-                P::Src(c, k, size) => {
+                P::Src(def, _) => {
                     if lay.srcs.len() >= MAX_SRC_PARTS {
                         return err(*line, "trop d'arrivées de caisses");
                     }
-                    lay.srcs.push((*c, *k, *size));
-                    (c.x, c.y, Floor::Src)
+                    lay.srcs.push(*def);
+                    lay.src_parts.push(pi);
+                    (def.c.x, def.c.y, Floor::Src)
+                }
+                P::Lift(c, _) | P::Turn(c, _) => {
+                    let lift = matches!(p, P::Lift(..));
+                    let v = if lift { &mut lay.lifts } else { &mut lay.turns };
+                    if v.len() >= MAX_MACH {
+                        return err(*line, if lift { "trop d'ascenseurs" } else { "trop de tables tournantes" });
+                    }
+                    v.push(*c);
+                    let idx = v.len() - 1;
+                    (c.x, c.y, if lift { Floor::Lift { idx } } else { Floor::Turn { idx } })
+                }
+                P::Pal(x, y, _) => {
+                    if lay.pals.len() >= MAX_MACH {
+                        return err(*line, "trop de palettiseurs");
+                    }
+                    lay.pals.push((*x, *y));
+                    (*x, *y, Floor::Pal { idx: lay.pals.len() - 1 })
                 }
                 P::Bin(x, y) => {
                     if lay.bins.len() >= MAX_BINS {
@@ -508,7 +627,11 @@ impl Layout {
         let mut run_names: Vec<(Option<String>, usize)> = Vec::new();
         for (c, _, _) in belts.iter() {
             let (dx, dy) = c.d.step();
-            let is_head = !matches!(lay.floor_at(c.x - dx, c.y - dy), Some(Floor::Belt { d, .. }) if d == c.d);
+            let my_lvl = match lay.floor_at(c.x, c.y) {
+                Some(Floor::Belt { lvl, .. }) => lvl,
+                _ => 0,
+            };
+            let is_head = !matches!(lay.floor_at(c.x - dx, c.y - dy), Some(Floor::Belt { d, lvl, .. }) if d == c.d && lvl == my_lvl);
             if !is_head {
                 continue;
             }
@@ -517,12 +640,12 @@ impl Layout {
             let mut head_part = 0usize;
             let (mut x, mut y) = (c.x, c.y);
             let mut first = true;
-            while let Some(Floor::Belt { d, .. }) = lay.floor_at(x, y) {
-                if d != c.d {
+            while let Some(Floor::Belt { d, lvl, .. }) = lay.floor_at(x, y) {
+                if d != c.d || lvl != my_lvl {
                     break;
                 }
                 let i = y as usize * w + x as usize;
-                lay.floor[i] = Some(Floor::Belt { d, run });
+                lay.floor[i] = Some(Floor::Belt { d, run, lvl });
                 if let Some((_, n, pi)) = belts.iter().find(|(b, _, _)| b.x == x && b.y == y) {
                     if first {
                         head_part = *pi;
@@ -558,8 +681,16 @@ impl Layout {
                     lay.sensors.push((Cell { x: *x, y: *y, d }, *k));
                     lay.sens_nf.push(*nf);
                     lay.sens_lvl.push(*lvl);
-                    let las = *k == SensKind::Las;
-                    ins.push(IoDef { name: n.clone(), input: true, kind: if las { "las" } else { "sens" }, int: las, part: pi });
+                    let (kind, int) = match k {
+                        SensKind::Las => ("las", true),
+                        SensKind::Bal => ("bal", true),
+                        SensKind::Code => ("code", true),
+                        _ => ("sens", false),
+                    };
+                    if (kind == "bal" || kind == "code") && sens_at[i] != 1 << *lvl {
+                        return err(*line, "une balance ou un lecteur de code se pose seul sur sa case");
+                    }
+                    ins.push(IoDef { name: n.clone(), input: true, kind, int, part: pi });
                 }
                 P::Stop(x, y, n) => {
                     let i = *y as usize * w + *x as usize;
@@ -636,6 +767,31 @@ impl Layout {
             }
         }
         ins.extend(drive_in);
+        // Ascenseurs, tables tournantes, palettiseurs, arrivées commandées
+        let mut mach_out: Vec<IoDef> = Vec::new();
+        for (pi, (p, _)) in parts.iter().enumerate() {
+            match p {
+                P::Lift(_, n) => {
+                    ins.push(IoDef { name: format!("{}_BAS", n), input: true, kind: "lbas", int: false, part: pi });
+                    ins.push(IoDef { name: format!("{}_HAUT", n), input: true, kind: "lhaut", int: false, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_M", n), input: false, kind: "lm", int: false, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_MONTE", n), input: false, kind: "lup", int: false, part: pi });
+                }
+                P::Turn(_, n) => {
+                    ins.push(IoDef { name: format!("{}_A", n), input: true, kind: "ta", int: false, part: pi });
+                    ins.push(IoDef { name: format!("{}_B", n), input: true, kind: "tb", int: false, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_M", n), input: false, kind: "tm", int: false, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_TOURNE", n), input: false, kind: "trot", int: false, part: pi });
+                }
+                P::Pal(_, _, n) => {
+                    ins.push(IoDef { name: format!("{}_PLEINE", n), input: true, kind: "pfull", int: false, part: pi });
+                    ins.push(IoDef { name: format!("{}_N", n), input: true, kind: "pn", int: true, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_EVAC", n), input: false, kind: "pevac", int: false, part: pi });
+                }
+                P::Src(_, Some(n)) => mach_out.push(IoDef { name: n.clone(), input: false, kind: "srcon", int: false, part: pi }),
+                _ => {}
+            }
+        }
         // Citernes : sondes et niveau en entrée ; vannes (et pompe) en sortie.
         let mut tank_out: Vec<IoDef> = Vec::new();
         for (pi, (p, _)) in parts.iter().enumerate() {
@@ -695,6 +851,7 @@ impl Layout {
         lay.io.extend(lamps);
         lay.io.extend(drive_out);
         lay.io.extend(tank_out);
+        lay.io.extend(mach_out);
         lay.io.extend(disps);
         if lay.io.len() > MAX_IO {
             return Err(format!("Trop d'entrées/sorties dans la scène (maximum {}).", MAX_IO));
@@ -715,6 +872,10 @@ impl Layout {
         self.bins.len()
     }
     /// Numéro de citerne d'une pièce, s'il y en a une.
+    /// Numéro de pièce -> rang parmi les pièces du même genre (ascenseurs, tables, palettiseurs, arrivées)
+    pub fn part_rank(&self, io: &IoDef) -> usize {
+        self.io.iter().filter(|d| d.kind == io.kind && d.part < io.part).count()
+    }
     pub fn tank_of(&self, part: usize) -> Option<usize> {
         self.tank_parts.iter().position(|p| *p == part)
     }
@@ -726,6 +887,8 @@ impl Layout {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum BoxState {
     On,
+    /// Posée sur la palette n° `usize`
+    Stacked(usize),
     ToBin(usize),
     Lost,
 }
@@ -740,8 +903,17 @@ pub struct Crate {
     pub size: u8,
     pub state: BoxState,
     pub t: f32,
+    /// Code lu par le lecteur : 1 à 3
+    pub code: u8,
     vx: f32,
     vy: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PalSt {
+    /// Caisses posées sur la palette, et temps restant de l'évacuation en cours
+    pub n: u32,
+    pub evac: f32,
 }
 
 /// L'état mobile de la scène.
@@ -761,6 +933,20 @@ pub struct Sim {
     /// Litres débordés et secondes de pompe à sec, toutes citernes confondues.
     pub overflow: f32,
     pub dry: f32,
+    /// Position des ascenseurs (0 en bas, 1 en haut) et des tables tournantes (0 en A, 1 en B)
+    pub lift_pos: Vec<f32>,
+    pub turn_ang: Vec<f32>,
+    pub pals: Vec<PalSt>,
+    pub pallets: u32,
+    /// Par arrivée : caisses déjà sorties, prochaine sortie (s), demande « une caisse » du pupitre
+    pub src_count: Vec<u32>,
+    src_next: Vec<f32>,
+    pub drop_req: Vec<bool>,
+    /// Commandes écrites par l'automate avant chaque pas
+    pub cmd_lift: Vec<(bool, bool)>,
+    pub cmd_turn: Vec<(bool, bool)>,
+    pub cmd_pal: Vec<bool>,
+    pub src_on: Vec<bool>,
     rng: u32,
 }
 
@@ -781,13 +967,24 @@ impl Sim {
         Sim {
             boxes: Vec::new(),
             rods: vec![0.0; lay.pushers.len()],
-            src_timers: vec![0.5; lay.srcs.len()],
+            src_timers: vec![0.0; lay.srcs.len()],
             bins: vec![[0, 0]; lay.bins.len()],
             bin_sizes: vec![[0, 0, 0]; lay.bins.len()],
             lost: 0,
             tanks: vec![TankSt { demand: 1.0, ..TankSt::default() }; lay.tanks.len()],
             overflow: 0.0,
             dry: 0.0,
+            lift_pos: vec![0.0; lay.lifts.len()],
+            turn_ang: vec![0.0; lay.turns.len()],
+            pals: vec![PalSt::default(); lay.pals.len()],
+            pallets: 0,
+            src_count: vec![0; lay.srcs.len()],
+            src_next: vec![0.5; lay.srcs.len()],
+            drop_req: vec![false; lay.srcs.len()],
+            cmd_lift: vec![(false, false); lay.lifts.len()],
+            cmd_turn: vec![(false, false); lay.turns.len()],
+            cmd_pal: vec![false; lay.pals.len()],
+            src_on: vec![false; lay.srcs.len()],
             rng: 0x2545_F491,
         }
     }
@@ -815,6 +1012,50 @@ impl Sim {
             }
         }
         (best / LASER_RANGE * ANALOG_MAX as f32).round() as i32
+    }
+
+    /// Après un réglage en marche : la prochaine caisse ne tarde pas plus que la nouvelle cadence.
+    pub fn retime(&mut self, k: usize, every_ms: u32) {
+        if let Some(n) = self.src_next.get_mut(k) {
+            *n = n.min(every_ms as f32 / 1000.0);
+        }
+    }
+
+    /// Balance (poids en grammes) ou lecteur de code (1 à 3, 0 sans caisse) n° `k`.
+    pub fn reading(&self, lay: &Layout, k: usize) -> i32 {
+        let (c, kind) = lay.sensors[k];
+        let (dx, dy) = c.d.v();
+        let (cx, cy) = (c.x as f32 + 0.5, c.y as f32 + 0.5);
+        let mut tot = 0i32;
+        for b in self.boxes.iter() {
+            if b.state != BoxState::On {
+                continue;
+            }
+            let (rx, ry) = (b.x - cx, b.y - cy);
+            if (rx * dx + ry * dy).abs() < 0.45 && (-rx * dy + ry * dx).abs() < 0.6 {
+                if kind == SensKind::Code {
+                    return b.code as i32;
+                }
+                tot = tot.saturating_add(WEIGHTS[(b.mat == Mat::Metal) as usize][(b.size as usize).min(2)]);
+            }
+        }
+        if kind == SensKind::Code { 0 } else { tot.min(32_767) }
+    }
+
+    /// Hauteur du dessus de la case (x, y) pour une caisse, et si elle peut avancer dessus maintenant.
+    fn deck(&self, lay: &Layout, x: i32, y: i32) -> Option<(f32, bool)> {
+        match lay.floor_at(x, y) {
+            Some(Floor::Belt { lvl, .. }) => Some((DECK0 + DECK_UP * lvl as f32, true)),
+            Some(Floor::Lift { idx }) => {
+                let p = self.lift_pos[idx];
+                Some((DECK0 + DECK_UP * p, p <= 0.001 || p >= 0.999))
+            }
+            Some(Floor::Turn { idx }) => {
+                let a = self.turn_ang[idx];
+                Some((DECK0, a <= 0.001 || a >= 0.999))
+            }
+            _ => None,
+        }
     }
 
     /// État du capteur tout ou rien n° `k` (avant inversion éventuelle).
@@ -880,6 +1121,31 @@ impl Sim {
             let dir = if push.get(k).copied().unwrap_or(false) { 1.0 } else { -1.0 };
             *r = (*r + dir * dt / ROD_TIME).clamp(0.0, 1.0);
         }
+        // Ascenseurs, tables tournantes, palettiseurs
+        for (k, p) in self.lift_pos.iter_mut().enumerate() {
+            let up = self.cmd_lift.get(k).map(|c| c.1).unwrap_or(false);
+            *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, 1.0);
+        }
+        for (k, a) in self.turn_ang.iter_mut().enumerate() {
+            let rot = self.cmd_turn.get(k).map(|c| c.1).unwrap_or(false);
+            *a = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
+        }
+        for k in 0..self.pals.len() {
+            let ev = self.cmd_pal.get(k).copied().unwrap_or(false);
+            let p = &mut self.pals[k];
+            if ev && p.n > 0 && p.evac <= 0.0 {
+                p.evac = PAL_TIME;
+            }
+            if p.evac > 0.0 {
+                p.evac -= dt;
+                if p.evac <= 0.0 {
+                    p.evac = 0.0;
+                    p.n = 0;
+                    self.pallets = self.pallets.saturating_add(1);
+                    self.boxes.retain(|b| b.state != BoxState::Stacked(k));
+                }
+            }
+        }
         // Caisses posées
         let n = self.boxes.len();
         for i in 0..n {
@@ -888,12 +1154,31 @@ impl Sim {
                 continue;
             }
             let (cx, cy) = (b.x.floor() as i32, b.y.floor() as i32);
-            match lay.floor_at(cx, cy) {
-                Some(Floor::Belt { d, run }) => {
+            // Direction et vitesse de la case où est la caisse
+            let mv: Option<(Dir, f32, f32)> = match lay.floor_at(cx, cy) {
+                Some(Floor::Belt { d, run, lvl }) => Some((d, motors.get(run).copied().unwrap_or(0.0), DECK0 + DECK_UP * lvl as f32)),
+                Some(Floor::Lift { idx }) => {
+                    let p = self.lift_pos[idx];
+                    let on = self.cmd_lift.get(idx).map(|c| c.0).unwrap_or(false) && (p <= 0.001 || p >= 0.999);
+                    Some((lay.lifts[idx].d, if on { 1.0 } else { 0.0 }, DECK0 + DECK_UP * p))
+                }
+                Some(Floor::Turn { idx }) => {
+                    let a = self.turn_ang[idx];
+                    let on = self.cmd_turn.get(idx).map(|c| c.0).unwrap_or(false) && (a <= 0.001 || a >= 0.999);
+                    let d0 = lay.turns[idx].d;
+                    // Position B : un quart de tour dans le sens des aiguilles d'une montre
+                    let d = if a >= 0.5 { match d0 { Dir::E => Dir::S, Dir::S => Dir::W, Dir::W => Dir::N, Dir::N => Dir::E } } else { d0 };
+                    Some((d, if on { 1.0 } else { 0.0 }, DECK0))
+                }
+                _ => None,
+            };
+            match (mv, lay.floor_at(cx, cy)) {
+                (Some((d, speed, deck)), _) => {
                     let mut nb = b;
                     nb.vx = 0.0;
                     nb.vy = 0.0;
-                    let speed = motors.get(run).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                    nb.z = deck;
+                    let speed = speed.clamp(0.0, 1.0);
                     if speed > 0.001 {
                         let (dx, dy) = d.v();
                         let (ox, oy) = (b.x - (cx as f32 + 0.5), b.y - (cy as f32 + 0.5));
@@ -906,9 +1191,9 @@ impl Sim {
                                 step = -a;
                             }
                         }
-                        // Une caisse juste devant bloque le passage.
-                        let blocked = self.boxes.iter().enumerate().any(|(j, o)| {
-                            if j == i || o.state != BoxState::On {
+                        // Une caisse juste devant (à la même hauteur) bloque le passage.
+                        let mut blocked = self.boxes.iter().enumerate().any(|(j, o)| {
+                            if j == i || o.state != BoxState::On || (o.z - deck).abs() > 0.5 {
                                 return false;
                             }
                             let (rx, ry) = (o.x - b.x, o.y - b.y);
@@ -916,6 +1201,18 @@ impl Sim {
                             let rl = -rx * dy + ry * dx;
                             ra > 0.0 && ra < 1.0 && rl.abs() < 0.8
                         });
+                        // Passage sur la case suivante : même hauteur, machine arrêtée en fin de course, palette qui accepte.
+                        let (fx, fy) = ((b.x + dx * (step + 0.42)).floor() as i32, (b.y + dy * (step + 0.42)).floor() as i32);
+                        if (fx, fy) != (cx, cy) {
+                            match (self.deck(lay, fx, fy), lay.floor_at(fx, fy)) {
+                                (Some((h, ready)), _) => blocked |= !ready || (h - deck).abs() > 0.05,
+                                (None, Some(Floor::Pal { idx })) => {
+                                    let p = self.pals[idx];
+                                    blocked |= p.n >= PAL_CAP || p.evac > 0.0 || deck > DECK0 + 0.05;
+                                }
+                                _ => {}
+                            }
+                        }
                         if !blocked && step > 0.0 {
                             let lat = -l.clamp(-step, step);
                             nb.x += dx * step - dy * lat;
@@ -926,13 +1223,26 @@ impl Sim {
                     }
                     self.boxes[i] = nb;
                 }
-                Some(Floor::Bin { idx }) => {
+                (None, Some(Floor::Bin { idx })) => {
                     let m = if b.mat == Mat::Metal { 1 } else { 0 };
                     self.bins[idx][m] = self.bins[idx][m].saturating_add(1);
                     let sz = (b.size as usize).min(2);
                     self.bin_sizes[idx][sz] = self.bin_sizes[idx][sz].saturating_add(1);
                     self.boxes[i].state = BoxState::ToBin(idx);
                     self.boxes[i].t = 0.0;
+                }
+                (None, Some(Floor::Pal { idx })) if self.pals[idx].n < PAL_CAP && self.pals[idx].evac <= 0.0 => {
+                    // Posée sur la palette : 2 × 2 places
+                    let k = self.pals[idx].n as usize;
+                    self.pals[idx].n += 1;
+                    let (px, py) = lay.pals[idx];
+                    let o = [(-0.22, -0.22), (0.22, -0.22), (-0.22, 0.22), (0.22, 0.22)][k.min(3)];
+                    let bb = &mut self.boxes[i];
+                    bb.state = BoxState::Stacked(idx);
+                    bb.x = px as f32 + 0.5 + o.0;
+                    bb.y = py as f32 + 0.5 + o.1;
+                    bb.z = 0.25;
+                    bb.t = 0.0;
                 }
                 _ => {
                     self.lost = self.lost.saturating_add(1);
@@ -950,7 +1260,8 @@ impl Sim {
             let (dx, dy) = c.d.v();
             let (bx, by) = (c.x as f32 + 0.5 + dx * 0.5, c.y as f32 + 0.5 + dy * 0.5);
             for b in self.boxes.iter_mut() {
-                if b.state != BoxState::On {
+                // Les vérins sont au sol : ils ne touchent pas les caisses des convoyeurs en hauteur.
+                if b.state != BoxState::On || b.z > DECK0 + 0.5 {
                     continue;
                 }
                 let (rx, ry) = (b.x - bx, b.y - by);
@@ -967,6 +1278,12 @@ impl Sim {
         for b in self.boxes.iter_mut() {
             match b.state {
                 BoxState::On => {}
+                BoxState::Stacked(k) => {
+                    // Évacuation : la palette part en glissant
+                    if self.pals[k].evac > 0.0 {
+                        b.t = 1.0 - self.pals[k].evac / PAL_TIME;
+                    }
+                }
                 BoxState::ToBin(idx) => {
                     b.t += dt;
                     let (tx, ty) = (lay.bins[idx].0 as f32 + 0.5, lay.bins[idx].1 as f32 + 0.5);
@@ -983,39 +1300,48 @@ impl Sim {
                 }
             }
         }
-        self.boxes.retain(|b| b.state == BoxState::On || b.t < 1.2);
-        // Arrivées de caisses : une nouvelle dès que la case devant est libre.
-        for (k, (c, kind, size)) in lay.srcs.iter().enumerate() {
+        self.boxes.retain(|b| matches!(b.state, BoxState::On | BoxState::Stacked(_)) || b.t < 1.2);
+        // Arrivées de caisses : selon la cadence, si l'automate l'autorise et sans dépasser le maximum.
+        for k in 0..lay.srcs.len() {
+            let def = lay.srcs[k];
+            let c = def.c;
             let (sx, sy) = c.d.step();
             let (tx, ty) = (c.x + sx, c.y + sy);
-            let ok = matches!(lay.floor_at(tx, ty), Some(Floor::Belt { .. }));
+            let ok = self.deck(lay, tx, ty).map(|(h, ready)| ready && (h - DECK0).abs() < 0.05).unwrap_or(false);
             let (fx, fy) = (tx as f32 + 0.5, ty as f32 + 0.5);
             let free = !self.boxes.iter().any(|b| b.state == BoxState::On && (b.x - fx).abs() < 1.2 && (b.y - fy).abs() < 1.2);
-            if ok && free && self.boxes.len() < MAX_BOXES {
+            let manual = self.drop_req[k];
+            let allowed = (!def.named || self.src_on.get(k).copied().unwrap_or(false)) && (def.max == 0 || self.src_count[k] < def.max);
+            if ok && free && self.boxes.len() < MAX_BOXES && (allowed || manual) {
                 self.src_timers[k] += dt;
-                if self.src_timers[k] >= 1.0 {
+                if self.src_timers[k] >= self.src_next[k] || manual {
                     self.src_timers[k] = 0.0;
-                    let mat = match kind {
+                    self.drop_req[k] = false;
+                    if !manual {
+                        self.src_count[k] = self.src_count[k].saturating_add(1);
+                    }
+                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let r01 = ((self.rng >> 8) & 0xffff) as f32 / 65_535.0;
+                    self.src_next[k] = (def.every as f32 + def.rand as f32 * r01) / 1000.0;
+                    let mat = match def.kind {
                         SrcKind::Carton => Mat::Carton,
                         SrcKind::Metal => Mat::Metal,
                         SrcKind::Mix => {
                             self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                            if (self.rng >> 16) & 1 == 1 {
-                                Mat::Metal
-                            } else {
-                                Mat::Carton
-                            }
+                            if (self.rng >> 16) & 1 == 1 { Mat::Metal } else { Mat::Carton }
                         }
                     };
-                    let size = if *size >= 3 {
+                    let size = if def.size >= 3 {
                         self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                         ((self.rng >> 20) % 3) as u8
                     } else {
-                        *size
+                        def.size
                     };
-                    self.boxes.push(Crate { x: fx, y: fy, z: 1.0, mat, size, state: BoxState::On, t: 0.0, vx: 0.0, vy: 0.0 });
+                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let code = 1 + ((self.rng >> 18) % 3) as u8;
+                    self.boxes.push(Crate { x: fx, y: fy, z: DECK0, mat, size, state: BoxState::On, t: 0.0, code, vx: 0.0, vy: 0.0 });
                 }
-            } else {
+            } else if !(ok && free) {
                 self.src_timers[k] = 0.0;
             }
         }

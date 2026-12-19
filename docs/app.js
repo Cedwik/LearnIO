@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.11.0', BUILD = '19/12/2026 23:31'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.12.0', BUILD = '20/12/2026 00:05'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -11,7 +11,7 @@
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
-  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 5, TANKS: 312, TF: 5 };
+  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 6, TANKS: 336, TF: 5, LIFTS: 356, TURNS: 362, PALS: 368, SRCS: 380 };
   let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
@@ -22,6 +22,7 @@
     ['variateur', 'Variateur : vitesse au potentiomètre, laser de distance', 'variateur', 'variateur'],
     ['hauteur', 'Tri par hauteur : trois tailles de caisses, cellules superposées', 'hauteur', 'hauteur'],
     ['citerne', 'Citernes : remplissage, vidange, pompe et régulation de niveau', 'citerne', 'citerne'],
+    ['machines', 'Machines : balance, lecteur de code, table tournante, ascenseur, palettiseur', 'machines', 'machines'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -65,8 +66,8 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
@@ -84,8 +85,10 @@
   function toText(sc) {
     const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
     for (const p of sc.parts) {
-      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : ''));
-      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : ''));
+      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (p.up ? ' haut' : ''));
+      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : ''));
+      else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
+      else if (p.t === 'pal') L.push('pal ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
       else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : '') + (p.lvl && p.lvl !== 'bas' && p.kind !== 'las' ? ' ' + p.lvl : ''));
@@ -107,8 +110,14 @@
       const t = line.trim().split(/\s+/);
       if (!t[0] || t[0][0] === '#') continue;
       if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
-      else if (t[0] === 'conv') sc.parts.push({ t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: t[4] ? U(t[4]) : undefined });
-      else if (t[0] === 'src') sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4], size: ['petit', 'grand', 'varie'].indexOf(t[5]) >= 0 ? t[5] : 'moyen' });
+      else if (t[0] === 'conv') { const o = t.slice(4), nm = o.find((v) => v !== 'rouleaux' && v !== 'haut'); sc.parts.push({ t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: nm ? U(nm) : undefined, rol: o.indexOf('rouleaux') >= 0, up: o.indexOf('haut') >= 0 }); }
+      else if (t[0] === 'src') {
+        const o = t.slice(5), opt = (k) => { const j = o.indexOf(k); return j >= 0 ? o[j + 1] : null; };
+        sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4], size: ['petit', 'grand', 'varie'].indexOf(t[5]) >= 0 ? t[5] : 'moyen',
+          every: n(opt('cadence')) || 1000, rand: n(opt('hasard')), max: n(opt('max')), name: opt('nom') ? U(opt('nom')) : undefined });
+      }
+      else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
+      else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
       else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]), nf: t.slice(5).indexOf('nf') >= 0, lvl: t.slice(5).indexOf('haut') >= 0 ? 'haut' : t.slice(5).indexOf('milieu') >= 0 ? 'milieu' : 'bas' });
@@ -129,14 +138,14 @@
       const g = p.y * w + p.x;
       if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i; else grid[g] = i;
     });
-    const beltAt = (x, y, d) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d;
+    const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && !!parts[grid[y * w + x]].up === !!up;
     nRuns = 0;
     parts.forEach((p, i) => {
       if (p.t !== 'conv') return;
       const v = DV[p.d];
-      if (beltAt(p.x - v[0], p.y - v[1], p.d)) return;
+      if (beltAt(p.x - v[0], p.y - v[1], p.d, p.up)) return;
       let x = p.x, y = p.y;
-      while (beltAt(x, y, p.d)) { runOf[y * w + x] = nRuns; headOf[y * w + x] = i; x += v[0]; y += v[1]; }
+      while (beltAt(x, y, p.d, p.up)) { runOf[y * w + x] = nRuns; headOf[y * w + x] = i; x += v[0]; y += v[1]; }
       nRuns++;
     });
     if (phase.length !== nRuns) phase = new Array(nRuns).fill(0);
@@ -172,7 +181,7 @@
     IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10), int: f[4] === 'W' }; });
     scene.parts.forEach((p) => { if (p.t === 'conv') delete p.name; });
     IO.forEach((d) => { if (d.kind === 'motor' && scene.parts[d.part]) scene.parts[d.part].name = d.name; });
-    indexScene(); layout(); buildTables(); buildDesk(); buildDeskList(); refreshInspector(); endFault('');
+    indexScene(); layout(); buildTables(); buildDesk(); buildSrcPanel(); buildDeskList(); refreshInspector(); endFault('');
     // Le cœur oublie les objectifs à chaque changement de scène : on les lui redonne, ou l'exercice s'arrête.
     if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
     wireKey = '';
@@ -261,7 +270,7 @@
   }
   function freeName(prefix) {
     const used = new Set(IO.map((d) => d.name).concat(scene.parts.map((p) => p.name).filter(Boolean)));
-    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE') && !used.has(prefix + n + '_CMD') && !used.has(prefix + n + '_VE')) return prefix + n;
+    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE') && !used.has(prefix + n + '_CMD') && !used.has(prefix + n + '_VE') && !used.has(prefix + n + '_M') && !used.has(prefix + n + '_EVAC')) return prefix + n;
     return prefix + '999';
   }
 
@@ -288,7 +297,9 @@
     return [u * c + v * s + scene.w / 2, -u * s + v * c + scene.h / 2];
   }
   const PV = (a, b, z) => (cam.flat ? [a * U, b * U] : [(a - b) * SX, (a + b) * SY - zz(z) * SZ]);
-  const P = (x, y, z) => { const v = V(x, y); return PV(v[0], v[1], z); };
+  let ZOFF = 0; // décalage de hauteur (pièces posées sur un convoyeur en hauteur)
+  const P = (x, y, z) => { const v = V(x, y); return PV(v[0], v[1], z + ZOFF); };
+  const UPZ = 1.2; // un étage
   const dk = (x, y) => { const v = V(x, y); return v[0] + v[1]; }; // profondeur : plus c'est grand, plus c'est devant
   let view = { scale: 1, minX: 0, minY: 0, dpr: 1 };
   // Cadre de l'usine dans le dessin, pour la rotation et l'inclinaison actuelles.
@@ -421,23 +432,51 @@
     // Couche du sol : dans l'ordre de profondeur
     const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd');
     floorParts.sort((a, b) => dk(parts[a].x + 0.5, parts[a].y + 0.5) - dk(parts[b].x + 0.5, parts[b].y + 0.5));
-    let kPush = 0, kBin = 0, kTank = 0;
-    const pushIdx = {}, binIdx = {}, tankIdx = {};
-    parts.forEach((p, i) => { if (p.t === 'push') pushIdx[i] = kPush++; if (p.t === 'bin') binIdx[i] = kBin++; if (p.t === 'tank') tankIdx[i] = kTank++; });
+    let kPush = 0, kBin = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
+    const pushIdx = {}, binIdx = {}, tankIdx = {}, liftIdx = {}, turnIdx = {}, palIdx = {};
+    parts.forEach((p, i) => { if (p.t === 'push') pushIdx[i] = kPush++; if (p.t === 'bin') binIdx[i] = kBin++; if (p.t === 'tank') tankIdx[i] = kTank++; if (p.t === 'lift') liftIdx[i] = kLift++; if (p.t === 'turn') turnIdx[i] = kTurn++; if (p.t === 'pal') palIdx[i] = kPal++; });
     for (const i of floorParts) {
       const p = parts[i], x = p.x, y = p.y, cx = x + 0.5, cy = y + 0.5;
       if (p.t === 'conv') {
         const d = DV[p.d], q = [-d[1], d[0]], run = runOf[y * w + x];
         const mi = ioIndex(parts[headOf[y * w + x]] ? parts[headOf[y * w + x]].name : '');
-        box3(x, y, x + 1, y + 1, 0, 1, C_CONV);
+        if (p.up) { // en hauteur : quatre pieds, puis la bande un étage plus haut
+          for (const [a2, b2] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + UPZ - 0.3], '#5f6873', 3);
+          ZOFF = UPZ;
+        }
+        box3(x, y, x + 1, y + 1, p.up ? 0.7 : 0, 1, C_CONV);
         const col = runSpeed(run) > 0.01 ? '#b98a2c' : '#465160';
-        for (let s = 0; s < 2; s++) {
+        if (p.rol) { // rouleaux : 4 rouleaux fixes qui s'allument quand le tronçon tourne
+          for (let s = 0; s < 4; s++) { const a = -0.375 + s * 0.25, px = cx + d[0] * a, py = cy + d[1] * a; seg([px - q[0] * 0.44, py - q[1] * 0.44, 1], [px + q[0] * 0.44, py + q[1] * 0.44, 1], col === '#465160' ? '#8f9aa7' : col, 4); }
+        } else for (let s = 0; s < 2; s++) {
           const a = (((phase[run] || 0) + s * 0.5) % 1) - 0.5;
           const px = cx + d[0] * a, py = cy + d[1] * a;
           seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
         }
         if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
         if (headOf[y * w + x] === i && p.name) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi), flat: true }); }
+        ZOFF = 0;
+      } else if (p.t === 'lift') {
+        const k = liftIdx[i], pos = st[ST.LIFTS + k] || 0, d = DV[p.d], deck = 1 + pos * UPZ;
+        for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + UPZ + 0.25], '#7d8793', 3);
+        const on = ioOn(ioIndex(p.name + '_M'));
+        B.push({ k: dk(cx, cy) - 0.3, f: () => { box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, deck - 0.12, deck, on ? ['#b98a2c', '#8a6a24', '#6d541d', '#e6e9ed'] : C_CONV); chevron(cx, cy, deck, d, '#e6e9ed'); } });
+        labels.push({ t: p.name + (pos <= 0.001 ? ' bas' : pos >= 0.999 ? ' haut' : ' …'), p: P(cx, cy, 1 + UPZ + 0.5), on: pos > 0.001 && pos < 0.999 });
+      } else if (p.t === 'turn') {
+        const k = turnIdx[i], a = st[ST.TURNS + k] || 0, ang = a * Math.PI / 2, d0 = DV[p.d];
+        const d = [d0[0] * Math.cos(ang) - d0[1] * Math.sin(ang), d0[0] * Math.sin(ang) + d0[1] * Math.cos(ang)];
+        box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 0.7, ['#3d4754', '#2f3742', '#262d36']);
+        const corner = (sa, sb) => [cx + (d[0] * sa - d[1] * sb) * 0.47, cy + (d[1] * sa + d[0] * sb) * 0.47, 1];
+        const on = ioOn(ioIndex(p.name + '_M'));
+        quad([corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], on ? '#6d541d' : '#2f3742', '#8f9aa7');
+        chevron(cx, cy, 1, d, a <= 0.001 || a >= 0.999 ? '#e6e9ed' : '#f2b53a');
+        labels.push({ t: p.name + (a <= 0.001 ? ' A' : a >= 0.999 ? ' B' : ' …'), p: P(cx, cy, 1.6), on: a > 0.001 && a < 0.999 });
+      } else if (p.t === 'pal') {
+        const k = palIdx[i], n = Math.round(st[ST.PALS + k * 2] || 0), ev = st[ST.PALS + k * 2 + 1] || 0;
+        ctx.globalAlpha = 1 - ev;
+        box3(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 0.22, ['#b88a4a', '#8a6634', '#6e5129', '#5c4422']);
+        ctx.globalAlpha = 1;
+        labels.push({ t: p.name + ' ' + n + '/4', p: P(cx, cy, 1.4), on: n >= 4, bad: false });
       } else if (p.t === 'src') {
         box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, C_SRC);
         chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed');
@@ -487,6 +526,14 @@
       if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd') return;
       const host = parts[grid[p.y * w + p.x]];
       if (!host || host.t !== 'conv') return;
+      const dz = host.up ? UPZ : 0, B0 = B.length, L0 = labels.length;
+      ZOFF = dz;
+      overlay(p, host);
+      ZOFF = 0;
+      if (dz) for (let j = B0; j < B.length; j++) { const f0 = B[j].f; B[j].f = () => { ZOFF = dz; f0(); ZOFF = 0; }; }
+      void L0;
+    });
+    function overlay(p, host) {
       const d = DV[host.d], q = [-d[1], d[0]];
       const ex = p.x + 0.5 + d[0] * 0.5, ey = p.y + 0.5 + d[1] * 0.5;
       const on = ioOn(ioIndex(p.name));
@@ -498,6 +545,22 @@
           box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, faultOn ? ['#ff6b5e', '#c0443a', '#99352d', '#0c0f12'] : ['#d9a43a', '#a87c22', '#8a6519', '#0c0f12']);
         } });
         labels.push({ t: p.name + ' ' + (faultOn ? 'DÉFAUT' : Math.round(vit * 100) + ' %'), p: P(bx, by, 2.15), on: running && !faultOn, bad: faultOn });
+        return;
+      }
+      if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
+        const v = ioVal(ioIndex(p.name)), cxx = p.x + 0.5, cyy = p.y + 0.5;
+        if (p.kind === 'bal') { // plateau de pesée sous la bande, et son afficheur
+          B.push({ k: dk(cxx, cyy) - 0.6, f: () => quad([[cxx - 0.46, cyy - 0.46, 1.02], [cxx + 0.46, cyy - 0.46, 1.02], [cxx + 0.46, cyy + 0.46, 1.02], [cxx - 0.46, cyy + 0.46, 1.02]], null, v > 0 ? '#4ccb7f' : '#c3cad4') });
+          labels.push({ t: p.name + ' ' + (v / 1000).toFixed(1).replace('.', ',') + ' kg', p: P(ex - q[0] * 0.55, ey - q[1] * 0.55, 1.6), on: v > 0 });
+        } else { // lecteur au-dessus de la bande, avec sa ligne de lecture
+          B.push({ k: dk(ex, ey) + 0.3, f: () => {
+            seg([ex + q[0] * 0.55, ey + q[1] * 0.55, 1], [ex + q[0] * 0.55, ey + q[1] * 0.55, 2.1], '#9aa4b2', 3);
+            seg([ex + q[0] * 0.55, ey + q[1] * 0.55, 2.1], [cxx, cyy, 2.1], '#9aa4b2', 3);
+            box3(cxx - 0.12, cyy - 0.12, cxx + 0.12, cyy + 0.12, 1.95, 2.15, ['#2b3a48', '#223040', '#1c2835']);
+            ctx.globalAlpha = 0.7; seg([cxx, cyy, 1.95], [cxx, cyy, 1.15], v > 0 ? '#4ccb7f' : '#ff6b5e', 1.5); ctx.globalAlpha = 1;
+          } });
+          labels.push({ t: p.name + ' ' + v, p: P(cxx, cyy, 2.55), on: v > 0 });
+        }
         return;
       }
       if (p.t === 'sens' && p.kind === 'las') { // laser de distance : faisceau vers l'amont
@@ -540,12 +603,18 @@
         } });
         labels.push({ t: p.name, p: P(ex - q[0] * 0.5, ey - q[1] * 0.5, 1.75), on });
       }
-    });
+    }
     // Caisses
+    const hasCode = parts.some((p) => p.t === 'sens' && p.kind === 'code');
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
       const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][code >> 1] || 0.75;
-      B.push({ k: dk(x, y), f: () => { ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - 0.42, y - 0.42, x + 0.42, y + 0.42, z, z + bh, C_BOX[m]); ctx.globalAlpha = 1; } });
+      const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, hw = stacked ? 0.2 : 0.42, hh = stacked ? bh * 0.6 : bh;
+      B.push({ k: dk(x, y), f: () => {
+        ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - hw, y - hw, x + hw, y + hw, z, z + hh, C_BOX[m]);
+        if (hasCode && num && !stacked) { const t = P(x, y, z + hh); ctx.fillStyle = '#0c0f12'; ctx.font = 'bold ' + (12 / (view.scale * cam.zoom)).toFixed(2) + 'px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(num), t[0], t[1]); }
+        ctx.globalAlpha = 1;
+      } });
     }
     B.sort((a, b) => a.k - b.k);
     for (const it of B) it.f();
@@ -592,7 +661,8 @@
     const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g], host = fp >= 0 ? parts[fp] : null, belt = !!host && host.t === 'conv';
     const r = { ok: false, t: tool, x: c.x, y: c.y, d: toolDir, host: belt ? host : null, lvl: 'bas' };
     if (tool === 'conv') r.ok = !host || belt;
-    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank') r.ok = !host;
+    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal') r.ok = !host;
+    else if (tool === 'bal' || tool === 'code') r.ok = belt && !sensAt[g].length;
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
     else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
@@ -613,6 +683,10 @@
     else if (t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[sp.d], '#e6e9ed'); }
     else if (t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
     else if (t === 'tank') drawTank(x, y, 0.5, null, bad);
+    else if (t === 'lift') { for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 2.45], bad ? '#ff6b5e' : '#7d8793', 3); box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0.88, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
+    else if (t === 'turn') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1, col(['#3d4754', '#2f3742', '#262d36', '#8f9aa7'])); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
+    else if (t === 'pal') box3(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 0.22, col(['#b88a4a', '#8a6634', '#6e5129', '#5c4422']));
+    else if ((t === 'bal' || t === 'code') && hostD) { if (t === 'bal') quad([[x + 0.04, y + 0.04, 1.02], [x + 0.96, y + 0.04, 1.02], [x + 0.96, y + 0.96, 1.02], [x + 0.04, y + 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f'); else box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835'])); }
     else if (t === 'push') {
       const d = DV[sp.d], q = [-d[1], d[0]];
       const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
@@ -643,7 +717,7 @@
     cellFrame(c.x, c.y, !p.ok, true);
     if (p.t === 'erase') return;
     ctx.globalAlpha = 0.65;
-    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' ? 'sens' : p.t, kind: p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
+    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
     ctx.globalAlpha = 1;
   }
   // Un groupe de pièces (déplacement ou collage) : plan = { specs, ok } ; chaque spec a sa case d'arrivée.
@@ -713,7 +787,7 @@
     return true;
   }
   function pastePlan(c) { return clip ? planFor(clip.map((p) => Object.assign({}, p, { x: p.x + c.x, y: p.y + c.y })), new Set()) : null; }
-  const PREFIX = (p) => (p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
   function doPaste(c) {
     const plan = pastePlan(c);
     if (!plan) return;
@@ -758,7 +832,8 @@
 
   // ---------- Tables des variables ----------
   let rows = [];
-  const KIND_TXT = { tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
+  const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
+    pfull: 'Palette pleine (4 caisses)', pn: 'Caisses sur la palette', lm: "Bande de l'ascenseur", lup: "Monter l'ascenseur (0 : descendre)", tm: 'Bande de la table tournante', trot: 'Tourner en position B (0 : position A)', pevac: 'Évacuer la palette', srcon: 'Autoriser les arrivées de caisses', tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
     dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
@@ -870,6 +945,28 @@
   const okColor = (c) => (COLORS.includes(c) ? c : 'blanc');
   const potVals = {};
   let disps = [];
+  // Panneau des arrivées de caisses (en simulation) : réglages en marche, compteur, bouton « une caisse ».
+  let srcCounts = [];
+  function buildSrcPanel() {
+    const box = $('srcPanel'); box.textContent = ''; srcCounts = [];
+    const srcs = scene.parts.filter((q) => q.t === 'src');
+    box.hidden = !srcs.length;
+    if (!srcs.length) return;
+    const det = mk('details'); det.open = store.get('learnio.arrivees.ouvert') === '1';
+    det.addEventListener('toggle', () => store.set('learnio.arrivees.ouvert', det.open ? '1' : '0'));
+    const sm = mk('summary', null, srcs.length > 1 ? 'Arrivées de caisses (' + srcs.length + ')' : 'Arrivée de caisses'); det.appendChild(sm);
+    srcs.forEach((p, k) => {
+      const card = mk('div', 'srccard'), head = mk('div', 'row');
+      const cnt = mk('span', 'sub mono', '0 sortie'); srcCounts.push(cnt);
+      const one = mk('button', null, 'Une caisse'); one.dataset.src = 'drop'; one.setAttribute('aria-label', 'Faire tomber une caisse, arrivée ' + (k + 1));
+      one.addEventListener('click', () => X.drop_box(k));
+      head.append(mk('b', null, 'Arrivée ' + (k + 1) + ' · ' + ({ carton: 'carton', metal: 'métal', mix: 'mélange' }[p.kind] || '') + (p.name ? ' · commandée par ' + p.name : '')), cnt, one);
+      card.appendChild(head);
+      srcControls(card, p, k, false);
+      det.appendChild(card);
+    });
+    box.appendChild(det);
+  }
   function buildDesk() {
     $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = [];
     let nb = 0, np = 0;
@@ -921,7 +1018,8 @@
 
   // ---------- Éditeur ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
-    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'], ['erase', 'Gomme', '#ff6b5e']];
+    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'sel', toolDir = 'E';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
@@ -975,7 +1073,7 @@
     }
     return null;
   }
-  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne' };
+  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
     const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
@@ -1008,12 +1106,20 @@
         if (dragging && from) { const pf = parts[grid[from.y * w + from.x]]; if (pf && pf.t === 'conv') pf.d = d; }
         if (fp >= 0) parts[fp].d = d; else parts.push({ t: 'conv', x: c.x, y: c.y, d });
       });
-    } else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank') {
+    } else if (tool === 'bal' || tool === 'code') {
+      if (dragging) return;
+      if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
+      if (sensAt[g].length) { edMsg('Une balance ou un lecteur de code se pose seul sur sa case.', true); return; }
+      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'bal' ? 'POIDS' : 'CODE'), lvl: 'bas' }); sel = parts.length - 1; });
+    } else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal') {
       if (dragging) return;
       if (fp >= 0) return occupied();
       if (tool === 'tank' && parts.filter((q) => q.t === 'tank').length >= 4) { edMsg('Quatre citernes au maximum.', true); return; }
+      if ((tool === 'lift' || tool === 'turn' || tool === 'pal') && parts.filter((q) => q.t === tool).length >= 6) { edMsg('Six au maximum de chaque machine.', true); return; }
       edit(() => {
         if (tool === 'src') parts.push({ t: 'src', x: c.x, y: c.y, d: toolDir, kind: 'carton' });
+        else if (tool === 'lift' || tool === 'turn') parts.push({ t: tool, x: c.x, y: c.y, d: toolDir, name: freeName(tool === 'lift' ? 'ASC' : 'TT') });
+        else if (tool === 'pal') parts.push({ t: 'pal', x: c.x, y: c.y, name: freeName('PAL') });
         else if (tool === 'tank') parts.push({ t: 'tank', x: c.x, y: c.y, name: freeName('CUVE') });
         else if (tool === 'bin') parts.push({ t: 'bin', x: c.x, y: c.y });
         else parts.push({ t: 'push', x: c.x, y: c.y, d: toolDir, name: freeName('V') });
@@ -1221,6 +1327,31 @@
     box.textContent = '';
     opts.forEach(([v, t]) => { const b = mk('button', null, t); b.dataset.v = v; b.setAttribute('aria-pressed', String(v === cur)); b.addEventListener('click', () => { if (v !== cur) pick(v); }); box.appendChild(b); });
   }
+  // Réglages d'une arrivée de caisses : cadence, part au hasard, maximum, commande par l'automate.
+  // En simulation, ils s'appliquent tout de suite au cœur, sans recharger l'usine.
+  const EVERY = [['500', '0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['3000', '3 s'], ['5000', '5 s'], ['10000', '10 s']];
+  const RAND = [['0', 'Fixe'], ['1000', '+ 0 à 1 s'], ['3000', '+ 0 à 3 s'], ['5000', '+ 0 à 5 s']];
+  const MAXS = [['0', 'Sans limite'], ['1', '1'], ['5', '5'], ['10', '10'], ['20', '20']];
+  function srcControls(box, p, k, inEdit) {
+    const row = (label, opts2, cur, key) => {
+      const r = mk('div', 'row'), c = mk('div', 'chips'); c.dataset.src = key; r.append(mk('span', 'lbl', label), c); box.appendChild(r);
+      chips(c, opts2, cur, (v) => {
+        const n = parseInt(v, 10);
+        if (inEdit) { if (edit(() => { p[key] = n; })) refreshInspector(); return; }
+        const nv = { every: p.every || 1000, rand: p.rand || 0, max: p.max || 0 }; nv[key] = n;
+        if (X.set_source(k, nv.every, nv.rand, nv.max)) { p[key] = n; const t = toText(scene); store.set(K_SCENE, t); $('sceneText').value = t; buildSrcPanel(); }
+      });
+    };
+    row('Cadence', EVERY, String(p.every || 1000), 'every');
+    row('Hasard', RAND, String(p.rand || 0), 'rand');
+    row('Maximum', MAXS, String(p.max || 0), 'max');
+    if (inEdit) {
+      const r = mk('div', 'row'), l = mk('label', 'chk'), c = mk('input'); c.type = 'checkbox'; c.checked = !!p.name; c.dataset.src = 'named';
+      l.append(c, document.createTextNode(" Commandée par l'automate (sortie à 1 pour laisser venir les caisses)"));
+      c.addEventListener('change', () => { if (edit(() => { p.name = c.checked ? freeName('ARR') : undefined; })) refreshInspector(); });
+      r.appendChild(l); box.appendChild(r);
+    }
+  }
   function refreshInspector() {
     const box = $('insp'), list = selection(), p = list.length === 1 ? scene.parts[list[0]] : null;
     if (mode !== 'edit' || (!list.length && !clip)) { box.hidden = true; return; }
@@ -1228,21 +1359,22 @@
     $('selPaste').hidden = !clip; $('selCopy').hidden = $('selDup').hidden = $('inspDel').hidden = !list.length;
     $('inspRot').hidden = !list.some((i) => scene.parts[i].d);
     for (const id of ['inspNameRow', 'inspKindRow', 'inspLvlRow', 'inspNfRow']) $(id).hidden = true;
-    $('inspNote').textContent = '';
+    $('inspNote').textContent = ''; $('inspExtra').textContent = '';
     if (!list.length) { $('inspType').textContent = 'Presse-papiers : ' + clip.length + (clip.length > 1 ? ' pièces' : ' pièce'); return; }
     if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
     const g = p.y * scene.w + p.x;
     let type = TYPE_TXT[p.t] || '';
-    if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique';
+    const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code');
+    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank';
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
     if (named) {
       $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
       $('inspNameRow').firstChild.textContent = p.t === 'conv' ? 'Nom du moteur (tout le tronçon)' : 'Nom dans le programme';
     }
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
-      : p.t === 'sens' ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
+      : p.t === 'sens' && !meas ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
       : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']] : [];
     $('inspKindRow').hidden = !opts.length;
@@ -1251,15 +1383,26 @@
       if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop'; else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
     }) && refreshInspector());
     const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
-      : p.t === 'sens' && p.kind !== 'las' ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
+      : p.t === 'sens' && p.kind !== 'las' && !meas ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
       : p.t === 'tank' ? [['grav', 'Par gravité'], ['pompe', 'Avec pompe']] : [];
     $('inspLvlRow').hidden = !lo.length;
     $('inspLvlLbl').textContent = p.t === 'src' ? 'Taille' : p.t === 'tank' ? 'Vidange' : 'Hauteur';
     if (lo.length) chips($('inspLvl'), lo, p.t === 'src' ? (p.size || 'moyen') : p.t === 'tank' ? (p.pump ? 'pompe' : 'grav') : (p.lvl || 'bas'), (v) => edit(() => { if (p.t === 'src') p.size = v; else if (p.t === 'tank') p.pump = v === 'pompe'; else p.lvl = v; }) && refreshInspector());
-    $('inspNfRow').hidden = !((p.t === 'sens' && p.kind !== 'las') || p.t === 'tank');
+    $('inspNfRow').hidden = !((p.t === 'sens' && p.kind !== 'las' && !meas) || p.t === 'tank');
     $('inspNfRow').querySelector('label').lastChild.textContent = p.t === 'tank' ? 'Consommation variable : le débit de sortie change tout seul' : 'Contact inversé (NF) : à 1 quand il ne voit rien';
     $('inspNf').checked = p.t === 'tank' ? !!p.conso : !!p.nf;
-    $('inspNote').textContent = p.t === 'tank' ? 'Entrées : ' + p.name + '_NB (au-dessus de 10 %), ' + p.name + '_NH (au-dessus de 90 %), ' + p.name + '_NIV (0 à 27648). Sorties : ' + p.name + '_VE et ' + p.name + '_VS' + (p.prop ? ' (0 à 27648 = fermée à grande ouverte)' : '') + (p.pump ? ', ' + p.name + '_P (pompe)' : '') + '. 1000 litres ; entrée 50 l/s, sortie 35 l/s.'
+    // Réglages propres à certaines pièces
+    const ex = $('inspExtra');
+    const chipRow2 = (label, opts2, cur, pick) => { const r = mk('div', 'row'), c = mk('div', 'chips'); r.append(mk('span', 'lbl', label), c); chips(c, opts2, cur, pick); ex.appendChild(r); return r; };
+    if (p.t === 'conv') {
+      chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
+      chipRow2('Hauteur', [['sol', 'Au sol'], ['haut', 'En hauteur']], p.up ? 'haut' : 'sol', (v) => edit(() => { p.up = v === 'haut'; }) && refreshInspector());
+    } else if (p.t === 'src') srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
+    $('inspNote').textContent = meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
+      : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur en hauteur ; 2 s de course.'
+      : p.t === 'turn' ? 'Sorties : ' + p.name + '_TOURNE (1 vers la position B, un quart de tour) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_A et ' + p.name + '_B. 1 s pour tourner.'
+      : p.t === 'pal' ? 'Reçoit 4 caisses. Entrées : ' + p.name + '_PLEINE et ' + p.name + '_N (nombre de caisses). Sortie : ' + p.name + '_EVAC (évacue la palette, 2 s). Palette pleine : les caisses attendent sur le convoyeur.'
+      : p.t === 'tank' ? 'Entrées : ' + p.name + '_NB (au-dessus de 10 %), ' + p.name + '_NH (au-dessus de 90 %), ' + p.name + '_NIV (0 à 27648). Sorties : ' + p.name + '_VE et ' + p.name + '_VS' + (p.prop ? ' (0 à 27648 = fermée à grande ouverte)' : '') + (p.pump ? ', ' + p.name + '_P (pompe)' : '') + '. 1000 litres ; entrée 50 l/s, sortie 35 l/s.'
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.'
       : p.t === 'sens' && p.kind !== 'las' ? 'Basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' : '';
@@ -1467,6 +1610,11 @@
     tve: ["La vanne d'entrée {n} reste fermée alors qu'elle est commandée (vanne bloquée ou bobine coupée).", "La vanne d'entrée {n} reste ouverte, même commande à 0 (vanne bloquée ouverte)."],
     tvs: ['La vanne de sortie {n} reste fermée alors qu\'elle est commandée.', 'La vanne de sortie {n} reste ouverte, même commande à 0.'],
     tp: ['La pompe {n} ne démarre pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'La pompe {n} tourne en permanence (contacteur collé).'],
+    lbas: ["Le capteur {n} reste à 0 : l'automate ne voit plus l'ascenseur en bas.", "Le capteur {n} reste à 1, même ascenseur en haut."],
+    lhaut: ["Le capteur {n} reste à 0 : l'automate ne voit plus l'ascenseur en haut.", "Le capteur {n} reste à 1, même ascenseur en bas."],
+    lup: ["L'ascenseur {n} ne monte pas alors que sa sortie est à 1 (moteur ou frein).", "L'ascenseur {n} reste en haut, même sortie à 0."],
+    trot: ['La table {n} ne tourne pas alors que sa sortie est à 1.', 'La table {n} reste tournée, même sortie à 0.'],
+    pevac: ["La palette {n} n'est pas évacuée alors que la sortie est à 1.", ''],
   };
   const fExplain = () => (FTXT[IO[fault.i].kind] || ['', ''])[fault.kind - 1].replace('{n}', IO[fault.i].name.replace(/_CMD$/, ''));
   function fScore() { $('fScore').textContent = fTotal ? 'Pannes trouvées : ' + fFound + ' sur ' + fTotal + '.' : ''; }
@@ -1484,7 +1632,7 @@
     const i = cand[Math.floor(Math.random() * cand.length)];
     const k = IO[i].kind;
     // Le plus souvent « ne répond plus » ; parfois « resté collé ».
-    const kind = (k === 'btn' || k === 'dcmd' || Math.random() < 0.7) ? 1 : 2;
+    const kind = (k === 'btn' || k === 'dcmd' || k === 'pevac' || Math.random() < 0.7) ? 1 : 2;
     fault = { i, kind }; fTries = 0; fTotal++;
     X.set_fault(i, kind);
     $('fPlay').hidden = false; $('fNew').textContent = 'Changer de panne';
@@ -2090,6 +2238,7 @@
       }
       if (g.br.length > 1) lbr.appendChild(mk('i', 'ljoin'));
       const coil = target(mk('button', 'lcoil' + (ladSel && ladSel.coil && ladSel.k === k ? ' sel' : '') + (g.coil.n ? '' : ' bad')), 'coil', k, null, null, 'Bobine ' + (g.coil.n || 'sans nom') + ', réseau ' + (k + 1));
+      coil.dataset.lk = k;
       coil.append(mk('span', 'mono lnm', (g.coil.n || '?') + (g.coil.t === 'TON' ? ' ' + g.coil.ms + ' ms' : '')), symCoil(g.coil.t));
       coil.addEventListener('click', () => { if (ladSkip) return; if (ladTool && !isCT(ladTool)) ladPut(ladTool, { d: 'coil', k }); else { ladSel = { k, coil: true }; renderLadEd(); } });
       lr.append(lbr, mk('i', 'lwire'), coil);
@@ -2102,6 +2251,40 @@
     nw.addEventListener('click', () => { if (ladSkip) return; ladPut(ladTool || 'no', { d: 'new' }); });
     box.appendChild(nw);
     $('ladAdd').disabled = lad.rungs.length >= 40;
+  }
+  // En direct dans l'éditeur : si le schéma est celui qui tourne, contacts passants et bobines à 1 s'allument en vert.
+  let ladLiveKey = '', ladLiveOk = false;
+  function ladLive(st) {
+    const box = $('ladEd');
+    const key = JSON.stringify(lad) + '|' + loadedSrc.length + '|' + loadedSrc.slice(0, 200);
+    if (key !== ladLiveKey) { ladLiveKey = key; const r = ladToScl(); ladLiveOk = mode === 'sim' && !!r.text && r.text === loadedSrc; }
+    const live = ladLiveOk && mode === 'sim';
+    $('ladLiveNote').hidden = !live;
+    if (!live) { box.querySelectorAll('.lc.on,.lcoil.on').forEach((e) => e.classList.remove('on')); return; }
+    // Valeurs : entrées/sorties de la scène, puis variables internes du programme
+    const B2 = {}, N2 = {};
+    IO.forEach((d, i) => { if (d.int) N2[d.name] = st[ST.IO + i]; else B2[d.name] = st[ST.IO + i] > 0.5; });
+    X.vars_dump();
+    out().split('\n').forEach((l) => {
+      const f = l.split('\t'); if (f.length < 3) return;
+      if (f[1] === 'BOOL') B2[f[0]] = f[2] === '1';
+      else if (f[1] === 'INT') N2[f[0]] = parseInt(f[2], 10) || 0;
+      else { const q = /Q=(\d)/.exec(f[2]), et = /(?:ET|CV)=(-?\d+)/.exec(f[2]); B2[f[0] + '.Q'] = !!(q && q[1] === '1'); if (et) N2[f[0] + (/CV=/.test(f[2]) ? '.CV' : '.ET')] = parseInt(et[1], 10); }
+    });
+    const num = (v) => (/^-?[0-9]+$/.test(v) ? parseInt(v, 10) : N2[v] || 0);
+    const cmpOk = (c) => { const a = num(c.a), b = num(c.b); return c.op === '=' ? a === b : c.op === '<>' ? a !== b : c.op === '<' ? a < b : c.op === '>' ? a > b : c.op === '<=' ? a <= b : a >= b; };
+    box.querySelectorAll('.lc').forEach((el) => {
+      const L = { k: +el.dataset.k, b: +el.dataset.b, c: +el.dataset.c };
+      if (el.dataset.gb != null) { L.gb = +el.dataset.gb; L.gc = +el.dataset.gc; }
+      let c = null; try { c = ladList(L)[ladIdx(L)]; } catch (e) { c = null; }
+      if (!c) return;
+      const pass = c.cmp ? cmpOk(c.cmp) : c.e ? false : (!!B2[c.n]) !== !!c.neg;
+      el.classList.toggle('on', pass);
+    });
+    box.querySelectorAll('.lcoil').forEach((el) => {
+      const g = lad.rungs[+el.dataset.lk]; if (!g) return;
+      el.classList.toggle('on', BLOCKS.indexOf(g.coil.t) >= 0 ? !!B2[g.coil.n + '.Q'] : !!B2[g.coil.n]);
+    });
   }
   // Les traits verticaux relient le fil de la première ligne à celui de la dernière (fil à 52 px du haut d'une ligne).
   function ladJoins(card) {
@@ -2666,8 +2849,15 @@
       if (next && !document.fullscreenElement && el.requestFullscreen) { const pr = el.requestFullscreen(); fsReal = true; if (pr && pr.catch) pr.catch(() => { fsReal = false; }); }
       else if (!next && document.fullscreenElement && document.exitFullscreen) { const pr = document.exitFullscreen(); if (pr && pr.catch) pr.catch(() => {}); }
     } catch (e) { fsReal = false; }
+    // Programme en plein écran : le pupitre vient avec, pour piloter l'usine sans quitter le programme.
+    const desk = $('desk'), slot = $('fsDeskSlot');
+    if (!deskHome) deskHome = { parent: desk.parentNode, next: desk.nextSibling };
+    if (next === 'panel' && desk.parentNode !== slot) slot.appendChild(desk);
+    else if (next !== 'panel' && desk.parentNode === slot) deskHome.parent.insertBefore(desk, deskHome.next);
+    slot.hidden = next !== 'panel';
     layout(); wireKey = ''; window.scrollTo(0, 0);
   }
+  let deskHome = null;
   $('fsScene').addEventListener('click', () => setFull('scene'));
   $('fsPanel').addEventListener('click', () => setFull('panel'));
   document.addEventListener('fullscreenchange', () => {
@@ -2703,13 +2893,14 @@
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
       fast = now;
-      if (!$('tab-lad').hidden) renderLadder();
+      if (!$('tab-lad').hidden) { if (!$('ladEdit').hidden) ladLive(st); else renderLadder(); }
       grafLive(); // aussi pour le pupitre, même onglet fermé
       if (!$('tab-exo').hidden) exoLive();
       if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();
     }
     if (now - slow > 200) { // les panneaux : 5 fois par seconde suffisent
+      srcCounts.forEach((el, k) => { const n = Math.round(st[ST.SRCS + k] || 0), t = n + (n > 1 ? ' sorties' : ' sortie'); if (el.textContent !== t) el.textContent = t; });
       slow = now;
       $('cSorted').textContent = Math.round(st[3]);
       $('cLost').textContent = Math.round(st[4]);

@@ -1,0 +1,41 @@
+// Machines : balance, lecteur de code, table tournante, ascenseur, palettiseur.
+// Les caisses portent un code (1, 2 ou 3). Code 1 : vers la palette (table en position B).
+// Codes 2 et 3 : tout droit, puis l'ascenseur les monte sur le convoyeur du haut, jusqu'au bac.
+
+VAR
+  marche : BOOL;
+  dest1 : BOOL;     // la caisse qui arrive va sur la palette
+  arrive : BOOL;    // une caisse vient d'entrer dans l'ascenseur
+  monte : BOOL;
+  f_asc : F_TRIG;
+  t_asc : TON;
+  t_haut : TON;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Arrivée des caisses commandée par l'automate
+ARR := marche;
+M1 := marche; M2 := marche; M3 := marche; M4 := marche;
+
+// Le lecteur de code décide où va la caisse
+IF CODE > 0 THEN dest1 := CODE = 1; END_IF;
+TT1_TOURNE := dest1;
+TT1_M := marche AND (TT1_A OR TT1_B);   // la bande ne tourne qu'en fin de course
+
+// Ascenseur : la caisse quitte la cellule S_ASC (front descendant), on attend qu'elle soit au bout, on monte
+f_asc(CLK := S_ASC);
+IF f_asc.Q THEN arrive := TRUE; END_IF;
+t_asc(IN := arrive AND ASC1_BAS, PT := T#800ms);
+IF t_asc.Q THEN monte := TRUE; arrive := FALSE; END_IF;
+t_haut(IN := ASC1_HAUT, PT := T#2s);    // 2 s en haut pour pousser la caisse sur le convoyeur
+IF t_haut.Q THEN monte := FALSE; END_IF;
+ASC1_MONTE := monte;
+ASC1_M := marche AND (ASC1_BAS OR ASC1_HAUT);
+
+// Palette pleine : on l'évacue
+PAL1_EVAC := PAL1_PLEINE;
+
+H1 := marche;
+AFF_POIDS := POIDS;      // en grammes

@@ -82,10 +82,11 @@ function build() {
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2c333d })));
   // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
-  const dirAt = {}, vfdAt = {};
-  sc.parts.forEach((p) => { if (p.t === 'conv') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
+  const dirAt = {}, vfdAt = {}, upAt = {};
+  sc.parts.forEach((p) => { if (p.t === 'conv') { dirAt[p.x + ',' + p.y] = p.d; if (p.up) upAt[p.x + ',' + p.y] = true; } if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
+  const UP = 1.2 * BELT; // un étage
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
-  let kPush = 0, kTank = 0;
+  let kPush = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
   const slatMat = mat(0x8a95a3, { roughness: 0.6 });
   const M = {
     src: mat(0x2b3f57), srcDark: mat(0x0f1216), bin: mat(0x2b3a48, { side: THREE.DoubleSide }), post: mat(0x9aa4b2, { metalness: 0.5, roughness: 0.4 }),
@@ -93,10 +94,18 @@ function build() {
   };
   sc.parts.forEach((p, i) => {
     if (p.x == null) return;
+    // Pièce posée sur un convoyeur en hauteur (capteur, butée...) : tout ce qu'elle ajoute monte d'un étage
+    const lift0 = p.t !== 'conv' && upAt[p.x + ',' + p.y] ? UP : 0, n0 = root.children.length, t0 = tags.length;
+    part3d(p, i);
+    if (lift0) { for (let j = n0; j < root.children.length; j++) root.children[j].position.y += lift0; for (let j = t0; j < tags.length; j++) tags[j].p.y += lift0; }
+  });
+  function part3d(p, i) {
     const [cx, cz] = cell(sc, p.x, p.y);
     const d = p.d || dirAt[p.x + ',' + p.y] || 'E', rot = ROT[d] || 0, dv = DV[d] || [1, 0], q = [-dv[1], dv[0]];
     if (p.t === 'conv') {
-      const o = models.conv.clone(true); o.position.set(cx, 0, cz); o.rotation.y = rot; root.add(o);
+      const o = models.conv.clone(true); o.position.set(cx, p.up ? UP : 0, cz); o.rotation.y = rot; root.add(o);
+      if (p.up) for (const [a2, b2] of [[-0.42, -0.36], [0.42, -0.36], [-0.42, 0.36], [0.42, 0.36]]) o.add(mesh(geoBox(0.05, UP, 0.05), M.post, a2, -UP / 2, b2)); // pieds
+      if (p.rol) { for (let k = 0; k < 4; k++) { const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 12), M.post); r2.rotation.x = Math.PI / 2; r2.position.set(-0.375 + k * 0.25, BELT + 0.02, 0); o.add(r2); } }
       // Un seul moteur par tronçon : sur la case de tête (celle qui porte le nom du moteur), ou sous un variateur.
       const mot = o.getObjectByName(nameOf('Moteur'));
       if (mot) mot.visible = !!p.name || vfdAt[p.x + ',' + p.y] === true;
@@ -111,7 +120,27 @@ function build() {
       // Lattes claires qui défilent sur la bande : 4 par case, au rythme réel du tapis.
       const slats = [];
       for (let k = 0; k < SLATS; k++) { const sl = mesh(geoBox(0.035, 0.004, 0.58), slatMat, 0, BELT + 0.002, 0); o.add(sl); slats.push(sl); }
-      live.push({ t: 'belt', x: p.x, y: p.y, slats });
+      if (p.rol) slats.forEach((sl) => { sl.visible = false; });
+      live.push({ t: 'belt', x: p.x, y: p.y, slats: p.rol ? [] : slats });
+    } else if (p.t === 'lift') {
+      // Ascenseur : quatre montants et un plateau à bande qui monte d'un étage
+      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; root.add(g);
+      for (const [a2, b2] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) g.add(mesh(geoBox(0.06, BELT + UP + 0.25, 0.06), M.post, a2, (BELT + UP + 0.25) / 2, b2));
+      const plat = mesh(geoBox(0.8, 0.08, 0.8), mat(0x2f3742), 0, BELT - 0.04, 0); g.add(plat);
+      live.push({ t: 'lift', k: kLift++, plat, im: ioOf(i, 'lm'), name: p.name, tg: tag(p.name, cx, BELT + UP + 0.55, cz) });
+    } else if (p.t === 'turn') {
+      // Table tournante : un socle et un plateau carré qui tourne d'un quart de tour
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, BELT - 0.06, 24), mat(0x3d4754)); base.position.set(cx, (BELT - 0.06) / 2, cz); root.add(base);
+      const top = new THREE.Group(); top.position.set(cx, BELT - 0.04, cz); root.add(top);
+      top.add(mesh(geoBox(0.9, 0.06, 0.9), mat(0x2f3742), 0, 0, 0));
+      top.add(mesh(geoBox(0.3, 0.02, 0.08), mat(0xe6e9ed), 0.2, 0.04, 0)); // flèche du sens de la bande
+      live.push({ t: 'turn', k: kTurn++, top, rot, im: ioOf(i, 'tm'), name: p.name, tg: tag(p.name, cx, BELT + 0.6, cz) });
+    } else if (p.t === 'pal') {
+      const g = new THREE.Group(); g.position.set(cx, 0, cz); root.add(g);
+      const wood = mat(0xb88a4a, { roughness: 0.9 });
+      g.add(mesh(geoBox(0.9, 0.03, 0.9), wood, 0, 0.13, 0));
+      for (const b2 of [-0.38, 0, 0.38]) g.add(mesh(geoBox(0.9, 0.1, 0.1), wood, 0, 0.06, b2));
+      live.push({ t: 'pal', k: kPal++, g, name: p.name, tg: tag(p.name, cx, 0.9, cz) });
     } else if (p.t === 'push') {
       const o = models.verin.clone(true); o.position.set(cx, 0, cz); o.rotation.y = rot; root.add(o);
       const et = o.getObjectByName(nameOf('Etage 1')), tige = o.getObjectByName(nameOf('Tige'));
@@ -128,6 +157,18 @@ function build() {
       g.add(mesh(geoBox(0.9, 0.03, 0.9), M.bin, 0, 0.015, 0));
       for (const [x, z, w, dd] of [[0, -0.435, 0.9, 0.03], [0, 0.435, 0.9, 0.03], [-0.435, 0, 0.03, 0.9], [0.435, 0, 0.03, 0.9]]) g.add(mesh(geoBox(w, 0.36, dd), M.bin, x, 0.18, z));
       root.add(g);
+    } else if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
+      const io = ioOf(i);
+      if (p.kind === 'bal') { // plateau de pesée et petit afficheur sur le côté
+        root.add(mesh(geoBox(0.96, 0.02, 0.96), mat(0x9aa4b2, { metalness: 0.6 }), cx, 0.02, cz));
+        root.add(mesh(geoBox(0.04, 0.5, 0.04), M.post, cx + q[0] * 0.48, 0.25, cz + q[1] * 0.48));
+        root.add(mesh(geoBox(0.16, 0.1, 0.06), mat(0x1c2128), cx + q[0] * 0.48, 0.55, cz + q[1] * 0.48));
+      } else { // lecteur au-dessus de la bande
+        root.add(mesh(geoBox(0.04, 1.2, 0.04), M.post, cx + q[0] * 0.45, 0.6, cz + q[1] * 0.45));
+        root.add(mesh(geoBox(0.04, 0.04, 0.45), M.post, cx + q[0] * 0.22, 1.18, cz + q[1] * 0.22).rotateY(rot));
+        root.add(mesh(geoBox(0.18, 0.1, 0.18), mat(0x2b3a48), cx, 1.12, cz));
+      }
+      live.push({ t: 'meas', io, name: p.name, bal: p.kind === 'bal', tg: tag(p.name, cx + q[0] * 0.48, p.kind === 'bal' ? 0.75 : 1.35, cz + q[1] * 0.48) });
     } else if (p.t === 'sens') {
       const ex = cx, ez = cz, y = p.kind === 'las' ? 0.85 : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
       const side = (s) => [ex + q[0] * 0.38 * s, ez + q[1] * 0.38 * s];
@@ -170,7 +211,7 @@ function build() {
       g.add(mesh(geoBox(0.04, 0.55, 0.04), M.post, 0, 0.275, 0)); root.add(g);
       live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), iv: IO.findIndex((dd) => dd.name === p.name + '_VIT'), m: box.material, name: p.name, tg: tag(p.name, ...world(g, 0, 1.18, 0).toArray()) });
     }
-  });
+  }
   // Caisses : une réserve de 24, réutilisées à chaque image
   boxes = [];
   const cm = [mat(0xd9a442, { roughness: 0.85 }), mat(0x8e9aa6, { metalness: 0.7, roughness: 0.35 })];
@@ -194,7 +235,7 @@ function update() {
     if (it.tg && (it.t === 'opt' || it.t === 'ind' || it.t === 'stop')) setTag(it.tg, it.tg.text, on(it.io) ? 'on' : '');
     if (it.t === 'belt') {
       const ph = api.beltPhase(it.x, it.y);
-      for (let k = 0; k < SLATS; k++) {
+      if (it.slats && it.slats.length === SLATS) for (let k = 0; k < SLATS; k++) {
         const p = ((k / SLATS + ph) % 1) - 0.5, sl = it.slats[k];
         sl.position.x = p; sl.visible = Math.abs(p) < 0.43; // pas de latte sur les rouleaux
       }
@@ -215,6 +256,22 @@ function update() {
       setTag(it.tg, it.name + ' ' + Math.round(v), v < 27648 ? 'on' : '');
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
+    } else if (it.t === 'lift') {
+      const pos = Math.max(0, Math.min(1, st[ST.LIFTS + it.k] || 0));
+      it.plat.position.y = BELT - 0.04 + pos * 1.2 * BELT;
+      const m = on(it.im); it.plat.material.color.setHex(m ? 0xb98a2c : 0x2f3742);
+      setTag(it.tg, it.name + (pos <= 0.001 ? ' bas' : pos >= 0.999 ? ' haut' : ' …'), pos > 0.001 && pos < 0.999 ? 'on' : '');
+    } else if (it.t === 'turn') {
+      const a = Math.max(0, Math.min(1, st[ST.TURNS + it.k] || 0));
+      it.top.rotation.y = it.rot - a * Math.PI / 2;
+      setTag(it.tg, it.name + (a <= 0.001 ? ' A' : a >= 0.999 ? ' B' : ' …'), a > 0.001 && a < 0.999 ? 'on' : on(it.im) ? 'on' : '');
+    } else if (it.t === 'pal') {
+      const n = Math.round(st[ST.PALS + it.k * 2] || 0), ev = st[ST.PALS + it.k * 2 + 1] || 0;
+      it.g.visible = ev < 0.95;
+      setTag(it.tg, it.name + ' ' + n + '/4', n >= 4 ? 'on' : '');
+    } else if (it.t === 'meas') {
+      const v = it.io >= 0 ? st[ST.IO + it.io] : 0;
+      setTag(it.tg, it.name + ' ' + (it.bal ? (v / 1000).toFixed(1).replace('.', ',') + ' kg' : v), v > 0 ? 'on' : '');
     } else if (it.t === 'tank') {
       const o = ST.TANKS + it.k * ST.TF, lvl = Math.max(0, Math.min(1, st[o] || 0)), alarm = Math.round(st[o + 4] || 0);
       if (it.liq) { it.liq.scale.y = Math.max(0.001, lvl); it.liq.visible = lvl > 0.002; }
@@ -238,6 +295,8 @@ function update() {
     m.opacity = Math.max(0, Math.min(1, st[k + 3]));
     o.visible = m.opacity > 0.02;
     o.scale.y = h;
+    const stacked = (st[k + 5] || 0) >= 16; // posée sur une palette : plus petite (2 × 2 places)
+    o.scale.x = o.scale.z = stacked ? 0.75 : 1;
     // Le cœur donne la position en cases et la hauteur en « niveaux » : 1 = posée sur la bande.
     o.position.set(st[k] - sc.w / 2, st[k + 2] * BELT + h / 2, st[k + 1] - sc.h / 2);
   }

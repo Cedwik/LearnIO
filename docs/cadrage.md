@@ -12,7 +12,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.11)
+## 2. Ce qui existe (version 0.12)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille de la taille choisie (de 4 × 4 à 24 × 16 cases) en posant des pièces, puis on la simule.
 - **Vue 3D** (bouton « Vue 3D ») : la même usine, en relief, avec les bandes qui défilent au rythme du moteur ou du variateur, les caisses qui roulent, les vérins qui poussent, les faisceaux des cellules qui changent de couleur et les bacs. Caméra libre : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Elle ne fait qu'afficher l'état calculé par le cœur ; l'édition reste en 2D. Affichage par three.js 0.187.0, chargé seulement à l'ouverture de la vue 3D.
@@ -76,7 +76,7 @@ Ce texte est entièrement vérifié par le cœur avant usage (positions, noms, d
 
 ### Le langage de l'automate simulé
 
-Un sous-ensemble du SCL : affectations (`:=`), `IF / ELSIF / ELSE / END_IF`, logique (`AND OR XOR NOT`), nombres entiers (`+ - * / MOD`, comparaisons), variables internes (`VAR ... END_VAR` : `BOOL`, `INT`), temporisation `TON` et front montant `R_TRIG`, durées `T#500ms`.
+Un sous-ensemble du SCL : affectations (`:=`), `IF / ELSIF / ELSE / END_IF`, logique (`AND OR XOR NOT`), nombres entiers (`+ - * / MOD`, comparaisons), variables internes (`VAR ... END_VAR` : `BOOL`, `INT`), temporisations `TON` et `TOF`, fronts `R_TRIG` et `F_TRIG`, compteurs `CTU` et `CTD`, durées `T#500ms`.
 
 Volontairement **sans boucle** : un cycle se termine toujours. Une erreur d'exécution (division par zéro, dépassement) met l'automate en STOP avec le voyant ERREUR, comme un vrai.
 
@@ -132,7 +132,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.9 (fait) | Première vue 3D : three.js, modèles du convoyeur et du vérin, caisses, capteurs, butées, bacs ; modèle de citerne préparé. 0.9.1 : bandes animées en 3D |
 | 0.10 (fait) | Citerne simulée (vannes tout ou rien ou proportionnelles, pompe, consommation variable, sondes basse et haute, niveau analogique, débordement, marche à sec, pannes), en 2D et en 3D, modèle et exercice 7 ; usine de 4 × 4 à 24 × 16 cases ; vue 2D qu'on fait tourner et pencher comme la 3D. Avant : 0.9.2 à 0.9.8 (étiquettes 3D, créations enregistrées, aperçu de pose, éditeur refait, groupes en parallèle dans le ladder) |
 | 0.11 (fait) | Blocs CTU, CTD, TOF et F_TRIG dans le langage (export TIA : CTU_INT, CTD_INT, TOF_TIME, F_TRIG) ; dans l'éditeur ladder : contacts front montant ┤P├, front descendant ┤N├ et comparaison, blocs TOF, CTU, CTD, reprise de ces éléments depuis le programme ; étapes GRAFCET actives affichées sur le pupitre ; commentaire modifiable pour chaque variable, repris dans l'export TIA |
-| 0.12 | Nouvelles pièces : tapis à rouleaux, table tournante, ascenseur, palettiseur, balance, lecteur de code |
+| 0.12 (fait) | Convoyeur à rouleaux et convoyeur en hauteur, ascenseur, table tournante, palettiseur (4 caisses, évacuation), balance (poids en grammes), lecteur de code (1 à 3) ; arrivées de caisses réglables (cadence, part au hasard, maximum, commandées par une sortie de l'automate), modifiables pendant la simulation depuis le pupitre avec un bouton « Une caisse » ; schéma ladder allumé en vert en mode Modifier quand il tourne ; pupitre gardé en plein écran du programme ; modèle « Machines ». En 2D et en 3D |
 | 0.13 | Clic sur une pièce en 3D pour voir son état, lien de partage, défis |
 | Ensuite | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, édition de l'usine en 3D |

@@ -63,6 +63,8 @@ body.fs-panel .right>*{grid-column:1}
 body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:calc(100vh - 110px)}
 }
 #fsScene[aria-pressed=true],#fsPanel[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
+.fsdesk{padding:0;overflow:hidden}
+.fsdesk .desk{border-top:0}
 .story{padding:10px 14px;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:500}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--mut)}
 
@@ -83,6 +85,11 @@ body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:cal
 .editor{padding:14px;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
 .io .nm .cmt{display:block;width:100%;margin-top:4px;min-height:32px;padding:4px 8px;font-size:12px;background:transparent;border:1px dashed #333b46;color:var(--mut)}
 .io .nm .cmt:focus{border-style:solid;color:var(--txt)}
+.srcpanel{margin-top:8px}
+.srcpanel summary{cursor:pointer;min-height:40px;display:flex;align-items:center;color:var(--mut)}
+.srccard{border-top:1px solid #2a313b;padding:8px 0;display:flex;flex-direction:column;gap:6px}
+.srccard:nth-child(odd){background:rgba(255,255,255,.02)}
+.srccard .lbl{color:var(--mut);min-width:70px}
 .grafdesk{margin:6px 0 0;padding:6px 10px;border-radius:8px;background:#2b2718;color:#f2b53a;font-size:13px}
 .selbar{border:1px solid var(--amber);border-radius:10px;background:#1d1f22;padding:8px 10px;margin:6px 0;display:flex;flex-direction:column;gap:8px}
 .selbar .row{gap:8px}
@@ -193,6 +200,8 @@ input.ltitle:focus{background:#0f1216;border-color:var(--line);border-radius:8px
 .lcoil{width:110px}
 .lnm{font-size:12px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 4px}
 .lc.bad .lnm,.lcoil.bad .lnm{color:var(--red)}
+.lc.on svg line,.lc.on svg path,.lcoil.on svg line,.lcoil.on svg path,.lcoil.on svg rect{stroke:#4ccb7f}
+.lc.on .lnm,.lcoil.on .lnm{color:#4ccb7f}
 .lc.sel,.lcoil.sel{outline:2px solid var(--amber);outline-offset:-2px;background:#2b2718}
 .lwire{flex:1 1 20px;min-width:20px;height:2px;margin-top:51px;background:var(--txt)}
 .ljoin{position:absolute;right:0;top:51px;width:2px;background:var(--txt)}
@@ -255,6 +264,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="row" id="inspKindRow"><span class="lbl" id="inspKindLbl">Type</span><div class="chips" id="inspKind" role="group" aria-labelledby="inspKindLbl"></div></div>
 <div class="row" id="inspLvlRow"><span class="lbl" id="inspLvlLbl">Hauteur</span><div class="chips" id="inspLvl" role="group" aria-labelledby="inspLvlLbl"></div></div>
 <div class="row" id="inspNfRow"><label class="chk"><input type="checkbox" id="inspNf">Contact inversé (NF) : à 1 quand il ne voit rien</label></div>
+<div id="inspExtra"></div>
 <p class="sub" id="inspNote"></p>
 </div>
 <div class="viewbar" role="group" aria-label="Vue">
@@ -274,6 +284,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="deskgrp" id="deskBtns"></div>
 <div class="deskgrp" id="deskLamps"></div>
 <p class="grafdesk mono" id="grafDesk" hidden aria-live="polite"></p>
+<div class="srcpanel" id="srcPanel" hidden></div>
 <div class="counts">
 <div class="count"><b id="cSorted">0</b><span>dans les bacs</span></div>
 <div class="count"><b id="cLost">0</b><span>tombées par terre</span></div>
@@ -309,6 +320,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 
 <div id="split" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau de droite : glisser, ou flèches gauche et droite" tabindex="0"></div>
 <section class="right">
+<div class="card fsdesk" id="fsDeskSlot" hidden aria-label="Pupitre"></div>
 <div class="card">
 <h2>Modèles</h2>
 <div class="row">
@@ -390,6 +402,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div id="ladEd" class="stack"></div>
 <div class="row"><button id="ladAdd">+ Réseau</button><button id="ladImport">Reprendre le programme chargé</button><button id="ladClear" class="danger">Tout vider</button></div>
 <div class="row"><button class="primary" id="ladApply">Appliquer au programme</button></div>
+<p class="grafdesk" id="ladLiveNote" hidden>En direct : en vert, les contacts qui laissent passer et les bobines à 1.</p>
 <p id="ladMsg" role="status"></p>
 <p class="sub">« Appliquer » remplace le texte de l'onglet Programme par celui de ce schéma. Un nom qui n'existe pas dans la scène devient une mémoire interne.</p>
 </div>
@@ -500,6 +513,16 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Machines et arrivées de caisses</h3>
+<ul>
+<li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) ou « En hauteur » (un étage plus haut, sur pieds). Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas à la même hauteur.</li>
+<li><b>Ascenseur</b> : relie le sol à un convoyeur en hauteur. <code>_MONTE</code> à 1 le fait monter (2 s), à 0 descendre ; <code>_M</code> fait tourner sa bande, seulement arrêté en haut ou en bas ; <code>_BAS</code> et <code>_HAUT</code> disent où il est.</li>
+<li><b>Table tournante</b> : <code>_TOURNE</code> à 1 la met en position B (un quart de tour dans le sens des aiguilles d'une montre), à 0 en position A ; <code>_M</code> fait tourner sa bande ; <code>_A</code> et <code>_B</code> disent où elle est.</li>
+<li><b>Palettiseur</b> : reçoit 4 caisses ; <code>_PLEINE</code> et <code>_N</code> en entrée, <code>_EVAC</code> évacue la palette (2 s). Palette pleine : les caisses attendent.</li>
+<li><b>Balance</b> : donne le poids de la caisse posée sur sa case, en grammes. <b>Lecteur de code</b> : donne le code de la caisse (1, 2 ou 3, écrit sur la caisse), 0 sans caisse.</li>
+<li><b>Arrivées de caisses</b> : cadence, part au hasard et nombre maximal se règlent en Édition, et aussi en pleine simulation sous le pupitre, avec un bouton « Une caisse ». Cochez « Commandée par l'automate » pour qu'une sortie (<code>ARR1</code>…) décide quand les caisses viennent.</li>
+<li>Onglet Ladder, « Modifier en ladder » : quand le schéma est celui qui tourne, contacts passants et bobines à 1 s'allument en vert. En plein écran du programme, le pupitre reste à portée de main.</li>
+</ul>
 <h3>Citernes</h3>
 <ul>
 <li>Une <b>citerne</b> contient 1000 litres. La vanne d'entrée <code>_VE</code> la remplit (50 litres par seconde), la vanne de sortie <code>_VS</code> la vide (35 litres par seconde).</li>
@@ -558,6 +581,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.11.0"></script>
+<script src="app.js?v=0.12.0"></script>
 </body>
 </html>
