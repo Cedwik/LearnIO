@@ -218,7 +218,6 @@ pub extern "C" fn set_force_int(i: i32, on: i32, value: i32) {
     }
 }
 
-/// Met le variateur n° `k` en défaut, pour s'exercer à l'acquitter.
 /// Règle une arrivée de caisses pendant la simulation. Renvoie 1 si accepté.
 #[no_mangle]
 pub extern "C" fn set_source(k: i32, every: i32, rand: i32, max: i32) -> i32 {
@@ -236,6 +235,7 @@ pub extern "C" fn drop_box(k: i32) {
     }
 }
 
+/// Met le variateur n° `k` en défaut, pour s'exercer à l'acquitter.
 #[no_mangle]
 pub extern "C" fn drive_trip(k: i32) {
     if k >= 0 {

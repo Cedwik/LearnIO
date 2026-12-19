@@ -55,6 +55,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .viewbar #vReset,.viewbar #fsScene{font-size:15px}
 body.fs-scene .right,body.fs-scene #split,body.fs-scene footer,body.fs-panel .left,body.fs-panel #split,body.fs-panel footer{display:none}
 body.fs-scene .left,body.fs-panel .right{flex:1 1 100%}
+body.fs-panel .fs-hide,body.fs-panel #srcPanel{display:none}
 body.fs-panel #src{height:calc(100vh - 230px);min-height:320px}
 body.fs-panel #tiaOut{height:calc(100vh - 320px)}
 @media (min-width:960px){
@@ -321,7 +322,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div id="split" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau de droite : glisser, ou flèches gauche et droite" tabindex="0"></div>
 <section class="right">
 <div class="card fsdesk" id="fsDeskSlot" hidden aria-label="Pupitre"></div>
-<div class="card">
+<div class="card fs-hide">
 <h2>Modèles</h2>
 <div class="row">
 <select id="model" aria-label="Modèle d'usine"></select>
@@ -330,7 +331,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="sub" id="modelMsg" role="status">Un modèle remplace la scène et le programme.</p>
 </div>
 
-<div class="card" aria-label="Mes créations">
+<div class="card fs-hide" aria-label="Mes créations">
 <h2>Mes créations</h2>
 <p class="sub">Garde la scène, le programme, le ladder et le GRAFCET ensemble. Ce qui est enregistré reste dans ce navigateur. Le fichier sert à le garder ailleurs ou à le partager.</p>
 <div class="row"><input type="text" id="saveName" maxlength="40" placeholder="Nom de la création" aria-label="Nom de la création" autocomplete="off"><button id="saveBtn">Enregistrer</button></div>
@@ -581,6 +582,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.12.0"></script>
+<script src="app.js?v=0.12.1"></script>
 </body>
 </html>

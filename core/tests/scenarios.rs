@@ -1168,4 +1168,9 @@ fn modele_machines_trie_sans_rien_perdre() {
     secs(&mut w, 150.0);
     assert_eq!(w.goals_dump(), "-11", "palettes : {}, perdues : {}, bac : {:?}", w.sim.pallets, w.sim.lost, w.sim.bins);
     assert!(w.sim.bins[0][0] >= 3, "caisses montées par l'ascenseur jusqu'au bac : {:?}", w.sim.bins);
+    // Pas de blocage à la longue (avant : arrêt après une minute, caisses collées devant l'ascenseur)
+    let (b0, p0) = (w.sim.bins[0][0], w.sim.pallets);
+    secs(&mut w, 150.0);
+    assert!(w.sim.bins[0][0] >= b0 + 5 && w.sim.pallets > p0, "l'usine s'est arrêtée : bac {} → {}, palettes {} → {}", b0, w.sim.bins[0][0], p0, w.sim.pallets);
+    assert_eq!(w.sim.lost, 0);
 }

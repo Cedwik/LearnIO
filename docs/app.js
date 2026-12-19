@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.12.0', BUILD = '20/12/2026 00:05'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.12.1', BUILD = '20/12/2026 00:35'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -49,7 +49,8 @@
     const ok = fn(bytes.length) === 0;
     return [ok, out()];
   }
-  const state = () => { const p = X.state_ptr(), n = X.state_len(); return new Float32Array(X.memory.buffer, p, n); };
+  // Copie de l'état : un appel au cœur peut agrandir la mémoire et détacher une vue directe.
+  const state = () => { const p = X.state_ptr(), n = X.state_len(); return new Float32Array(X.memory.buffer, p, n).slice(); };
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage indisponible */ } },
@@ -110,11 +111,21 @@
       const t = line.trim().split(/\s+/);
       if (!t[0] || t[0][0] === '#') continue;
       if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
-      else if (t[0] === 'conv') { const o = t.slice(4), nm = o.find((v) => v !== 'rouleaux' && v !== 'haut'); sc.parts.push({ t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: nm ? U(nm) : undefined, rol: o.indexOf('rouleaux') >= 0, up: o.indexOf('haut') >= 0 }); }
+      else if (t[0] === 'conv') {
+        // Dans l'ordre, comme le cœur : un mot-clé déjà lu redevient un nom (« rouleaux rouleaux »).
+        const p = { t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), rol: false, up: false };
+        for (const v of t.slice(4)) { if (v === 'rouleaux' && !p.rol) p.rol = true; else if (v === 'haut' && !p.up) p.up = true; else if (!p.name) p.name = U(v); }
+        sc.parts.push(p);
+      }
       else if (t[0] === 'src') {
-        const o = t.slice(5), opt = (k) => { const j = o.indexOf(k); return j >= 0 ? o[j + 1] : null; };
-        sc.parts.push({ t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4], size: ['petit', 'grand', 'varie'].indexOf(t[5]) >= 0 ? t[5] : 'moyen',
-          every: n(opt('cadence')) || 1000, rand: n(opt('hasard')), max: n(opt('max')), name: opt('nom') ? U(opt('nom')) : undefined });
+        const p = { t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4], size: 'moyen', every: 1000, rand: 0, max: 0 };
+        let i = 5;
+        if (['petit', 'moyen', 'grand', 'varie'].indexOf(t[5]) >= 0) { p.size = t[5]; i = 6; }
+        for (; i < t.length; i += 2) {
+          const k = t[i], v = t[i + 1];
+          if (k === 'cadence') p.every = n(v) || 1000; else if (k === 'hasard') p.rand = n(v); else if (k === 'max') p.max = n(v); else if (k === 'nom' && v && !p.name) p.name = U(v);
+        }
+        sc.parts.push(p);
       }
       else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
       else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
@@ -1339,7 +1350,8 @@
         const n = parseInt(v, 10);
         if (inEdit) { if (edit(() => { p[key] = n; })) refreshInspector(); return; }
         const nv = { every: p.every || 1000, rand: p.rand || 0, max: p.max || 0 }; nv[key] = n;
-        if (X.set_source(k, nv.every, nv.rand, nv.max)) { p[key] = n; const t = toText(scene); store.set(K_SCENE, t); $('sceneText').value = t; buildSrcPanel(); }
+        const before = toText(scene);
+        if (X.set_source(k, nv.every, nv.rand, nv.max)) { pushUndo(before); p[key] = n; const t = toText(scene); store.set(K_SCENE, t); $('sceneText').value = t; buildSrcPanel(); }
       });
     };
     row('Cadence', EVERY, String(p.every || 1000), 'every');
@@ -1569,7 +1581,7 @@
   $('fileSave').addEventListener('click', () => {
     const nom = okName($('saveName').value) || 'Ma création';
     const a = mk('a'), url = URL.createObjectURL(new Blob([JSON.stringify(current(nom), null, 1)], { type: 'application/json' }));
-    a.href = url; a.download = nom.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '_').slice(0, 40) + '.learnio';
+    a.href = url; a.download = (nom.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '_').slice(0, 40) || 'Ma_creation') + '.learnio';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     saveMsg('Fichier « ' + a.download + ' » téléchargé.');
@@ -1761,11 +1773,11 @@
   function renderChrono() {
     const c = $('chrono'), g2 = c.getContext('2d');
     const n = parseInt($('chWin').value, 10) || 1000;
+    // Les deux historiques d'abord, puis les vues (un appel peut agrandir la mémoire).
     const count = X.hist_dump(n);
-    const ptr = X.hist_ptr();
-    const data = new Uint32Array(X.memory.buffer, ptr, count * 2);
-    const wInt = X.hist_int_width(), cInt = wInt ? X.hist_int_dump(n) : 0, pInt = X.hist_int_ptr();
-    const dInt = new Int16Array(X.memory.buffer, pInt, cInt * wInt);
+    const wInt = X.hist_int_width(), cInt = wInt ? X.hist_int_dump(n) : 0;
+    const data = new Uint32Array(X.memory.buffer, X.hist_ptr(), count * 2);
+    const dInt = new Int16Array(X.memory.buffer, X.hist_int_ptr(), cInt * wInt);
     let kInt = 0;
     const LBL = 98, RH = 22, W = Math.max(300, c.parentNode.clientWidth - 2), H = Math.max(1, IO.length) * RH + 22;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
