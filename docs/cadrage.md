@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 18/12/2026 (version 0.9, première vue 3D). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 19/12/2026 (version 0.10, citernes, usine jusqu'à 24 × 16, vue 2D que l'on fait tourner et pencher). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,9 +12,9 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.9)
+## 2. Ce qui existe (version 0.10)
 
-- **Éditeur d'usine** : on construit sa scène sur une grille (8 × 6, 12 × 8 ou 16 × 12) en posant des pièces, puis on la simule.
+- **Éditeur d'usine** : on construit sa scène sur une grille de la taille choisie (de 4 × 4 à 24 × 16 cases) en posant des pièces, puis on la simule.
 - **Vue 3D** (bouton « Vue 3D ») : la même usine, en relief, avec les bandes qui défilent au rythme du moteur ou du variateur, les caisses qui roulent, les vérins qui poussent, les faisceaux des cellules qui changent de couleur et les bacs. Caméra libre : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Elle ne fait qu'afficher l'état calculé par le cœur ; l'édition reste en 2D. Affichage par three.js 0.187.0, chargé seulement à l'ouverture de la vue 3D.
 - **Modèles 3D** (`docs/modeles3d/`) : convoyeur, vérin et citerne, fabriqués par `docs/modeles3d/fabrique/fabrique.py` (sans bibliothèque) et vérifiés avec le validateur glTF officiel. La citerne est prête (niveau réglable, vannes, capteurs de niveau) mais pas encore simulée. Les autres pièces sont pour l'instant de simples volumes.
 - **Navigation dans la scène** : déplacement à un doigt, zoom par pincement ou molette, rotation de la vue par quarts de tour (torsion à deux doigts ou boutons).
@@ -50,6 +50,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 | Butée | À 1, retient les caisses au milieu de sa case | 1 sortie (`B1`…) |
 | Capteur laser | Mesure la distance de la caisse la plus proche en amont (0 à 5 cases) | 1 entrée numérique, 0 à 27648 |
 | Variateur | Pilote le tronçon de convoyeur où il est posé ; rampe de 0,5 à 5 s | 2 sorties (`VF1_CMD`, `VF1_CONS`), 2 entrées (`VF1_ETAT`, `VF1_VIT`) |
+| Citerne | 1000 litres ; vanne d'entrée 50 l/s, vanne de sortie 35 l/s ; options : vannes proportionnelles, vidange avec pompe, consommation variable. Débordement et pompe à sec comptés | 3 entrées (`CUVE_NB` à 10 %, `CUVE_NH` à 90 %, `CUVE_NIV` 0 à 27648), 2 sorties (`CUVE_VE`, `CUVE_VS`, numériques si proportionnelles), + `CUVE_P` avec pompe |
 | Bouton, voyant | Sur le pupitre, couleur au choix | 1 entrée par bouton, 1 sortie par voyant |
 | Potentiomètre, afficheur | Sur le pupitre | 1 entrée numérique par potentiomètre (0 à 27648), 1 sortie numérique par afficheur |
 
@@ -129,8 +130,11 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.7 (fait) | Éditeur ladder refait en schéma, avec palette et glisser-déposer |
 | 0.8 (fait) | Caisses de trois tailles, cellules sur trois hauteurs et superposées sur une même case, modèle et exercice de tri par hauteur. 0.8.1 : nom des réseaux ladder. 0.8.2 : renommer partout d'un coup, nom des étapes GRAFCET |
 | 0.9 (fait) | Première vue 3D : three.js, modèles du convoyeur et du vérin, caisses, capteurs, butées, bacs ; modèle de citerne préparé. 0.9.1 : bandes animées en 3D |
-| 0.10 | Citerne simulée (remplissage, vidange, capteurs de niveau), autres pièces en 3D, étiquettes en 3D |
-| 0.11 | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
+| 0.10 (fait) | Citerne simulée (vannes tout ou rien ou proportionnelles, pompe, consommation variable, sondes basse et haute, niveau analogique, débordement, marche à sec, pannes), en 2D et en 3D, modèle et exercice 7 ; usine de 4 × 4 à 24 × 16 cases ; vue 2D qu'on fait tourner et pencher comme la 3D. Avant : 0.9.2 à 0.9.8 (étiquettes 3D, créations enregistrées, aperçu de pose, éditeur refait, groupes en parallèle dans le ladder) |
+| 0.11 | Compteurs CTU/CTD, TOF, F_TRIG, comparaisons en ladder, GRAFCET en direct, mémentos avec commentaires |
+| 0.12 | Nouvelles pièces : tapis à rouleaux, table tournante, ascenseur, palettiseur, balance, lecteur de code |
+| 0.13 | Clic sur une pièce en 3D pour voir son état, lien de partage, défis |
+| Ensuite | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, édition de l'usine en 3D |
 
 Marques de matériel : Learn I/O modélise des comportements (portée, type de sortie, rampes, défauts), sans logo, photo ni documentation de constructeur. Les pièces restent génériques, avec un profil de comportement et une mention de non-affiliation.

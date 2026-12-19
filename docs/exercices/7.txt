@@ -1,0 +1,53 @@
+titre: 7. Remplir une citerne sans déborder
+--- enonce
+La citerne CUVE alimente l'usine : dès la mise en marche, sa vanne de sortie CUVE_VS reste ouverte et la consommation varie toute seule. Gardez du liquide dans la cuve en ouvrant la vanne d'entrée CUVE_VE au bon moment, sans jamais la faire déborder. La sonde CUVE_NB passe à 1 au-dessus de 10 %, la sonde CUVE_NH au-dessus de 90 %.
+--- indice
+Une vanne d'entrée ouverte en permanence fait déborder : 50 litres par seconde entrent, 35 au plus sortent.
+--- indice
+Utilisez une mémoire « remplit » : mise à 1 quand le niveau passe sous la sonde basse, remise à 0 quand il atteint la sonde haute. C'est une hystérésis : la vanne ne claque pas à chaque cycle.
+--- indice
+IF NOT CUVE_NB THEN remplit := TRUE; END_IF; puis IF CUVE_NH THEN remplit := FALSE; END_IF;
+--- scene
+learnio-scene 1
+grid 12 8
+tank 5 3 CUVE conso
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp vert H1
+disp NIV
+--- depart
+// Exercice 7 : remplir la cuve sans la faire déborder.
+// Entrées : BP_MARCHE, BP_ARRET, CUVE_NB, CUVE_NH, CUVE_NIV. Sorties : CUVE_VE, CUVE_VS, H1, NIV.
+VAR
+  marche : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+CUVE_VS := marche;
+H1 := marche;
+NIV := CUVE_NIV * 100 / 27648;
+--- objectifs
+seen CUVE_NH | La cuve a atteint la sonde haute
+reach CUVE_NIV 24000 | Niveau monté au-dessus de 85 %
+overflow = 0 | Pas une goutte de débordement
+seen CUVE_VS | La vanne de sortie a été ouverte
+--- solution
+// Remplissage par hystérésis entre la sonde basse et la sonde haute.
+VAR
+  marche : BOOL;
+  remplit : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// Sous la sonde basse : on remplit ; à la sonde haute : on arrête.
+IF NOT CUVE_NB THEN remplit := TRUE; END_IF;
+IF CUVE_NH THEN remplit := FALSE; END_IF;
+
+CUVE_VE := marche AND remplit;
+CUVE_VS := marche;
+H1 := marche;
+NIV := CUVE_NIV * 100 / 27648;

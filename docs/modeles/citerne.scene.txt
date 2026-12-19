@@ -1,0 +1,11 @@
+learnio-scene 1
+grid 12 8
+tank 3 3 CUVE
+tank 8 3 RESERVE prop pompe conso
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+pot CONSIGNE
+lamp vert H_MARCHE
+lamp rouge H_ALARME
+disp NIV_CUVE
+disp NIV_RESERVE

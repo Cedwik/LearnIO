@@ -7,8 +7,8 @@
 use crate::plc::is_keyword;
 
 pub const MAX_SCENE_SRC: usize = 8_000;
-pub const MAX_W: usize = 16;
-pub const MAX_H: usize = 12;
+pub const MAX_W: usize = 24;
+pub const MAX_H: usize = 16;
 pub const MAX_IO: usize = 64;
 pub const MAX_BOXES: usize = 24;
 pub const MAX_PUSH: usize = 16;
@@ -18,6 +18,14 @@ const MAX_BTN: usize = 12;
 const MAX_LAMP: usize = 12;
 const MAX_ANALOG_DESK: usize = 8;
 pub const MAX_DRIVES: usize = 8;
+pub const MAX_TANKS: usize = 4;
+/// Citerne : contenance en litres, débits nominaux en litres par seconde.
+pub const TANK_CAP: f32 = 1000.0;
+pub const TANK_Q_IN: f32 = 50.0;
+pub const TANK_Q_OUT: f32 = 35.0;
+/// Sondes de niveau : bas à 10 %, haut à 90 %.
+pub const TANK_LOW: f32 = 0.10;
+pub const TANK_HIGH: f32 = 0.90;
 /// Pleine échelle d'une entrée analogique, comme sur un automate Siemens.
 pub const ANALOG_MAX: i32 = 27_648;
 /// Consigne de vitesse correspondant à 100 %.
@@ -92,6 +100,7 @@ enum Floor {
     Src,
     Bin { idx: usize },
     PushBody,
+    Tank,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +113,16 @@ pub struct IoDef {
     pub int: bool,
     /// Numéro de la pièce (dans l'ordre du texte de la scène).
     pub part: usize,
+}
+
+/// Une citerne : vannes proportionnelles ou tout ou rien, pompe de vidange, consommation variable.
+#[derive(Clone, Copy, Debug)]
+pub struct TankDef {
+    pub x: i32,
+    pub y: i32,
+    pub prop: bool,
+    pub pump: bool,
+    pub conso: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +155,9 @@ pub struct Layout {
     /// Case de chaque butée, pour un accès rapide : indice de butée par case.
     stop_at: Vec<Option<usize>>,
     pub n_runs: usize,
+    pub tanks: Vec<TankDef>,
+    /// Numéro de pièce de chaque citerne (pour relier ses entrées/sorties).
+    pub tank_parts: Vec<usize>,
     pub n_btn: usize,
     pub n_lamp: usize,
     pub io: Vec<IoDef>,
@@ -192,6 +214,7 @@ impl Layout {
             Stop(i32, i32, String),
             Btn(String),
             Lamp(String),
+            Tank(TankDef, String),
         }
         let mut parts: Vec<(P, usize)> = Vec::new();
         let mut used: Vec<String> = Vec::new();
@@ -376,6 +399,31 @@ impl Layout {
                         P::Lamp(n)
                     }
                 }
+                "tank" => {
+                    let (x, y) = xy(1)?;
+                    let bad = "une citerne s'écrit : tank x y NOM, suivi si besoin de prop (vannes proportionnelles), pompe et conso (consommation variable)";
+                    if t.len() < 4 || t.len() > 7 {
+                        return err(line, bad);
+                    }
+                    let n = check_name(t[3], line, &mut used)?;
+                    let mut def = TankDef { x, y, prop: false, pump: false, conso: false };
+                    for opt in &t[4..] {
+                        match *opt {
+                            "prop" if !def.prop => def.prop = true,
+                            "pompe" if !def.pump => def.pump = true,
+                            "conso" if !def.conso => def.conso = true,
+                            _ => return err(line, bad),
+                        }
+                    }
+                    let mut suf = vec!["_VE", "_VS", "_NB", "_NH", "_NIV"];
+                    if def.pump {
+                        suf.push("_P");
+                    }
+                    for s2 in suf {
+                        check_name(&format!("{}{}", n, s2), line, &mut used).map_err(|_| format!("Scène, ligne {} : nom de citerne trop long ou déjà pris", line))?;
+                    }
+                    P::Tank(def, n)
+                }
                 _ => return err(line, &format!("pièce inconnue « {} »", t[0])),
             };
             parts.push((p, line));
@@ -404,6 +452,8 @@ impl Layout {
             stops: Vec::new(),
             stop_at: vec![None; w * h],
             n_runs: 0,
+            tanks: Vec::new(),
+            tank_parts: Vec::new(),
             n_btn: 0,
             n_lamp: 0,
             io: Vec::new(),
@@ -430,6 +480,14 @@ impl Layout {
                     }
                     lay.bins.push((*x, *y));
                     (*x, *y, Floor::Bin { idx: lay.bins.len() - 1 })
+                }
+                P::Tank(d, _) => {
+                    if lay.tanks.len() >= MAX_TANKS {
+                        return err(*line, "trop de citernes (4 au maximum)");
+                    }
+                    lay.tanks.push(*d);
+                    lay.tank_parts.push(pi);
+                    (d.x, d.y, Floor::Tank)
                 }
                 P::Push(c, _) => {
                     if lay.pushers.len() >= MAX_PUSH {
@@ -578,6 +636,20 @@ impl Layout {
             }
         }
         ins.extend(drive_in);
+        // Citernes : sondes et niveau en entrée ; vannes (et pompe) en sortie.
+        let mut tank_out: Vec<IoDef> = Vec::new();
+        for (pi, (p, _)) in parts.iter().enumerate() {
+            if let P::Tank(d, n) = p {
+                ins.push(IoDef { name: format!("{}_NB", n), input: true, kind: "tnb", int: false, part: pi });
+                ins.push(IoDef { name: format!("{}_NH", n), input: true, kind: "tnh", int: false, part: pi });
+                ins.push(IoDef { name: format!("{}_NIV", n), input: true, kind: "tniv", int: true, part: pi });
+                tank_out.push(IoDef { name: format!("{}_VE", n), input: false, kind: "tve", int: d.prop, part: pi });
+                tank_out.push(IoDef { name: format!("{}_VS", n), input: false, kind: "tvs", int: d.prop, part: pi });
+                if d.pump {
+                    tank_out.push(IoDef { name: format!("{}_P", n), input: false, kind: "tp", int: false, part: pi });
+                }
+            }
+        }
         let mut motors: Vec<IoDef> = Vec::new();
         let mut auto = 1;
         for (run, (name, head)) in run_names.into_iter().enumerate() {
@@ -622,6 +694,7 @@ impl Layout {
         lay.io.extend(stops_io);
         lay.io.extend(lamps);
         lay.io.extend(drive_out);
+        lay.io.extend(tank_out);
         lay.io.extend(disps);
         if lay.io.len() > MAX_IO {
             return Err(format!("Trop d'entrées/sorties dans la scène (maximum {}).", MAX_IO));
@@ -640,6 +713,10 @@ impl Layout {
     }
     pub fn n_bins(&self) -> usize {
         self.bins.len()
+    }
+    /// Numéro de citerne d'une pièce, s'il y en a une.
+    pub fn tank_of(&self, part: usize) -> Option<usize> {
+        self.tank_parts.iter().position(|p| *p == part)
     }
     pub fn sensor_nf(&self, k: usize) -> bool {
         self.sens_nf.get(k).copied().unwrap_or(false)
@@ -679,7 +756,24 @@ pub struct Sim {
     /// Par bac : nombre de caisses petites, moyennes et grandes reçues.
     pub bin_sizes: Vec<[u32; 3]>,
     pub lost: u32,
+    /// Par citerne : volume (litres), demande de consommation (0,3 à 1), et ce qui s'est passé au dernier pas.
+    pub tanks: Vec<TankSt>,
+    /// Litres débordés et secondes de pompe à sec, toutes citernes confondues.
+    pub overflow: f32,
+    pub dry: f32,
     rng: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TankSt {
+    pub vol: f32,
+    pub demand: f32,
+    /// Ouverture réelle des vannes (0 à 1) et pompe, après pannes.
+    pub open_in: f32,
+    pub open_out: f32,
+    pub pump: bool,
+    pub overflowing: bool,
+    pub dry: bool,
 }
 
 impl Sim {
@@ -691,6 +785,9 @@ impl Sim {
             bins: vec![[0, 0]; lay.bins.len()],
             bin_sizes: vec![[0, 0, 0]; lay.bins.len()],
             lost: 0,
+            tanks: vec![TankSt { demand: 1.0, ..TankSt::default() }; lay.tanks.len()],
+            overflow: 0.0,
+            dry: 0.0,
             rng: 0x2545_F491,
         }
     }
@@ -736,6 +833,43 @@ impl Sim {
             let l = -rx * dy + ry * dx;
             a > -0.02 && a < 1.0 && l.abs() < 0.6
         })
+    }
+
+    /// Avance les citernes de `dt` secondes. `cmd` : par citerne (vanne d'entrée, vanne de sortie, pompe).
+    pub fn step_tanks(&mut self, lay: &Layout, dt: f32, cmd: &[(f32, f32, bool)]) {
+        for (k, t) in self.tanks.iter_mut().enumerate() {
+            let def = lay.tanks[k];
+            let (vin, vout, pump) = cmd.get(k).copied().unwrap_or((0.0, 0.0, false));
+            let (vin, vout) = (vin.clamp(0.0, 1.0), vout.clamp(0.0, 1.0));
+            // Consommation variable : la demande dérive lentement entre 30 % et 100 %.
+            if def.conso {
+                self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let r = ((self.rng >> 8) & 0xffff) as f32 / 65_535.0 - 0.5;
+                t.demand = (t.demand + r * 0.6 * dt).clamp(0.3, 1.0);
+            }
+            let mut q_out = TANK_Q_OUT * vout * if def.conso { t.demand } else { 1.0 };
+            if def.pump && !pump {
+                q_out = 0.0;
+            }
+            let q_in = TANK_Q_IN * vin;
+            t.vol += q_in * dt;
+            t.vol -= (q_out * dt).min(t.vol);
+            t.overflowing = false;
+            if t.vol > TANK_CAP {
+                self.overflow += t.vol - TANK_CAP;
+                t.vol = TANK_CAP;
+                t.overflowing = q_in > 0.0;
+            }
+            t.vol = t.vol.max(0.0);
+            // Pompe qui tourne sans liquide : elle s'abîme.
+            t.dry = def.pump && pump && t.vol < TANK_CAP * 0.02;
+            if t.dry {
+                self.dry += dt;
+            }
+            t.open_in = vin;
+            t.open_out = vout;
+            t.pump = pump;
+        }
     }
 
     /// Avance la scène de `dt` secondes.

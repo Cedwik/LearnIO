@@ -28,8 +28,8 @@ function mesh(g, m, x, y, z) { const o = new THREE.Mesh(g, m); o.position.set(x 
 
 async function loadModels(v) {
   const ld = new GLTFLoader(), q = '?v=' + encodeURIComponent(v);
-  const [conv, verin] = await Promise.all(['convoyeur', 'verin'].map((n) => ld.loadAsync('modeles3d/' + n + '.glb' + q)));
-  return { conv: conv.scene, verin: verin.scene };
+  const [conv, verin, citerne] = await Promise.all(['convoyeur', 'verin', 'citerne'].map((n) => ld.loadAsync('modeles3d/' + n + '.glb' + q)));
+  return { conv: conv.scene, verin: verin.scene, citerne: citerne.scene };
 }
 
 function setup() {
@@ -85,7 +85,7 @@ function build() {
   const dirAt = {}, vfdAt = {};
   sc.parts.forEach((p) => { if (p.t === 'conv') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
-  let kPush = 0;
+  let kPush = 0, kTank = 0;
   const slatMat = mat(0x8a95a3, { roughness: 0.6 });
   const M = {
     src: mat(0x2b3f57), srcDark: mat(0x0f1216), bin: mat(0x2b3a48, { side: THREE.DoubleSide }), post: mat(0x9aa4b2, { metalness: 0.5, roughness: 0.4 }),
@@ -158,6 +158,12 @@ function build() {
       for (const s of [-1, 1]) g.add(mesh(geoBox(0.05, 0.62, 0.05), M.post, 0, 0.31, 0.36 * s));
       const bar = mesh(geoBox(0.05, 0.12, 0.66), M.stop, 0, 0.5, 0); g.add(bar); root.add(g);
       live.push({ t: 'stop', io, bar, tg: tag(p.name, ...world(g, 0, 0.95, 0.36).toArray()) });
+    } else if (p.t === 'tank') {
+      // Citerne : le liquide suit le niveau (échelle Y), les vannes s'allument quand elles laissent passer.
+      const o = models.citerne.clone(true); o.position.set(cx, 0, cz); o.scale.setScalar(0.92); root.add(o);
+      const liq = o.getObjectByName('Liquide');
+      const vm = (n) => { const v = o.getObjectByName(n); if (!v || !v.material) return null; v.material = v.material.clone(); return v.material; };
+      live.push({ t: 'tank', k: kTank++, liq, vin: vm('Vanne remplissage'), vout: vm('Vanne vidange'), name: p.name, tg: tag(p.name, cx, 2.25, cz) });
     } else if (p.t === 'vfd') {
       const g = new THREE.Group(); g.position.set(cx + q[0] * 0.43, 0, cz + q[1] * 0.43); g.rotation.y = rot;
       const box = mesh(geoBox(0.3, 0.5, 0.12), M.vfd.clone(), 0, 0.8, 0); g.add(box);
@@ -209,6 +215,12 @@ function update() {
       setTag(it.tg, it.name + ' ' + Math.round(v), v < 27648 ? 'on' : '');
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
+    } else if (it.t === 'tank') {
+      const o = ST.TANKS + it.k * ST.TF, lvl = Math.max(0, Math.min(1, st[o] || 0)), alarm = Math.round(st[o + 4] || 0);
+      if (it.liq) { it.liq.scale.y = Math.max(0.001, lvl); it.liq.visible = lvl > 0.002; }
+      if (it.vin) it.vin.emissive.setHex(st[o + 1] > 0.01 ? 0x2fbf6a : 0x000000);
+      if (it.vout) it.vout.emissive.setHex(st[o + 2] > 0.01 ? 0x2fbf6a : 0x000000);
+      setTag(it.tg, it.name + ' ' + Math.round(lvl * 100) + ' %' + (alarm === 1 ? ' DÉBORDE' : alarm === 2 ? ' À SEC' : ''), alarm ? 'bad' : st[o + 1] > 0.01 || st[o + 2] > 0.01 ? 'on' : '');
     } else if (it.t === 'vfd') {
       const e = it.io >= 0 ? st[ST.IO + it.io] : 0;
       it.m.color.setHex(e & 8 ? 0xff6b5e : e & 4 ? 0x4ccb7f : 0xd9a43a);

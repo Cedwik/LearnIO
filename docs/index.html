@@ -264,7 +264,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <button id="vReset">Recentrer</button>
 <button id="fsScene" aria-pressed="false">Plein écran</button>
 <span class="sub" id="viewInfo"></span>
-<span class="sub" id="viewHint">Un doigt : déplacer la scène. Deux doigts : zoomer, et tourner d'un quart de tour.</span>
+<span class="sub" id="viewHint">Comme en 3D : un doigt (ou clic gauche) pour tourner autour et incliner, deux doigts (ou clic droit) pour déplacer, pincer (ou molette) pour zoomer.</span>
 </div>
 
 <div class="desk" id="desk" aria-label="Pupitre de commande">
@@ -281,7 +281,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="tools" id="tools" role="group" aria-label="Outils"></div>
 <div class="row">
 <button id="bRot">Direction : <b id="rotLbl"></b></button>
-<label for="gridSize" class="sub">Grille</label><select id="gridSize"><option value="8x6">8 × 6 (grandes cases)</option><option value="12x8">12 × 8</option><option value="16x12">16 × 12 (grande usine)</option></select>
+<span class="sub">Taille de l'usine</span><select id="gridW" aria-label="Largeur de l'usine, en cases"></select><span class="sub">×</span><select id="gridH" aria-label="Profondeur de l'usine, en cases"></select>
 <p class="sub" id="toolHint"></p>
 </div>
 <p class="msg" id="edMsg" role="status"></p>
@@ -496,6 +496,13 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Citernes</h3>
+<ul>
+<li>Une <b>citerne</b> contient 1000 litres. La vanne d'entrée <code>_VE</code> la remplit (50 litres par seconde), la vanne de sortie <code>_VS</code> la vide (35 litres par seconde).</li>
+<li>Deux sondes : <code>_NB</code> passe à 1 au-dessus de 10 %, <code>_NH</code> au-dessus de 90 %. <code>_NIV</code> donne le niveau de 0 (vide) à 27648 (plein), comme un capteur 4-20 mA.</li>
+<li>Réglages : vannes <b>proportionnelles</b> (on écrit 0 à 27648 au lieu de 0 ou 1), vidange <b>avec pompe</b> (sortie <code>_P</code> : rien ne sort si elle est arrêtée), <b>consommation variable</b> (le débit de sortie change tout seul).</li>
+<li>Au-delà de 100 %, la citerne déborde ; une pompe qui tourne sans liquide marche à sec. Les deux sont comptés et affichés en rouge.</li>
+</ul>
 <h3>Tailles de caisses et cellules en hauteur</h3>
 <ul>
 <li>En mode Édition, touchez une <b>arrivée de caisses</b> pour choisir la taille : petites, moyennes, grandes, ou variées au hasard.</li>
@@ -504,7 +511,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </ul>
 <h3>Exercices et câblage</h3>
 <ul>
-<li>Onglet <b>Exercices</b> : six exercices, du plus simple au tri par hauteur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
+<li>Onglet <b>Exercices</b> : sept exercices, du plus simple à la citerne. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
 <li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
 </ul>
 <h3>Ladder et GRAFCET</h3>
@@ -539,6 +546,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.9.8"></script>
+<script src="app.js?v=0.10.0"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 //! L'ensemble : l'automate simulé branché sur la scène.
 
 use crate::plc::{compile, is_int, Kind, Program, Slot};
-use crate::scene::{BoxState, Layout, Mat, Sim, ANALOG_MAX, MAX_BINS, MAX_BOXES, MAX_IO, MAX_PUSH, SPEED_100};
+use crate::scene::{BoxState, Layout, Mat, Sim, ANALOG_MAX, MAX_BINS, MAX_BOXES, MAX_IO, MAX_PUSH, MAX_TANKS, SPEED_100, TANK_CAP, TANK_HIGH, TANK_LOW};
 use std::collections::VecDeque;
 
 /// Durée d'un cycle de l'automate, en millisecondes.
@@ -16,7 +16,10 @@ pub const ST_RODS: usize = ST_FORCE + MAX_IO;
 pub const ST_BINS: usize = ST_RODS + MAX_PUSH;
 pub const ST_BOXES: usize = ST_BINS + MAX_BINS * 2;
 pub const BOX_FIELDS: usize = 5;
-pub const STATE_LEN: usize = ST_BOXES + MAX_BOXES * BOX_FIELDS;
+pub const ST_TANKS: usize = ST_BOXES + MAX_BOXES * BOX_FIELDS;
+/// Par citerne : niveau (0 à 1), ouverture vanne d'entrée, ouverture vanne de sortie, pompe, alarme (1 débordement, 2 pompe à sec).
+pub const TANK_FIELDS: usize = 5;
+pub const STATE_LEN: usize = ST_TANKS + MAX_TANKS * TANK_FIELDS;
 
 const DEFAULT_SCENE: &str = include_str!("../../docs/modeles/tri.scene.txt");
 
@@ -131,6 +134,10 @@ enum Goal {
     Seen(usize),
     /// La valeur numérique n° `usize` a atteint ce seuil.
     Reach(usize, i32),
+    /// Litres débordés des citernes.
+    Overflow(Cmp, u32),
+    /// Secondes de pompe à sec.
+    Dry(Cmp, u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -177,6 +184,8 @@ pub struct World {
     motors: Vec<f32>,
     push: Vec<bool>,
     stops: Vec<bool>,
+    /// Par citerne : vanne d'entrée, vanne de sortie (0 à 1), pompe.
+    tank_cmd: Vec<(f32, f32, bool)>,
     /// Pannes simulées, par entrée/sortie. 0 : aucune, 1 : bloquée à 0 (ou variateur en défaut), 2 : bloquée à 1.
     /// Pour une sortie, c'est l'actionneur qui est en panne : la sortie de l'automate reste visible telle quelle.
     faults: Vec<u8>,
@@ -210,6 +219,7 @@ impl World {
             motors: vec![0.0; lay.n_runs],
             push: vec![false; lay.n_pushers()],
             stops: vec![false; lay.n_stops()],
+            tank_cmd: vec![(0.0, 0.0, false); lay.tanks.len()],
             faults: vec![0; n],
             hist: VecDeque::with_capacity(HIST_LEN),
             hist_int: VecDeque::with_capacity(HIST_LEN * n_int.max(1)),
@@ -385,6 +395,14 @@ impl World {
                     let (c, v) = cmp(1)?;
                     Goal::Lost(c, v)
                 }
+                "overflow" => {
+                    let (c, v) = cmp(1)?;
+                    Goal::Overflow(c, v)
+                }
+                "dry" => {
+                    let (c, v) = cmp(1)?;
+                    Goal::Dry(c, v)
+                }
                 "bin" => {
                     let k = match t.get(1).and_then(|v| v.parse::<usize>().ok()) {
                         Some(k) if k < self.sim.bins.len() => k,
@@ -442,6 +460,8 @@ impl World {
                 && match *g {
                     Goal::Sorted(c, v) => c.test(self.sim.sorted(), v),
                     Goal::Lost(c, v) => c.test(self.sim.lost, v),
+                    Goal::Overflow(c, v) => c.test(self.sim.overflow.round() as u32, v),
+                    Goal::Dry(c, v) => c.test(self.sim.dry.floor() as u32, v),
                     Goal::Bin(b, m, c, v) => c.test(if m < 2 { self.sim.bins[b][m] } else { self.sim.bin_sizes[b][m - 2] }, v),
                     Goal::Seen(_) | Goal::Reach(_, _) => self.goal_done[k],
                 };
@@ -536,6 +556,15 @@ impl World {
                     self.mem[i].i = self.pots.get(ka).copied().unwrap_or(0);
                     ka += 1;
                 }
+                "tnb" | "tnh" | "tniv" => {
+                    let k = self.lay.tank_of(self.lay.io[i].part).unwrap_or(0);
+                    let f = self.sim.tanks.get(k).map(|t| t.vol / TANK_CAP).unwrap_or(0.0);
+                    match self.lay.io[i].kind {
+                        "tnb" => self.mem[i].b = f >= TANK_LOW,
+                        "tnh" => self.mem[i].b = f >= TANK_HIGH,
+                        _ => self.mem[i].i = (f * ANALOG_MAX as f32).round() as i32,
+                    }
+                }
                 // Mot d'état et vitesse du variateur : calculés au cycle précédent (étape 4).
                 "detat" => {}
                 "dvit" => kd += 1,
@@ -619,6 +648,24 @@ impl World {
                     self.stops[kt] = v;
                     kt += 1;
                 }
+                "tve" | "tvs" | "tp" => {
+                    let d = &self.lay.io[i];
+                    let k = self.lay.tank_of(d.part).unwrap_or(0);
+                    // Vanne proportionnelle : 0 à 27648 = fermée à grande ouverte. Panne : bloquée fermée (1) ou ouverte (2).
+                    let open = match self.faults[i] {
+                        1 => 0.0,
+                        2 => 1.0,
+                        _ if d.int => (self.mem[i].i as f32 / ANALOG_MAX as f32).clamp(0.0, 1.0),
+                        _ => if self.mem[i].b { 1.0 } else { 0.0 },
+                    };
+                    if let Some(c) = self.tank_cmd.get_mut(k) {
+                        match d.kind {
+                            "tve" => c.0 = open,
+                            "tvs" => c.1 = open,
+                            _ => c.2 = open > 0.5,
+                        }
+                    }
+                }
                 "dcmd" => cmd = self.mem[i].i,
                 "dcons" => {
                     // La panne cachée d'un variateur est portée par son mot de commande (la sortie juste avant).
@@ -646,6 +693,7 @@ impl World {
             }
         }
         self.sim.step(&self.lay, CYCLE_MS as f32 / 1000.0, &self.motors, &self.push, &self.stops);
+        self.sim.step_tanks(&self.lay, CYCLE_MS as f32 / 1000.0, &self.tank_cmd);
     }
 
     /// Avance la simulation de `dt_ms` millisecondes de temps réel.
@@ -699,6 +747,16 @@ impl World {
             // Matière (bit 0 : métal) et taille (0 petite, 1 moyenne, 2 grande) dans le même nombre.
             st[o + 4] = (if b.mat == Mat::Metal { 1.0 } else { 0.0 }) + 2.0 * b.size.min(2) as f32;
         }
+        for (k, t) in self.sim.tanks.iter().take(MAX_TANKS).enumerate() {
+            let o = ST_TANKS + k * TANK_FIELDS;
+            st[o] = t.vol / TANK_CAP;
+            st[o + 1] = t.open_in;
+            st[o + 2] = t.open_out;
+            st[o + 3] = t.pump as u8 as f32;
+            st[o + 4] = if t.overflowing { 1.0 } else if t.dry { 2.0 } else { 0.0 };
+        }
+        st[10] = self.sim.overflow.round().min(999_999.0);
+        st[11] = self.sim.dry.floor().min(999_999.0);
     }
 
     /// Variables internes du programme : « NOM<TAB>TYPE<TAB>VALEUR » par ligne.

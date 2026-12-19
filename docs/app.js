@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.8', BUILD = '19/12/2026 16:00'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.10.0', BUILD = '19/12/2026 23:08'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -11,7 +11,7 @@
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
-  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 5 };
+  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 5, TANKS: 312, TF: 5 };
   let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
@@ -21,6 +21,7 @@
     ['metal', 'Tri du métal : capteur inductif, virage, 2 bacs', 'metal', 'metal'],
     ['variateur', 'Variateur : vitesse au potentiomètre, laser de distance', 'variateur', 'variateur'],
     ['hauteur', 'Tri par hauteur : trois tailles de caisses, cellules superposées', 'hauteur', 'hauteur'],
+    ['citerne', 'Citernes : remplissage, vidange, pompe et régulation de niveau', 'citerne', 'citerne'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -59,9 +60,9 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'hauteur', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6].map((n) => grab('exercices/' + n + '.txt'))));
+    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    [1, 2, 3, 4, 5, 6, 7].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -86,6 +87,7 @@
       else if (p.t === 'vfd') L.push('vfd ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.ramp || 2000));
       else if (p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
       else if (p.t === 'stop') L.push('stop ' + p.x + ' ' + p.y + ' ' + p.name);
+      else if (p.t === 'tank') L.push('tank ' + p.x + ' ' + p.y + ' ' + p.name + (p.prop ? ' prop' : '') + (p.pump ? ' pompe' : '') + (p.conso ? ' conso' : ''));
       else L.push(p.t + ' ' + p.color + ' ' + p.name);
     }
     return L.join('\n') + '\n';
@@ -108,6 +110,7 @@
       else if (t[0] === 'vfd') sc.parts.push({ t: 'vfd', x: n(t[1]), y: n(t[2]), name: U(t[3]), ramp: n(t[4]) || 2000 });
       else if (t[0] === 'pot' || t[0] === 'disp') sc.parts.push({ t: t[0], name: U(t[1]) });
       else if (t[0] === 'stop') sc.parts.push({ t: 'stop', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
+      else if (t[0] === 'tank') { const o = t.slice(4); sc.parts.push({ t: 'tank', x: n(t[1]), y: n(t[2]), name: U(t[3]), prop: o.indexOf('prop') >= 0, pump: o.indexOf('pompe') >= 0, conso: o.indexOf('conso') >= 0 }); }
       else if (t[0] === 'btn' || t[0] === 'lamp') sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) });
     }
     return sc;
@@ -170,7 +173,7 @@
     wireKey = '';
     const text = toText(scene);
     $('sceneText').value = text; store.set(K_SCENE, text);
-    $('gridSize').value = scene.w + 'x' + scene.h;
+    $('gridW').value = String(scene.w); $('gridH').value = String(scene.h);
     const [pok, pmsg] = compile(false);
     if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);
     return null;
@@ -251,30 +254,57 @@
   }
   function freeName(prefix) {
     const used = new Set(IO.map((d) => d.name).concat(scene.parts.map((p) => p.name).filter(Boolean)));
-    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE') && !used.has(prefix + n + '_CMD')) return prefix + n;
+    for (let n = 1; n < 500; n++) if (!used.has(prefix + n) && !used.has(prefix + n + '_RENTRE') && !used.has(prefix + n + '_CMD') && !used.has(prefix + n + '_VE')) return prefix + n;
     return prefix + '999';
   }
 
   // ---------- Dessin ----------
   const cv = $('scene'), ctx = cv.getContext('2d');
-  const SX = 34.6, SY = 20, SZ = 40;
+  // Vue penchée : projection orthographique. On tourne autour de l'usine (cam.ang) et on l'incline (cam.tilt, angle au-dessus du sol).
+  const SX = 34.6, TILT0 = Math.asin(20 / 34.6);
+  let SY = 20, SZ = 40;
+  const applyTilt = () => { SY = SX * Math.sin(cam.tilt); SZ = SX * Math.SQRT2 * Math.cos(cam.tilt); };
   // Les convoyeurs sont dessinés bas (demi-hauteur) pour ne pas cacher la case de derrière.
   const BH = 0.5;
   const zz = (z) => (z <= 1 ? z * BH : BH + (z - 1));
   // Caméra : zoom, déplacement (en pixels d'écran) et rotation de la vue par quarts de tour.
-  const cam = { zoom: 1, px: 0, py: 0, rot: 0, flat: false }; // flat : vue de dessus, à plat
+  const cam = { zoom: 1, px: 0, py: 0, ang: 0, tilt: TILT0, flat: false }; // flat : vue de dessus, à plat
   const U = 44; // taille d'une case en vue de dessus
-  const vw = () => (cam.rot & 1 ? scene.h : scene.w), vh = () => (cam.rot & 1 ? scene.w : scene.h);
-  // Coordonnées de la grille -> coordonnées de la vue (après rotation), et l'inverse.
-  function V(x, y) { const w = scene.w, h = scene.h; switch (cam.rot) { case 1: return [h - y, x]; case 2: return [w - x, h - y]; case 3: return [y, w - x]; default: return [x, y]; } }
-  function invV(a, b) { const w = scene.w, h = scene.h; switch (cam.rot) { case 1: return [b, h - a]; case 2: return [w - a, h - b]; case 3: return [w - b, a]; default: return [a, b]; } }
+  // Coordonnées de la grille -> coordonnées de la vue (tournée de cam.ang autour du centre de l'usine), et l'inverse.
+  const RAD = () => Math.hypot(scene.w, scene.h) / 2;
+  function V(x, y) {
+    const c = Math.cos(cam.ang), s = Math.sin(cam.ang), dx = x - scene.w / 2, dy = y - scene.h / 2, r = RAD();
+    return [dx * c - dy * s + r, dx * s + dy * c + r];
+  }
+  function invV(a, b) {
+    const c = Math.cos(cam.ang), s = Math.sin(cam.ang), r = RAD(), u = a - r, v = b - r;
+    return [u * c + v * s + scene.w / 2, -u * s + v * c + scene.h / 2];
+  }
   const PV = (a, b, z) => (cam.flat ? [a * U, b * U] : [(a - b) * SX, (a + b) * SY - zz(z) * SZ]);
   const P = (x, y, z) => { const v = V(x, y); return PV(v[0], v[1], z); };
   const dk = (x, y) => { const v = V(x, y); return v[0] + v[1]; }; // profondeur : plus c'est grand, plus c'est devant
   let view = { scale: 1, minX: 0, minY: 0, dpr: 1 };
+  // Cadre de l'usine dans le dessin, pour la rotation et l'inclinaison actuelles.
+  function bounds() {
+    if (cam.flat) { // vue de dessus : le rectangle tourné, au plus juste
+      const c = [[0, 0], [scene.w, 0], [0, scene.h], [scene.w, scene.h]].map((q) => P(q[0], q[1], 0));
+      const xs = c.map((q) => q[0]), ys = c.map((q) => q[1]);
+      return [Math.min(...xs) - 8, Math.max(...xs) + 8, Math.min(...ys) - 30, Math.max(...ys) + 8];
+    }
+    // Vue penchée : le cercle qui entoure l'usine, pour que le cadre ne change pas en tournant.
+    const r = RAD(), e = r * Math.SQRT2;
+    return [-e * SX - 8, e * SX + 8, (2 * r - e) * SY - zz(2.4) * SZ - 26, (2 * r + e) * SY + 14];
+  }
+  // Ajuste le dessin au cadre du canevas (sans changer sa taille) : appelé quand on tourne ou qu'on incline.
+  function fitView() {
+    const [x0, x1, y0, y1] = bounds(), cw = view.cssW || 1, ch = view.cssH || 1;
+    const sc = Math.min(cw / (x1 - x0), ch / (y1 - y0));
+    view.scale = sc; view.minX = x0 - (cw / sc - (x1 - x0)) / 2; view.minY = y0 - (ch / sc - (y1 - y0)) / 2;
+  }
   function layout() {
-    const W = vw(), H = vh();
-    const minX = cam.flat ? -8 : -H * SX - 8, maxX = cam.flat ? W * U + 8 : W * SX + 8, minY = cam.flat ? -30 : -2.2 * SZ, maxY = cam.flat ? H * U + 8 : (W + H) * SY + 14;
+    const t0 = cam.tilt; if (!cam.flat) { cam.tilt = TILT0; applyTilt(); } // taille du canevas : celle de l'inclinaison par défaut
+    const [minX, maxX, minY, maxY] = bounds();
+    if (!cam.flat) { cam.tilt = t0; applyTilt(); }
     const avail = Math.max(240, $('stage').clientWidth);
     let scale = avail / (maxX - minX);
     // En plein écran (mode Simulation), l'usine prend toute la hauteur laissée par les barres et le pupitre.
@@ -287,6 +317,7 @@
     cv.style.width = cssW + 'px'; cv.style.height = 'auto';
     cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
     view = { scale, minX, minY, dpr, cssW, cssH };
+    fitView();
     clampCam();
     size3d();
   }
@@ -298,15 +329,17 @@
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
   }
   const quad = (a, fill, stroke) => path(a, P, fill, stroke);    // points donnés dans la grille
-  const quadV = (a, fill, stroke) => path(a, PV, fill, stroke);  // points donnés dans la vue
-  // Rectangle de la grille -> rectangle de la vue [x0, y0, x1, y1]
-  function vrect(x0, y0, x1, y1) { const a = V(x0, y0), b = V(x1, y1); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; }
-  // Pavé aligné sur la grille. c = [dessus, face avant gauche, face avant droite, contour du dessus]
+  // Côtés d'un rectangle de la grille : [coin, coin, normale] ; un côté se voit si sa normale va vers nous.
+  function sides(x0, y0, x1, y1) {
+    return [[[x0, y1], [x1, y1], [0, 1]], [[x1, y0], [x1, y1], [1, 0]], [[x0, y0], [x1, y0], [0, -1]], [[x0, y0], [x0, y1], [-1, 0]]].map((sd) => {
+      const c = Math.cos(cam.ang), s = Math.sin(cam.ang), na = sd[2][0] * c - sd[2][1] * s, nb = sd[2][0] * s + sd[2][1] * c;
+      return { a: sd[0], b: sd[1], vis: na + nb > 1e-6, left: na - nb < 0 };
+    });
+  }
+  // Pavé aligné sur la grille. c = [dessus, face de gauche, face de droite, contour du dessus]
   function box3(x0, y0, x1, y1, z0, z1, c) {
-    const r = vrect(x0, y0, x1, y1);
-    quadV([[r[0], r[3], z0], [r[2], r[3], z0], [r[2], r[3], z1], [r[0], r[3], z1]], c[1]);
-    quadV([[r[2], r[1], z0], [r[2], r[3], z0], [r[2], r[3], z1], [r[2], r[1], z1]], c[2]);
-    quadV([[r[0], r[1], z1], [r[2], r[1], z1], [r[2], r[3], z1], [r[0], r[3], z1]], c[0], c[3]);
+    if (!cam.flat) for (const sd of sides(x0, y0, x1, y1)) if (sd.vis) quad([[sd.a[0], sd.a[1], z0], [sd.b[0], sd.b[1], z0], [sd.b[0], sd.b[1], z1], [sd.a[0], sd.a[1], z1]], sd.left ? c[1] : c[2]);
+    quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c[0], c[3]);
   }
   function seg(a, b, color, width) {
     const p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
@@ -319,6 +352,42 @@
     seg([cx - d[0] * 0.3, cy - d[1] * 0.3, z], tip, color, 2.2);
     seg([cx + d[0] * 0.05 + q[0] * 0.18, cy + d[1] * 0.05 + q[1] * 0.18, z], tip, color, 2.2);
     seg([cx + d[0] * 0.05 - q[0] * 0.18, cy + d[1] * 0.05 - q[1] * 0.18, z], tip, color, 2.2);
+  }
+  // Citerne : cylindre (16 facettes) avec son liquide. v = { vin, vout, pump, alarm, hasPump } ou null pour l'aperçu.
+  function drawTank(x, y, lvl, v, bad) {
+    const cx = x + 0.5, cy = y + 0.5, r = 0.4, N = 16, zt = 2.2;
+    const pt = (k, z, rr) => [cx + Math.cos(k / N * 2 * Math.PI) * (rr || r), cy + Math.sin(k / N * 2 * Math.PI) * (rr || r), z];
+    const c = Math.cos(cam.ang), sn = Math.sin(cam.ang);
+    const facing = (k) => { const a = (k + 0.5) / N * 2 * Math.PI, na = Math.cos(a) * c - Math.sin(a) * sn, nb = Math.cos(a) * sn + Math.sin(a) * c; return na + nb; };
+    const ring = (z, rr) => Array.from({ length: N }, (_, k) => pt(k, z, rr));
+    const shell = bad ? '#ff6b5e' : (v && v.alarm) ? '#ff6b5e' : '#9aa4b2';
+    if (cam.flat) {
+      quad(ring(zt), '#141a21', shell);
+      ctx.globalAlpha = 0.25 + 0.65 * Math.max(0, Math.min(1, lvl)); quad(ring(zt, r * 0.85), '#3f8fe0'); ctx.globalAlpha = 1;
+    } else {
+      quad(ring(0), '#10161d');
+      for (let k = 0; k < N; k++) if (facing(k) <= 0) quad([pt(k, 0), pt(k + 1, 0), pt(k + 1, zt), pt(k, zt)], '#1c2530'); // paroi du fond, vue de l'intérieur
+      const zl = 0.05 + Math.max(0, Math.min(1, lvl)) * (zt - 0.1);
+      if (lvl > 0.005) {
+        for (let k = 0; k < N; k++) { const f = facing(k); if (f > 0) quad([pt(k, 0.05, r * 0.96), pt(k + 1, 0.05, r * 0.96), pt(k + 1, zl, r * 0.96), pt(k, zl, r * 0.96)], f > 0.7 ? '#2f7fd0' : '#2a6db3'); }
+        quad(ring(zl, r * 0.96), '#5aa9ff');
+      }
+      ctx.globalAlpha = 0.28;
+      for (let k = 0; k < N; k++) if (facing(k) > 0) quad([pt(k, 0), pt(k + 1, 0), pt(k + 1, zt), pt(k, zt)], '#9aa4b2');
+      ctx.globalAlpha = 1;
+      path(ring(zt), P, null, shell); path(ring(0), P, null, shell);
+      // Graduations 10 % et 90 % (les deux sondes)
+      for (const f of [0.1, 0.9]) { const z = 0.05 + f * (zt - 0.1); seg(pt(N * 0.125, z, r * 1.02), pt(N * 0.125, z, r * 1.15), '#f2b53a', 2); }
+    }
+    if (!v) return;
+    // Vanne d'entrée (en haut, côté ouest) et vanne de sortie (en bas, côté est) : vertes quand elles laissent passer.
+    const valve = (px, py, z, open) => box3(px - 0.09, py - 0.09, px + 0.09, py + 0.09, z - 0.09, z + 0.09, open > 0.01 ? ['#4ccb7f', '#2f9c5e', '#237a48'] : ['#7d8793', '#5f6873', '#4c545e']);
+    seg([cx - 0.75, cy, zt + 0.15], [cx - 0.2, cy, zt + 0.15], '#c3cad4', 4);
+    valve(cx - 0.55, cy, zt + 0.15, v.vin);
+    if (v.vin > 0.01 && !cam.flat) { ctx.globalAlpha = 0.6; seg([cx - 0.2, cy, zt + 0.1], [cx - 0.2, cy, 0.1 + lvl * 2], '#5aa9ff', 2 + 3 * v.vin); ctx.globalAlpha = 1; }
+    seg([cx + r, cy, 0.25], [cx + 0.85, cy, 0.25], '#c3cad4', 4);
+    valve(cx + 0.62, cy, 0.25, v.vout);
+    if (v.hasPump) box3(cx + 0.66, cy - 0.32, cx + 0.92, cy - 0.12, 0, 0.36, v.pump ? ['#4ccb7f', '#2f9c5e', '#237a48'] : ['#66727f', '#4a5564', '#3d4754']);
   }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
@@ -345,9 +414,9 @@
     // Couche du sol : dans l'ordre de profondeur
     const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd');
     floorParts.sort((a, b) => dk(parts[a].x + 0.5, parts[a].y + 0.5) - dk(parts[b].x + 0.5, parts[b].y + 0.5));
-    let kPush = 0, kBin = 0;
-    const pushIdx = {}, binIdx = {};
-    parts.forEach((p, i) => { if (p.t === 'push') pushIdx[i] = kPush++; if (p.t === 'bin') binIdx[i] = kBin++; });
+    let kPush = 0, kBin = 0, kTank = 0;
+    const pushIdx = {}, binIdx = {}, tankIdx = {};
+    parts.forEach((p, i) => { if (p.t === 'push') pushIdx[i] = kPush++; if (p.t === 'bin') binIdx[i] = kBin++; if (p.t === 'tank') tankIdx[i] = kTank++; });
     for (const i of floorParts) {
       const p = parts[i], x = p.x, y = p.y, cx = x + 0.5, cy = y + 0.5;
       if (p.t === 'conv') {
@@ -368,19 +437,24 @@
         const cc = p.kind === 'metal' ? [C_BOX[1][0]] : p.kind === 'mix' ? [C_BOX[0][0], C_BOX[1][0]] : [C_BOX[0][0]];
         cc.forEach((c, n) => { const o = P(cx, cy, 1.5); ctx.fillStyle = c; ctx.fillRect(o[0] - 8 + n * 9, o[1] + 11, 7, 7); });
       } else if (p.t === 'bin') {
-        const r = vrect(x + 0.04, y + 0.04, x + 0.96, y + 0.96);
-        quadV([[r[0], r[1], 0], [r[2], r[1], 0], [r[2], r[3], 0], [r[0], r[3], 0]], '#10161d');
-        quadV([[r[0], r[1], 0], [r[2], r[1], 0], [r[2], r[1], 0.6], [r[0], r[1], 0.6]], '#1c2835');
-        quadV([[r[0], r[1], 0], [r[0], r[3], 0], [r[0], r[3], 0.6], [r[0], r[1], 0.6]], '#18222d');
+        const x0 = x + 0.04, y0 = y + 0.04, x1 = x + 0.96, y1 = y + 0.96, sd = sides(x0, y0, x1, y1);
+        const wall = (q, fill, stroke) => quad([[q.a[0], q.a[1], 0], [q.b[0], q.b[1], 0], [q.b[0], q.b[1], 0.6], [q.a[0], q.a[1], 0.6]], fill, stroke);
+        quad([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], '#10161d');
+        if (!cam.flat) sd.filter((q) => !q.vis).forEach((q) => wall(q, q.left ? '#18222d' : '#1c2835')); // parois du fond, vues de l'intérieur
         const kb = binIdx[i];
         B.push({ k: dk(cx, cy) + 0.95, f: () => {
-          quadV([[r[0], r[3], 0], [r[2], r[3], 0], [r[2], r[3], 0.6], [r[0], r[3], 0.6]], '#2b3a48', '#3b4d60');
-          quadV([[r[2], r[1], 0], [r[2], r[3], 0], [r[2], r[3], 0.6], [r[2], r[1], 0.6]], '#223040', '#3b4d60');
+          if (!cam.flat) sd.filter((q) => q.vis).forEach((q) => wall(q, q.left ? '#2b3a48' : '#223040', '#3b4d60'));
+          else quad([[x0, y0, 0.6], [x1, y0, 0.6], [x1, y1, 0.6], [x0, y1, 0.6]], null, '#3b4d60');
           const n = Math.round(st[ST.BINS + kb * 2] + st[ST.BINS + kb * 2 + 1]);
-          const o = PV((r[0] + r[2]) / 2, r[3], 0.3);
+          const o = P(cx, cy, 0.3);
           ctx.fillStyle = '#e6e9ed'; ctx.font = 'bold 12px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(String(n), o[0], o[1]);
         } });
+      } else if (p.t === 'tank') {
+        const o = ST.TANKS + tankIdx[i] * ST.TF, lvl = st[o] || 0;
+        const v = { vin: st[o + 1] || 0, vout: st[o + 2] || 0, pump: st[o + 3] > 0.5, alarm: Math.round(st[o + 4] || 0), hasPump: !!p.pump };
+        B.push({ k: dk(cx, cy) + 0.5, f: () => drawTank(x, y, lvl, v, false) });
+        labels.push({ t: p.name + ' ' + Math.round(lvl * 100) + ' %' + (v.alarm === 1 ? ' DÉBORDE' : v.alarm === 2 ? ' À SEC' : ''), p: P(cx, cy, 2.75), on: v.vin > 0.01 || v.vout > 0.01, bad: v.alarm > 0 });
       } else if (p.t === 'push') {
         const d = DV[p.d], q = [-d[1], d[0]];
         seg([cx + q[0] * 0.2, cy + q[1] * 0.2, 0], [cx + q[0] * 0.2, cy + q[1] * 0.2, 1], '#3a4350', 4);
@@ -511,7 +585,7 @@
     const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g], host = fp >= 0 ? parts[fp] : null, belt = !!host && host.t === 'conv';
     const r = { ok: false, t: tool, x: c.x, y: c.y, d: toolDir, host: belt ? host : null, lvl: 'bas' };
     if (tool === 'conv') r.ok = !host || belt;
-    else if (tool === 'src' || tool === 'bin' || tool === 'push') r.ok = !host;
+    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank') r.ok = !host;
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
     else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
@@ -531,6 +605,7 @@
     if (t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[sp.d], '#e6e9ed'); }
     else if (t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
+    else if (t === 'tank') drawTank(x, y, 0.5, null, bad);
     else if (t === 'push') {
       const d = DV[sp.d], q = [-d[1], d[0]];
       const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
@@ -631,7 +706,7 @@
     return true;
   }
   function pastePlan(c) { return clip ? planFor(clip.map((p) => Object.assign({}, p, { x: p.x + c.x, y: p.y + c.y })), new Set()) : null; }
-  const PREFIX = (p) => (p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
   function doPaste(c) {
     const plan = pastePlan(c);
     if (!plan) return;
@@ -676,7 +751,7 @@
 
   // ---------- Tables des variables ----------
   let rows = [];
-  const KIND_TXT = { las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
+  const KIND_TXT = { tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
     dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
@@ -832,7 +907,7 @@
 
   // ---------- Éditeur ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
-    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['erase', 'Gomme', '#ff6b5e']];
+    ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'sel', toolDir = 'E';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
@@ -863,6 +938,11 @@
   // Position du pointeur dans le canevas, en pixels « de base » (taille calculée par layout).
   function local(ev) { const r = cv.getBoundingClientRect(), f = view.cssW / (r.width || 1); return [(ev.clientX - r.left) * f, (ev.clientY - r.top) * f]; }
   // Case sous le pointeur. On regarde d'abord le dessus des pièces (ce que l'on voit), puis le sol.
+  // Position à l'écran d'un point de la grille (pour les tests automatiques : lecture seule).
+  cv.learnioPos = (x, y, z) => {
+    const q = P(x, y, z || 0), r = cv.getBoundingClientRect(), f = (r.width || 1) / (view.cssW || 1);
+    return [r.left + ((q[0] - view.minX) * view.scale * cam.zoom + cam.px) * f, r.top + ((q[1] - view.minY) * view.scale * cam.zoom + cam.py) * f];
+  };
   function cellAt(ev) {
     const l = local(ev);
     const wx = (l[0] - cam.px) / cam.zoom / view.scale + view.minX, wy = (l[1] - cam.py) / cam.zoom / view.scale + view.minY;
@@ -881,7 +961,7 @@
     }
     return null;
   }
-  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse' };
+  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
     const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
@@ -914,11 +994,13 @@
         if (dragging && from) { const pf = parts[grid[from.y * w + from.x]]; if (pf && pf.t === 'conv') pf.d = d; }
         if (fp >= 0) parts[fp].d = d; else parts.push({ t: 'conv', x: c.x, y: c.y, d });
       });
-    } else if (tool === 'src' || tool === 'bin' || tool === 'push') {
+    } else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank') {
       if (dragging) return;
       if (fp >= 0) return occupied();
+      if (tool === 'tank' && parts.filter((q) => q.t === 'tank').length >= 4) { edMsg('Quatre citernes au maximum.', true); return; }
       edit(() => {
         if (tool === 'src') parts.push({ t: 'src', x: c.x, y: c.y, d: toolDir, kind: 'carton' });
+        else if (tool === 'tank') parts.push({ t: 'tank', x: c.x, y: c.y, name: freeName('CUVE') });
         else if (tool === 'bin') parts.push({ t: 'bin', x: c.x, y: c.y });
         else parts.push({ t: 'push', x: c.x, y: c.y, d: toolDir, name: freeName('V') });
         sel = parts.length - 1;
@@ -949,7 +1031,7 @@
     }
   }
   // ---------- Gestes : déplacer, zoomer, tourner la vue ----------
-  function viewInfo() { $('viewInfo').textContent = 'Zoom ×' + cam.zoom.toFixed(1).replace('.', ',') + ' · vue ' + cam.rot * 90 + '°'; }
+  function viewInfo() { const deg = Math.round(((cam.ang * 180 / Math.PI) % 360 + 360) % 360); $('viewInfo').textContent = 'Zoom ×' + cam.zoom.toFixed(1).replace('.', ',') + ' · vue ' + deg + '°' + (cam.flat ? '' : ' · inclinaison ' + Math.round(cam.tilt * 180 / Math.PI) + '°'); }
   function clampCam() {
     cam.zoom = Math.min(5, Math.max(1, cam.zoom));
     // On peut pousser la scène jusqu'à 60 % hors du cadre, même sans zoom : elle suit toujours le doigt.
@@ -963,8 +1045,15 @@
     cam.px = x - (x - cam.px) * k; cam.py = y - (y - cam.py) * k; cam.zoom = nz; clampCam();
   }
   function rotateView(dir) {
-    cam.rot = (cam.rot + dir + 4) & 3; layout();
+    cam.ang = Math.round(cam.ang / (Math.PI / 2) + dir) * (Math.PI / 2);
+    if (cam.flat) layout(); else fitView();
     cam.px = view.cssW * (1 - cam.zoom) / 2; cam.py = view.cssH * (1 - cam.zoom) / 2; clampCam();
+  }
+  // Tourner autour de l'usine et l'incliner en glissant, comme en 3D.
+  function orbit(dx, dy) {
+    cam.ang += dx * 0.008;
+    cam.tilt = Math.min(1.45, Math.max(0.3, cam.tilt + dy * 0.005));
+    applyTilt(); fitView(); viewInfo();
   }
   $('zIn').addEventListener('click', () => zoomAt(view.cssW / 2, view.cssH / 2, cam.zoom * 1.4));
   $('zOut').addEventListener('click', () => zoomAt(view.cssW / 2, view.cssH / 2, cam.zoom / 1.4));
@@ -975,11 +1064,12 @@
   const flatPref = (m) => { const v = store.get(K_FLAT[m]); return v == null ? m === 'edit' : v === '1'; };
   function setFlat(on) {
     cam.flat = !!on; cv.classList.toggle('flat', cam.flat);
+    if (cam.flat) cam.ang = Math.round(cam.ang / (Math.PI / 2)) * (Math.PI / 2); // à plat : un quart de tour juste
     const b = $('vFlat'); b.setAttribute('aria-pressed', String(cam.flat)); b.textContent = cam.flat ? 'Vue penchée' : 'Vue de dessus';
     cam.zoom = 1; cam.px = 0; cam.py = 0; if (started) layout();
   }
   $('vFlat').addEventListener('click', () => { if (v3dOn) set3d(false); store.set(K_FLAT[mode], cam.flat ? '0' : '1'); setFlat(!cam.flat); });
-  $('vReset').addEventListener('click', () => { if (v3dOn && v3d) { v3d.resetCamera(); return; } cam.zoom = 1; cam.px = 0; cam.py = 0; cam.rot = 0; layout(); });
+  $('vReset').addEventListener('click', () => { if (v3dOn && v3d) { v3d.resetCamera(); return; } cam.zoom = 1; cam.px = 0; cam.py = 0; cam.ang = 0; cam.tilt = TILT0; applyTilt(); layout(); });
 
   // ---------- Vue 3D ----------
   // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
@@ -1021,7 +1111,7 @@
   function two() {
     const [a, b] = [...pts.values()];
     return { kind: 'two', d0: Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1])), a0: Math.atan2(b[1] - a[1], b[0] - a[0]),
-      mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, zoom0: cam.zoom, px0: cam.px, py0: cam.py };
+      mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, zoom0: cam.zoom, px0: cam.px, py0: cam.py, ang0: cam.ang };
   }
   const paints = () => mode === 'edit' && (tool === 'conv' || tool === 'erase');
   cv.addEventListener('pointerdown', (ev) => {
@@ -1060,7 +1150,8 @@
       const nz = Math.min(5, Math.max(1, g.zoom0 * d / g.d0)), k = nz / g.zoom0;
       cam.zoom = nz; cam.px = mx - (g.mx - g.px0) * k; cam.py = my - (g.my - g.py0) * k; clampCam();
       let da = ang - g.a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
-      if (Math.abs(da) > 0.55) { rotateView(da > 0 ? 1 : -1); g = two(); } // un quart de tour par torsion des doigts
+      if (cam.flat) { if (Math.abs(da) > 0.55) { rotateView(da > 0 ? 1 : -1); g = two(); } } // à plat : un quart de tour par torsion des doigts
+      else { cam.ang = g.ang0 + da; fitView(); viewInfo(); } // penchée : on tourne en continu
     } else if (g.kind === 'one') {
       const dx = p[0] - g.x0, dy = p[1] - g.y0;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
@@ -1082,7 +1173,8 @@
       } else if (paints()) {
         if (!g.painting && g.moved && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
         if (g.painting) { const c = cellAt(ev); if (c && !(g.last && c.x === g.last.x && c.y === g.last.y)) { applyTool(c, true, g.last); g.last = c; } }
-      } else if (g.moved && (mode === 'sim' || tool === 'move' || (tool === 'sel' && !g.fresh))) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
+      } else if (g.moved && mode === 'sim' && !cam.flat && g.fresh) { orbit(p[0] - (g.lx == null ? g.x0 : g.lx), p[1] - (g.ly == null ? g.y0 : g.ly)); g.lx = p[0]; g.ly = p[1]; } // un doigt : tourner autour
+      else if (g.moved && (mode === 'sim' || tool === 'move' || (tool === 'sel' && !g.fresh))) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
     }
   });
   function release(ev) {
@@ -1129,7 +1221,7 @@
     let type = TYPE_TXT[p.t] || '';
     if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique';
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd';
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank';
     $('inspNameRow').hidden = !named;
     if (named) {
       $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
@@ -1137,20 +1229,24 @@
     }
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
       : p.t === 'sens' ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
-      : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']] : [];
+      : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
+      : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']] : [];
     $('inspKindRow').hidden = !opts.length;
-    $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : 'Type';
-    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.kind, (v) => edit(() => {
-      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
+    $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : p.t === 'tank' ? 'Vannes' : 'Type';
+    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
+      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop'; else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
     }) && refreshInspector());
     const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
-      : p.t === 'sens' && p.kind !== 'las' ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']] : [];
+      : p.t === 'sens' && p.kind !== 'las' ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
+      : p.t === 'tank' ? [['grav', 'Par gravité'], ['pompe', 'Avec pompe']] : [];
     $('inspLvlRow').hidden = !lo.length;
-    $('inspLvlLbl').textContent = p.t === 'src' ? 'Taille' : 'Hauteur';
-    if (lo.length) chips($('inspLvl'), lo, p.t === 'src' ? (p.size || 'moyen') : (p.lvl || 'bas'), (v) => edit(() => { if (p.t === 'src') p.size = v; else p.lvl = v; }) && refreshInspector());
-    $('inspNfRow').hidden = !(p.t === 'sens' && p.kind !== 'las');
-    $('inspNf').checked = !!p.nf;
-    $('inspNote').textContent = p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
+    $('inspLvlLbl').textContent = p.t === 'src' ? 'Taille' : p.t === 'tank' ? 'Vidange' : 'Hauteur';
+    if (lo.length) chips($('inspLvl'), lo, p.t === 'src' ? (p.size || 'moyen') : p.t === 'tank' ? (p.pump ? 'pompe' : 'grav') : (p.lvl || 'bas'), (v) => edit(() => { if (p.t === 'src') p.size = v; else if (p.t === 'tank') p.pump = v === 'pompe'; else p.lvl = v; }) && refreshInspector());
+    $('inspNfRow').hidden = !((p.t === 'sens' && p.kind !== 'las') || p.t === 'tank');
+    $('inspNfRow').querySelector('label').lastChild.textContent = p.t === 'tank' ? 'Consommation variable : le débit de sortie change tout seul' : 'Contact inversé (NF) : à 1 quand il ne voit rien';
+    $('inspNf').checked = p.t === 'tank' ? !!p.conso : !!p.nf;
+    $('inspNote').textContent = p.t === 'tank' ? 'Entrées : ' + p.name + '_NB (au-dessus de 10 %), ' + p.name + '_NH (au-dessus de 90 %), ' + p.name + '_NIV (0 à 27648). Sorties : ' + p.name + '_VE et ' + p.name + '_VS' + (p.prop ? ' (0 à 27648 = fermée à grande ouverte)' : '') + (p.pump ? ', ' + p.name + '_P (pompe)' : '') + '. 1000 litres ; entrée 50 l/s, sortie 35 l/s.'
+      : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.'
       : p.t === 'sens' && p.kind !== 'las' ? 'Basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' : '';
   }
@@ -1161,16 +1257,24 @@
     if (!target || v === target.name) return;
     renamePart(scene.parts.indexOf(target), v, edMsg);
   });
-  $('inspNf').addEventListener('change', () => { const p = scene.parts[sel]; if (p && p.t === 'sens') edit(() => { p.nf = $('inspNf').checked; }); });
+  $('inspNf').addEventListener('change', () => { const p = scene.parts[sel]; if (p && p.t === 'sens') edit(() => { p.nf = $('inspNf').checked; }); else if (p && p.t === 'tank') edit(() => { p.conso = $('inspNf').checked; }); });
   $('inspRot').addEventListener('click', () => rotateSel());
   $('inspDel').addEventListener('click', () => deleteSel());
   $('selCopy').addEventListener('click', () => copySel());
   $('selDup').addEventListener('click', () => { if (copySel()) setTool('paste'); });
   $('selPaste').addEventListener('click', () => { if (clip) setTool('paste'); });
-  $('gridSize').addEventListener('change', () => {
-    const [w, h] = $('gridSize').value.split('x').map((v) => parseInt(v, 10));
-    if (!edit(() => { scene.w = w; scene.h = h; sel = -1; })) edMsg("Des pièces dépasseraient de cette grille : déplacez-les ou effacez-les d'abord.", true);
-  });
+  // Taille de l'usine : de 4 × 4 à 24 × 16 cases (limites vérifiées aussi par le cœur).
+  for (let n = 4; n <= 24; n++) { const o = mk('option', null, String(n)); o.value = String(n); $('gridW').appendChild(o); }
+  for (let n = 4; n <= 16; n++) { const o = mk('option', null, String(n)); o.value = String(n); $('gridH').appendChild(o); }
+  function setGridSize() {
+    const w = parseInt($('gridW').value, 10), h = parseInt($('gridH').value, 10);
+    if (!(w >= 4 && w <= 24 && h >= 4 && h <= 16)) return;
+    const out = scene.parts.filter((p) => p.x != null && (p.x >= w || p.y >= h)).length;
+    if (out) { edMsg(out + (out > 1 ? ' pièces dépasseraient' : ' pièce dépasserait') + ' de cette taille : déplacez-les ou effacez-les d\'abord.', true); $('gridW').value = String(scene.w); $('gridH').value = String(scene.h); return; }
+    if (edit(() => { scene.w = w; scene.h = h; sel = -1; multi = []; })) { edMsg('Usine de ' + w + ' × ' + h + ' cases.', false); cam.zoom = 1; cam.px = 0; cam.py = 0; layout(); }
+  }
+  $('gridW').addEventListener('change', setGridSize);
+  $('gridH').addEventListener('change', setGridSize);
   $('addBtn').addEventListener('click', () => edit(() => scene.parts.push({ t: 'btn', color: 'vert', name: freeName('BP') })));
   $('addLamp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'lamp', color: 'jaune', name: freeName('H') })));
   $('addPot').addEventListener('click', () => edit(() => scene.parts.push({ t: 'pot', name: freeName('POT') })));
@@ -1344,6 +1448,11 @@
     push: ['Le vérin {n} ne sort pas alors que sa sortie est à 1 (distributeur ou air comprimé).', 'Le vérin {n} reste sorti, même sortie à 0 (distributeur bloqué).'],
     dcmd: ['Le variateur {n} est en défaut permanent : il ne démarre plus et refuse l\'acquittement (variateur ou moteur à contrôler).', ''],
     stop: ['La butée {n} ne se lève pas alors que sa sortie est à 1.', 'La butée {n} reste levée, même sortie à 0.'],
+    tnb: ['La sonde basse {n} reste à 0, même cuve pleine (sonde hors service ou fil coupé).', 'La sonde basse {n} reste à 1, même cuve vide (sonde encrassée).'],
+    tnh: ['La sonde haute {n} reste à 0 : elle ne voit plus la cuve pleine. Attention au débordement !', 'La sonde haute {n} reste à 1, même cuve vide.'],
+    tve: ["La vanne d'entrée {n} reste fermée alors qu'elle est commandée (vanne bloquée ou bobine coupée).", "La vanne d'entrée {n} reste ouverte, même commande à 0 (vanne bloquée ouverte)."],
+    tvs: ['La vanne de sortie {n} reste fermée alors qu\'elle est commandée.', 'La vanne de sortie {n} reste ouverte, même commande à 0.'],
+    tp: ['La pompe {n} ne démarre pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'La pompe {n} tourne en permanence (contacteur collé).'],
   };
   const fExplain = () => (FTXT[IO[fault.i].kind] || ['', ''])[fault.kind - 1].replace('{n}', IO[fault.i].name.replace(/_CMD$/, ''));
   function fScore() { $('fScore').textContent = fTotal ? 'Pannes trouvées : ' + fFound + ' sur ' + fTotal + '.' : ''; }
@@ -1519,7 +1628,7 @@
       g2.beginPath();
       if (d.int) { // un mot : courbe, mise à l'échelle de sa plus grande valeur sur la période
         const col = kInt++;
-        let max = d.kind === 'las' || d.kind === 'pot' ? 27648 : d.kind === 'dvit' || d.kind === 'dcons' ? 16384 : 1;
+        let max = d.kind === 'las' || d.kind === 'pot' || d.kind === 'tniv' || d.kind === 'tve' || d.kind === 'tvs' ? 27648 : d.kind === 'dvit' || d.kind === 'dcons' ? 16384 : 1;
         for (let k = 0; k < cInt; k++) max = Math.max(max, Math.abs(dInt[k * wInt + col]));
         for (let k = 0; k < cInt; k++) {
           const x = LBL + (n - cInt + k) * pw, y = lo - (lo - hi) * Math.max(0, dInt[k * wInt + col]) / max;
@@ -2255,7 +2364,7 @@
     });
     return x.scene && x.labels.length ? x : null;
   }
-  const EXOS = [1, 2, 3, 4, 5, 6].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
+  const EXOS = [1, 2, 3, 4, 5, 6, 7].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
   const exoSel = $('exoSel');
   EXOS.forEach((x, k) => { const o = mk('option', null, x.title); o.value = String(k); exoSel.appendChild(o); });
   let exoKey = '';
@@ -2348,7 +2457,7 @@
         const w2 = line(sx + (input ? 16 : -16), cy, tx, cy, bus ? { 'stroke-dasharray': '5 3' } : {});
         const box = g.appendChild(svg(d.kind === 'motor' || d.kind === 'lamp' ? 'circle' : 'rect', d.kind === 'motor' || d.kind === 'lamp'
           ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
-        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR' }[d.kind] || '?';
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
         txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });

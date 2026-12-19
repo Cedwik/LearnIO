@@ -30,7 +30,8 @@ fn io() -> Vec<(String, bool, bool)> {
 fn disposition_du_tableau_d_etat() {
     // L'interface (docs/app.js) lit le tableau d'état avec ces positions.
     use learnio_core::world::{BOX_FIELDS, STATE_LEN, ST_BINS, ST_BOXES, ST_FORCE, ST_IO, ST_RODS};
-    assert_eq!((ST_IO, ST_FORCE, ST_RODS, ST_BINS, ST_BOXES, BOX_FIELDS, STATE_LEN), (16, 80, 144, 160, 192, 5, 312));
+    use learnio_core::world::{ST_TANKS, TANK_FIELDS};
+    assert_eq!((ST_IO, ST_FORCE, ST_RODS, ST_BINS, ST_BOXES, BOX_FIELDS, ST_TANKS, TANK_FIELDS, STATE_LEN), (16, 80, 144, 160, 192, 5, 312, 5, 332));
 }
 
 #[test]
@@ -729,6 +730,7 @@ fn exercices_la_solution_reussit_et_le_depart_non() {
         include_str!("../../docs/exercices/4.txt"),
         include_str!("../../docs/exercices/5.txt"),
         include_str!("../../docs/exercices/6.txt"),
+        include_str!("../../docs/exercices/7.txt"),
     ];
     for (n, f) in files.iter().enumerate() {
         assert!(f.starts_with("titre: "), "exercice {}", n + 1);
@@ -876,4 +878,116 @@ fn renommer_des_variables_dans_le_programme() {
             assert!(o.len() <= t.len() + k * 2);
         }
     }
+}
+
+// ----- v0.10 : citernes -----
+
+const SC_CIT: &str = include_str!("../../docs/modeles/citerne.scene.txt");
+const CIT: &str = include_str!("../../docs/exemples/citerne.txt");
+
+#[test]
+fn citerne_entrees_sorties_et_remplissage() {
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 8 6\ntank 2 2 C\n").unwrap();
+    let names: Vec<String> = w.lay.io.iter().map(|d| format!("{}{}{}", if d.input { "I:" } else { "Q:" }, d.name, if d.int { "#" } else { "" })).collect();
+    assert_eq!(names.join(" "), "I:C_NB I:C_NH I:C_NIV# Q:C_VE Q:C_VS");
+    // Vanne d'entrée ouverte : 50 l/s, la sonde basse à 10 % (2 s), la haute à 90 % (18 s), plein à 20 s, puis débordement
+    w.load("C_VE := TRUE;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 1.0);
+    assert!(!w.io("C_NB") && w.io_int("C_NIV") > 1000);
+    secs(&mut w, 2.0);
+    assert!(w.io("C_NB") && !w.io("C_NH"));
+    secs(&mut w, 16.0);
+    assert!(w.io("C_NH"));
+    w.load_goals("overflow = 0\n").unwrap();
+    assert_eq!(w.goals_dump(), "-1");
+    secs(&mut w, 3.0);
+    assert_eq!(w.io_int("C_NIV"), 27648, "plein");
+    assert!(w.goals_dump().ends_with('0'), "débordement compté");
+    assert!(w.state[10] > 50.0, "litres débordés dans l'état : {}", w.state[10]);
+    // Vidange seule : 35 l/s
+    w.load("C_VS := TRUE;").unwrap();
+    secs(&mut w, 10.0);
+    let niv = w.io_int("C_NIV");
+    assert!((17000..19000).contains(&niv), "1000 - 350 litres = 65 % : {}", niv);
+    secs(&mut w, 30.0);
+    assert_eq!(w.io_int("C_NIV"), 0, "vide, sans passer sous zéro");
+    // À l'arrêt de l'automate, les vannes se ferment
+    w.set_run(false);
+    secs(&mut w, 1.0);
+    assert_eq!(w.state[w.state.len() - 20 + 1], 0.0);
+}
+
+#[test]
+fn citerne_proportionnelle_pompe_et_pannes() {
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 8 6\ntank 2 2 R prop pompe\n").unwrap();
+    let names: Vec<String> = w.lay.io.iter().map(|d| format!("{}{}", d.name, if d.int { "#" } else { "" })).collect();
+    assert_eq!(names.join(" "), "R_NB R_NH R_NIV# R_VE# R_VS# R_P");
+    // Vanne à moitié ouverte : 25 l/s
+    w.load("R_VE := 13824;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 10.0);
+    let niv = w.io_int("R_NIV");
+    assert!((6600..7300).contains(&niv), "250 litres = 25 % : {}", niv);
+    // Vanne de sortie ouverte mais pompe arrêtée : rien ne sort
+    w.load("R_VS := 27648;").unwrap();
+    secs(&mut w, 0.1); // le programme rechargé repart d'une mémoire vide : on relit les entrées
+    let before = w.io_int("R_NIV");
+    secs(&mut w, 3.0);
+    assert!((w.io_int("R_NIV") - before).abs() < 30);
+    // Pompe : ça se vide, puis la pompe tourne à sec
+    w.load("R_VS := 27648; R_P := TRUE;").unwrap();
+    w.load_goals("dry = 0\n").unwrap();
+    secs(&mut w, 12.0);
+    assert_eq!(w.io_int("R_NIV"), 0);
+    assert_eq!(w.goals_dump(), "-0", "pompe à sec comptée");
+    // Panne : vanne d'entrée bloquée fermée
+    w.reset();
+    w.load("R_VE := 27648;").unwrap();
+    let ve = w.io_index("R_VE").unwrap();
+    w.set_fault(ve, 1);
+    w.set_run(true);
+    secs(&mut w, 3.0);
+    assert_eq!(w.io_int("R_NIV"), 0, "vanne en panne : rien n'entre");
+    assert_eq!(w.io_int("R_VE"), 27648, "la sortie de l'automate reste visible");
+    // Sonde haute collée à 1
+    let nh = w.io_index("R_NH").unwrap();
+    w.set_fault(nh, 2);
+    secs(&mut w, 0.1);
+    assert!(w.io("R_NH"));
+}
+
+#[test]
+fn citerne_modele_exemple_et_erreurs() {
+    let mut w = World::new();
+    w.load_scene(SC_CIT).unwrap();
+    w.load(CIT).unwrap();
+    w.load_goals("overflow = 0\ndry = 0\n").unwrap();
+    w.set_run(true);
+    w.set_analog(0, 13824); // consigne 50 %
+    press(&mut w, 0);
+    secs(&mut w, 120.0);
+    assert_eq!(w.goals_dump(), "-11", "ni débordement ni pompe à sec");
+    let cuve = w.io_int("CUVE_NIV");
+    assert!(cuve > 2700, "la cuve garde du liquide : {}", cuve);
+    let res = w.io_int("RESERVE_NIV");
+    assert!((9000..15500).contains(&res), "la réserve suit la consigne de 50 % : {}", res);
+    // Erreurs de scène
+    let e = |src: &str| World::new().load_scene(src).unwrap_err();
+    assert!(e("learnio-scene 1\ngrid 8 6\ntank 2 2 C bof\n").contains("une citerne s'écrit"));
+    assert!(e("learnio-scene 1\ngrid 8 6\ntank 2 2 C\nconv 2 2 E\n").contains("déjà une pièce"));
+    assert!(e("learnio-scene 1\ngrid 8 6\ntank 2 2 C\nbtn vert C_VE\n").contains("déjà utilisé"));
+    assert!(e("learnio-scene 1\ngrid 8 6\ntank 0 0 A\ntank 1 0 B\ntank 2 0 C\ntank 3 0 D\ntank 4 0 E\n").contains("trop de citernes"));
+    // Grande usine : jusqu'à 24 × 16 cases
+    assert!(World::new().load_scene("learnio-scene 1\ngrid 24 16\nconv 23 15 E\n").is_ok());
+    assert!(World::new().load_scene("learnio-scene 1\ngrid 25 16\n").is_err());
+    // Une caisse qui arrive sur une citerne tombe
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 8 6\nsrc 0 2 E carton\nconv 1 2 E M1\ntank 2 2 C\n").unwrap();
+    w.load("M1 := TRUE;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 5.0);
+    assert!(w.sim.lost >= 1);
 }

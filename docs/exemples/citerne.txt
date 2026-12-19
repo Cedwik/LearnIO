@@ -1,0 +1,42 @@
+// Deux citernes de 1000 litres.
+//
+// CUVE : vannes tout ou rien. Remplissage par « tout ou rien » entre deux sondes :
+//   on ouvre la vanne d'entrée quand le niveau descend sous la sonde basse (CUVE_NB à 0),
+//   on la ferme quand il atteint la sonde haute (CUVE_NH à 1). C'est une hystérésis.
+//
+// RESERVE : vannes proportionnelles (0 à 27648 = fermée à grande ouverte), pompe de vidange,
+//   consommation qui varie toute seule. Le niveau suit le potentiomètre CONSIGNE :
+//   plus on est loin de la consigne, plus la vanne d'entrée s'ouvre (régulation proportionnelle).
+
+VAR
+  marche : BOOL;
+  remplit : BOOL;
+  ecart : INT;
+  ouverture : INT;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+// ---- CUVE : hystérésis entre les deux sondes
+IF NOT CUVE_NB THEN remplit := TRUE; END_IF;
+IF CUVE_NH THEN remplit := FALSE; END_IF;
+CUVE_VE := marche AND remplit;
+CUVE_VS := marche;          // la cuve alimente la suite de l'usine
+
+// ---- RESERVE : régulation proportionnelle sur la consigne
+ecart := CONSIGNE - RESERVE_NIV;
+ouverture := ecart * 4;     // gain de 4
+IF ouverture < 0 THEN ouverture := 0; END_IF;
+IF ouverture > 27648 THEN ouverture := 27648; END_IF;
+IF marche THEN RESERVE_VE := ouverture; ELSE RESERVE_VE := 0; END_IF;
+
+// La pompe ne tourne que s'il reste du liquide (jamais à sec)
+RESERVE_P := marche AND RESERVE_NB;
+IF RESERVE_P THEN RESERVE_VS := 27648; ELSE RESERVE_VS := 0; END_IF;
+
+// ---- Pupitre
+H_MARCHE := marche;
+H_ALARME := CUVE_NH AND CUVE_VE;
+NIV_CUVE := CUVE_NIV * 100 / 27648;        // en %
+NIV_RESERVE := RESERVE_NIV * 100 / 27648;  // en %
