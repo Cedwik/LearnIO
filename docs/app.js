@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.6', BUILD = '19/12/2026 14:23'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.7', BUILD = '19/12/2026 15:03'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -205,7 +205,7 @@
   }
   function renameSchemas(pairs) {
     const map = new Map(pairs), rn = (n) => { if (!n) return n; const k = n.indexOf('.'), base = k < 0 ? n : n.slice(0, k); return map.has(base) ? map.get(base) + (k < 0 ? '' : n.slice(k)) : n; };
-    lad.rungs.forEach((g) => { g.br.forEach((b) => b.forEach((c) => { c.n = rn(c.n); })); g.coil.n = rn(g.coil.n); });
+    lad.rungs.forEach((g) => { g.br.forEach((b) => ladEach(b, (c) => { c.n = rn(c.n); })); g.coil.n = rn(g.coil.n); });
     graf.steps.forEach((st0) => {
       st0.acts = st0.acts.map(rn);
       st0.tr.forEach((t) => { if (t.c) { const [ok, out2] = renameInProgram(pairs, t.c); if (ok) t.c = out2; } });
@@ -1579,17 +1579,42 @@
   let lad = { rungs: [] }, ladGen = null;
   // Nom libre d'un réseau : une seule ligne, 60 caractères, sans caractère de commande (il finit en commentaire dans le programme).
   const okTitle = (t) => (typeof t === 'string' ? t.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '');
+  // Un réseau : des lignes en parallèle (br), chacune une suite d'éléments en série.
+  // Un élément est un contact { n, neg } ou un groupe { par: [[contacts], [contacts], ...] } :
+  // des contacts en parallèle au milieu d'une ligne, par exemple A ET (B OU C) ET D.
+  const isGrp = (x) => !!x && Array.isArray(x.par);
+  function ladEach(row, fn) { row.forEach((x) => { if (isGrp(x)) x.par.forEach((b) => b.forEach(fn)); else fn(x); }); }
+  const cleanCt = (c) => ({ n: c && typeof c.n === 'string' && REF_RE.test(c.n) ? c.n : '', neg: !!(c && c.neg) });
+  // Range un réseau : groupes vides retirés, groupe d'une seule branche remis à plat, lignes vides retirées.
+  function ladNorm(g) {
+    g.br = g.br.map((row) => {
+      const out = [];
+      row.forEach((x) => {
+        if (!x) return;
+        if (!isGrp(x)) { out.push(x); return; }
+        x.par = x.par.map((b) => b.filter(Boolean)).filter((b) => b.length);
+        if (x.par.length === 1) out.push(...x.par[0]); else if (x.par.length) out.push(x);
+      });
+      return out;
+    });
+    const full = g.br.filter((r) => r.length);
+    g.br = full.length ? full : [[]];
+    return g;
+  }
   function cleanLad(o) { // tout ce qui vient du stockage est revérifié
     const r = { rungs: [] };
     if (!o || !Array.isArray(o.rungs)) return r;
     o.rungs.slice(0, 40).forEach((g) => {
       if (!g || !Array.isArray(g.br) || !g.coil) return;
-      const br = g.br.slice(0, 6).map((b) => (Array.isArray(b) ? b.slice(0, 8) : []).map((c) => ({ n: c && typeof c.n === 'string' && REF_RE.test(c.n) ? c.n : '', neg: !!(c && c.neg) })));
+      const br = g.br.slice(0, 6).map((b) => (Array.isArray(b) ? b.slice(0, 8) : []).map((x) => (isGrp(x)
+        ? { par: x.par.slice(0, 4).map((pb) => (Array.isArray(pb) ? pb.slice(0, 8) : []).filter((c) => !isGrp(c)).map(cleanCt)) }
+        : cleanCt(x))));
       const t = COILS.some((c) => c[0] === g.coil.t) ? g.coil.t : '=';
-      r.rungs.push({ t: okTitle(g.t), br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000 } });
+      r.rungs.push(ladNorm({ t: okTitle(g.t), br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000 } }));
     });
     return r;
   }
+  const pb_multi = (t) => / AND /.test(t);
   const saveLad = () => store.set(K_LAD, JSON.stringify(lad));
   function ladToScl() {
     const io = new Set(IO.map((d) => d.name)), tons = new Set(), mems = new Set();
@@ -1601,12 +1626,11 @@
       const terms = [];
       for (const b of g.br) {
         if (!b.length) continue;
-        for (const c of b) {
-          if (!c.n) return { err: where + 'un contact n\'a pas de nom valide.' };
-          const base = c.n.split('.')[0];
-          if (!io.has(base) && !tons.has(base)) mems.add(base);
-        }
-        terms.push(b.map((c) => (c.neg ? 'NOT ' : '') + c.n).join(' AND '));
+        let bad = false;
+        ladEach(b, (c) => { if (!c.n) bad = true; else { const base = c.n.split('.')[0]; if (!io.has(base) && !tons.has(base)) mems.add(base); } });
+        if (bad) return { err: where + 'un contact n\'a pas de nom valide.' };
+        const ct = (c) => (c.neg ? 'NOT ' : '') + c.n;
+        terms.push(b.map((x) => (isGrp(x) ? '(' + x.par.map((pb) => pb.map(ct).join(' AND ')).map((t) => (x.par.length > 1 && pb_multi(t) ? '(' + t + ')' : t)).join(' OR ') + ')' : ct(x))).join(' AND '));
       }
       const e = !terms.length ? 'TRUE' : terms.length === 1 ? terms[0] : terms.map((t) => '(' + t + ')').join(' OR ');
       if (g.coil.t !== 'TON' && !io.has(g.coil.n)) mems.add(g.coil.n);
@@ -1628,7 +1652,7 @@
   // glisser un élément de la palette sur le fil, ou toucher l'élément puis toucher l'endroit voulu.
   const LTOOLS = [['no', '┤ ├', 'Contact'], ['nc', '┤/├', 'Contact inversé'], ['=', '( )', 'Bobine'], ['S', '(S)', 'Mise à 1'], ['R', '(R)', 'Mise à 0'], ['TON', 'TON', 'Temporisation']];
   const isCT = (t) => t === 'no' || t === 'nc';
-  let ladTool = null, ladSel = null, ladDrag = null, ladSkip = false;
+  let ladTool = null, ladSel = null, ladDrag = null, ladSkip = false, ladMulti = false;
   function ladHint(t, bad) { const m = $('ladMsg'); m.textContent = t || ''; m.className = t ? (bad ? 'err' : 'sub') : ''; }
   function ladArm(kind, move) { const e = $('ladEdit'); e.dataset.ltool = kind || ''; e.dataset.lmove = move ? '1' : ''; }
   function ladSetTool(t) {
@@ -1637,26 +1661,39 @@
     ladArm(ladTool ? (isCT(ladTool) ? 'contact' : 'coil') : '', false);
     ladHint(!ladTool ? '' : isCT(ladTool) ? 'Touchez maintenant un endroit du fil (en pointillés) pour y poser le contact.' : 'Touchez maintenant la bobine à remplacer, ou la zone « nouveau réseau ».');
   }
+  // Où est un contact : { k, b, c } dans une ligne, ou { k, b, c, gb, gc } dans la branche gb du groupe posé en c.
+  const ladList = (L) => (L.gb == null ? lad.rungs[L.k].br[L.b] : lad.rungs[L.k].br[L.b][L.c].par[L.gb]);
+  const ladIdx = (L) => (L.gb == null ? L.c : L.gc);
+  const sameLoc = (a, b) => a && b && a.k === b.k && a.b === b.b && a.c === b.c && a.gb === b.gb && a.gc === b.gc;
   // Pose un élément de la palette (type) ou déplace un contact existant (from) vers une cible.
+  // Cibles : slot (ligne), gslot (branche d'un groupe), gnew (nouvelle branche d'un groupe), newbr (nouvelle ligne), new (nouveau réseau).
   function ladPut(type, tg, from) {
     const R = lad.rungs, fail = (t) => { ladHint(t, true); return false; };
     if (from || isCT(type)) {
-      const srcRow = from ? R[from.k].br[from.b] : null, item = from ? srcRow[from.c] : { n: '', neg: type === 'nc' };
-      let row, k = tg.k, i = tg.i;
-      if (tg.d === 'slot') row = R[k].br[tg.b];
-      else if (tg.d === 'newbr') {
-        if (R[k].br.length === 1 && !R[k].br[0].length) row = R[k].br[0];
-        else { if (R[k].br.length >= 6) return fail('Six branches au maximum par réseau.'); row = []; R[k].br.push(row); }
-        i = 0;
+      const item = from ? ladList(from)[ladIdx(from)] : { n: '', neg: type === 'nc' };
+      if (!item || isGrp(item)) return false;
+      let list, k = tg.k, i = tg.i, sel;
+      if (tg.d === 'slot') { list = R[k].br[tg.b]; sel = { k, b: tg.b }; }
+      else if (tg.d === 'gslot') { list = R[k].br[tg.b][tg.c].par[tg.gb]; sel = { k, b: tg.b, c: tg.c, gb: tg.gb }; }
+      else if (tg.d === 'gnew') {
+        const gp = R[k].br[tg.b][tg.c];
+        if (gp.par.length >= 4) return fail('Quatre branches au maximum dans un groupe en parallèle.');
+        list = []; gp.par.push(list); i = 0; sel = { k, b: tg.b, c: tg.c, gb: gp.par.length - 1 };
+      } else if (tg.d === 'newbr') {
+        if (R[k].br.length === 1 && !R[k].br[0].length) list = R[k].br[0];
+        else { if (R[k].br.length >= 6) return fail('Six branches au maximum par réseau.'); list = []; R[k].br.push(list); }
+        i = 0; sel = { k, b: R[k].br.indexOf(list) };
       } else if (tg.d === 'new') {
         if (R.length >= 40) return fail('Quarante réseaux au maximum.');
-        row = []; R.push({ br: [row], coil: { t: '=', n: '', ms: 1000 } }); k = R.length - 1; i = 0;
+        list = []; R.push({ br: [list], coil: { t: '=', n: '', ms: 1000 } }); k = R.length - 1; i = 0; sel = { k, b: 0 };
       } else return false;
-      if (srcRow !== row && row.length >= 8) return fail('Huit contacts au maximum sur une ligne.');
-      if (from) { srcRow.splice(from.c, 1); if (srcRow === row && from.c < i) i--; }
-      row.splice(i, 0, item);
-      if (from && srcRow !== row && !srcRow.length && R[from.k].br.length > 1) R[from.k].br.splice(R[from.k].br.indexOf(srcRow), 1);
-      ladSel = { k, b: R[k].br.indexOf(row), c: i };
+      const src = from ? ladList(from) : null;
+      if (src !== list && list.length >= 8) return fail('Huit éléments au maximum sur une ligne.');
+      // On marque l'ancienne place (null) avant d'insérer : les positions restent justes, le rangement retire la marque.
+      if (from) src[ladIdx(from)] = null;
+      list.splice(i, 0, item);
+      ladNorm(R[k]); if (from && from.k !== k) ladNorm(R[from.k]);
+      ladSel = ladFind(item);
     } else if (tg.d === 'coil') { R[tg.k].coil.t = type; ladSel = { k: tg.k, coil: true }; }
     else if (tg.d === 'new') {
       if (R.length >= 40) return fail('Quarante réseaux au maximum.');
@@ -1665,11 +1702,39 @@
     ladHint('');
     saveLad(); renderLadEd(); return true;
   }
-  function ladDelContact(k, b2, c) {
-    const g = lad.rungs[k], row = g.br[b2];
-    row.splice(c, 1);
-    if (!row.length && g.br.length > 1) g.br.splice(b2, 1);
+  // Retrouve la place d'un contact après un changement.
+  function ladFind(item) {
+    for (let k = 0; k < lad.rungs.length; k++) for (let b = 0; b < lad.rungs[k].br.length; b++) {
+      const row = lad.rungs[k].br[b];
+      for (let c = 0; c < row.length; c++) {
+        if (row[c] === item) return { k, b, c };
+        if (isGrp(row[c])) for (let gb = 0; gb < row[c].par.length; gb++) { const gc = row[c].par[gb].indexOf(item); if (gc >= 0) return { k, b, c, gb, gc }; }
+      }
+    }
+    return null;
+  }
+  function ladDelContact(L) {
+    const list = ladList(L);
+    if (L.c2 != null && L.gb == null) list.splice(Math.min(L.c, L.c2), Math.abs(L.c2 - L.c) + 1); else list.splice(ladIdx(L), 1);
+    ladNorm(lad.rungs[L.k]);
     ladSel = null; saveLad(); renderLadEd();
+  }
+  // « En parallèle (OU) » : sur une plage de contacts d'une ligne, ou sur un contact déjà dans un groupe (nouvelle branche).
+  function ladParallel(L) {
+    const g = lad.rungs[L.k], row = g.br[L.b], nc = { n: '', neg: false };
+    if (L.gb != null) {
+      const gp = row[L.c];
+      if (gp.par.length >= 4) { ladHint('Quatre branches au maximum dans un groupe en parallèle.', true); return; }
+      gp.par.push([nc]);
+    } else {
+      const c0 = Math.min(L.c, L.c2 == null ? L.c : L.c2), c1 = Math.max(L.c, L.c2 == null ? L.c : L.c2), part = row.slice(c0, c1 + 1);
+      if (part.length === 1 && isGrp(part[0])) { if (part[0].par.length >= 4) { ladHint('Quatre branches au maximum dans un groupe en parallèle.', true); return; } part[0].par.push([nc]); }
+      else if (part.some(isGrp)) { ladHint('La sélection contient déjà un groupe en parallèle : choisissez seulement des contacts simples.', true); return; }
+      else row.splice(c0, c1 - c0 + 1, { par: [part, [nc]] });
+    }
+    ladNorm(g); ladSel = ladFind(nc); ladMulti = false;
+    ladHint('Contact ajouté en parallèle : donnez-lui un nom.', false);
+    saveLad(); renderLadEd();
   }
   const SW = '#e6e9ed', LMONO = 'ui-monospace,Menlo,Consolas,monospace';
   function symContact(neg) {
@@ -1710,22 +1775,38 @@
       box.appendChild(row);
       if (c.t !== 'TON') box.appendChild(chipRow(names.coils, c.n, (n) => { c.n = n; redo2(); }));
       else box.appendChild(mk('p', 'sub', c.n ? 'Dans un autre réseau, le contact ' + c.n + '.Q passe à 1 quand le temps est écoulé.' : 'Donnez-lui un nom, par exemple T1.'));
-    } else {
-      const row0 = g.br[ladSel.b], c = row0 && row0[ladSel.c];
-      if (!c) return null;
-      box.appendChild(mk('b', null, 'Contact du réseau ' + (k + 1)));
-      box.appendChild(chipRow(names.contacts, c.n, (n) => { c.n = n; redo2(); }));
+    } else if (ladSel.c2 != null && ladSel.c2 !== ladSel.c) {
+      // Plusieurs éléments d'une même ligne
+      const row0 = g.br[ladSel.b], c0 = Math.min(ladSel.c, ladSel.c2), c1 = Math.max(ladSel.c, ladSel.c2);
+      const nm = row0.slice(c0, c1 + 1).map((x) => (isGrp(x) ? '(…)' : x.n || '?'));
+      box.appendChild(mk('b', null, nm.length + ' éléments sélectionnés : ' + nm.join(', ')));
       const row = mk('div', 'row');
+      row.append(act('+ en parallèle de ces contacts (OU)', 'par', () => ladParallel(ladSel)),
+        act('Supprimer', 'del', () => ladDelContact(ladSel), 'danger'),
+        act('Annuler la sélection', 'unsel', () => { ladSel = { k, b: ladSel.b, c: ladSel.c }; ladMulti = false; renderLadEd(); }));
+      box.appendChild(row);
+    } else {
+      const list = ladList(ladSel), c = list && list[ladIdx(ladSel)];
+      if (!c || isGrp(c)) return null;
+      const inGrp = ladSel.gb != null;
+      box.appendChild(mk('b', null, 'Contact du réseau ' + (k + 1) + (inGrp ? ', dans un groupe en parallèle' : '')));
+      box.appendChild(chipRow(names.contacts, c.n, (n) => { c.n = n; redo2(); }));
+      const row = mk('div', 'row'), i0 = ladIdx(ladSel);
       row.append(nameField(c.n, 'dlContacts', 'Nom du contact', REF_RE, (v) => { c.n = v; redo2(); }),
         act(c.neg ? 'Rendre normal ┤ ├' : 'Inverser ┤/├', 'inv', () => { c.neg = !c.neg; redo2(); }),
-        act('←', 'left', () => { if (ladSel.c > 0) { row0.splice(ladSel.c - 1, 0, row0.splice(ladSel.c, 1)[0]); ladSel.c--; redo2(); } }, 'ic'),
-        act('→', 'right', () => { if (ladSel.c < row0.length - 1) { row0.splice(ladSel.c + 1, 0, row0.splice(ladSel.c, 1)[0]); ladSel.c++; redo2(); } }, 'ic'),
-        act('Supprimer', 'del', () => ladDelContact(k, ladSel.b, ladSel.c), 'danger'));
+        act('←', 'left', () => { if (i0 > 0) { list.splice(i0 - 1, 0, list.splice(i0, 1)[0]); ladSel = ladFind(c); redo2(); } }, 'ic'),
+        act('→', 'right', () => { if (i0 < list.length - 1) { list.splice(i0 + 1, 0, list.splice(i0, 1)[0]); ladSel = ladFind(c); redo2(); } }, 'ic'),
+        act('Supprimer', 'del', () => ladDelContact(ladSel), 'danger'));
       box.appendChild(row);
       const row2 = mk('div', 'row');
-      row2.append(act('+ en parallèle (OU)', 'par', () => ladPut(c.neg ? 'nc' : 'no', { d: 'newbr', k })),
-        act('+ en série (ET)', 'ser', () => ladPut('no', { d: 'slot', k, b: ladSel.b, i: ladSel.c + 1 })));
+      row2.append(act('+ en parallèle (OU)', 'par', () => ladParallel(ladSel)),
+        act('+ en série (ET)', 'ser', () => { if (list.length >= 8) { ladHint('Huit éléments au maximum sur une ligne.', true); return; } const nc = { n: '', neg: false }; list.splice(i0 + 1, 0, nc); ladSel = ladFind(nc); redo2(); }));
+      if (!inGrp) {
+        const mb = act(ladMulti ? 'Touchez le dernier contact…' : 'Choisir plusieurs contacts', 'multi', () => { ladMulti = !ladMulti; renderLadEd(); });
+        mb.setAttribute('aria-pressed', String(ladMulti)); row2.appendChild(mb);
+      }
       box.appendChild(row2);
+      if (ladMulti) box.appendChild(mk('p', 'sub', 'Touchez un autre contact de la même ligne : tous ceux entre les deux seront sélectionnés. Ensuite, « + en parallèle (OU) » met un contact en parallèle de ce morceau seulement. À la souris : Maj + clic.'));
     }
     return box;
   }
@@ -1736,6 +1817,7 @@
     const names = { contacts: boolIO(true).concat(boolIO(false), Array.from(mems), tons), coils: boolIO(false).concat(Array.from(mems)) };
     fillList('dlContacts', names.contacts); fillList('dlCoils', names.coils);
     if (ladSel && !lad.rungs[ladSel.k]) ladSel = null;
+    if (ladSel && !ladSel.coil) { let ok2 = false; try { const l = ladList(ladSel); ok2 = !!l && l[ladIdx(ladSel)] != null && (ladSel.c2 == null || ladSel.c2 < l.length); } catch (e) { ok2 = false; } if (!ok2) ladSel = null; }
     const redo2 = () => { saveLad(); renderLadEd(); };
     const target = (el, d, k, b2, i, label) => { el.dataset.d = d; if (k != null) el.dataset.k = k; if (b2 != null) el.dataset.b = b2; if (i != null) el.dataset.i = i; el.setAttribute('aria-label', label); return el; };
     lad.rungs.forEach((g, k) => {
@@ -1749,32 +1831,61 @@
       head.appendChild(iconBtn('✕', 'Supprimer le réseau ' + (k + 1), () => { lad.rungs.splice(k, 1); ladSel = null; redo2(); }));
       card.appendChild(head);
       const lr = mk('div', 'lr'), lbr = mk('div', 'lbr');
+      // Un contact du schéma (L : sa place)
+      const ctEl = (c, L) => {
+        const inRange = ladSel && !ladSel.coil && ladSel.k === L.k && ladSel.b === L.b && L.gb == null && ladSel.gb == null && ladSel.c2 != null && L.c >= Math.min(ladSel.c, ladSel.c2) && L.c <= Math.max(ladSel.c, ladSel.c2);
+        const el = mk('button', 'lc' + (sameLoc(ladSel, L) || inRange ? ' sel' : '') + (c.n ? '' : ' bad'));
+        el.dataset.k = L.k; el.dataset.b = L.b; el.dataset.c = L.c; if (L.gb != null) { el.dataset.gb = L.gb; el.dataset.gc = L.gc; }
+        el.setAttribute('aria-label', (c.neg ? 'Contact inversé ' : 'Contact ') + (c.n || 'sans nom') + ', réseau ' + (L.k + 1));
+        el.append(mk('span', 'mono lnm', c.n || '?'), symContact(c.neg));
+        el.addEventListener('pointerdown', (e) => ladGrab(e, c.neg ? 'nc' : 'no', L, c.n || (c.neg ? '┤/├' : '┤ ├')));
+        el.addEventListener('click', (e) => {
+          if (ladSkip) return;
+          // Plusieurs contacts : Maj + clic, ou le bouton « Choisir plusieurs contacts » puis un toucher
+          if ((ladMulti || e.shiftKey) && ladSel && !ladSel.coil && ladSel.gb == null && L.gb == null && ladSel.k === L.k && ladSel.b === L.b) { ladSel = { k: L.k, b: L.b, c: ladSel.c, c2: L.c }; ladMulti = false; }
+          else { ladSel = L; ladMulti = false; }
+          renderLadEd();
+        });
+        return el;
+      };
+      const slotEl = (L, i, last, label) => {
+        const sl = target(mk('button', 'lslot' + (last ? ' last' : '')), L.gb == null ? 'slot' : 'gslot', L.k, L.b, i, label);
+        if (L.gb != null) { sl.dataset.c = L.c; sl.dataset.gb = L.gb; }
+        const tg = L.gb == null ? { d: 'slot', k: L.k, b: L.b, i } : { d: 'gslot', k: L.k, b: L.b, c: L.c, gb: L.gb, i };
+        sl.addEventListener('click', () => { if (ladSkip) return; if (ladTool && isCT(ladTool)) ladPut(ladTool, tg); else ladHint("Choisissez d'abord un contact dans la palette, puis touchez le fil.", false); });
+        return sl;
+      };
       g.br.forEach((row, bi) => {
         const r = mk('div', 'lrow');
-        const slot = (i) => {
-          const sl = target(mk('button', 'lslot' + (i === row.length ? ' last' : '')), 'slot', k, bi, i, 'Poser ici : réseau ' + (k + 1) + ', ligne ' + (bi + 1) + ', position ' + (i + 1));
-          sl.addEventListener('click', () => { if (ladSkip) return; if (ladTool && isCT(ladTool)) ladPut(ladTool, { d: 'slot', k, b: bi, i }); else ladHint("Choisissez d'abord un contact dans la palette, puis touchez le fil.", false); });
-          return sl;
-        };
-        row.forEach((c, ci) => {
-          r.appendChild(slot(ci));
-          const el = mk('button', 'lc' + (ladSel && !ladSel.coil && ladSel.k === k && ladSel.b === bi && ladSel.c === ci ? ' sel' : '') + (c.n ? '' : ' bad'));
-          el.dataset.k = k; el.dataset.b = bi; el.dataset.c = ci;
-          el.setAttribute('aria-label', (c.neg ? 'Contact inversé ' : 'Contact ') + (c.n || 'sans nom') + ', réseau ' + (k + 1));
-          el.append(mk('span', 'mono lnm', c.n || '?'), symContact(c.neg));
-          el.addEventListener('pointerdown', (e) => ladGrab(e, c.neg ? 'nc' : 'no', { k, b: bi, c: ci }, c.n || (c.neg ? '┤/├' : '┤ ├')));
-          el.addEventListener('click', () => { if (ladSkip) return; ladSel = { k, b: bi, c: ci }; renderLadEd(); });
-          r.appendChild(el);
+        row.forEach((x, ci) => {
+          r.appendChild(slotEl({ k, b: bi }, ci, false, 'Poser ici : réseau ' + (k + 1) + ', ligne ' + (bi + 1) + ', position ' + (ci + 1)));
+          if (!isGrp(x)) { r.appendChild(ctEl(x, { k, b: bi, c: ci })); return; }
+          // Groupe de contacts en parallèle au milieu de la ligne
+          const gp = mk('div', 'lgrp');
+          x.par.forEach((pb, gb) => {
+            const gr = mk('div', 'lrow lgrow');
+            pb.forEach((c, gc) => { gr.appendChild(slotEl({ k, b: bi, c: ci, gb }, gc, false, 'Poser ici, dans le groupe en parallèle')); gr.appendChild(ctEl(c, { k, b: bi, c: ci, gb, gc })); });
+            gr.appendChild(slotEl({ k, b: bi, c: ci, gb }, pb.length, true, 'Poser ici, au bout de la branche ' + (gb + 1) + ' du groupe'));
+            gp.appendChild(gr);
+          });
+          if (x.par.length < 4) {
+            const ad = target(mk('button', 'lgadd', '+ OU'), 'gnew', k, bi, null, 'Ajouter une branche à ce groupe en parallèle');
+            ad.dataset.c = ci;
+            ad.addEventListener('click', () => { if (ladSkip) return; ladPut(ladTool && isCT(ladTool) ? ladTool : 'no', { d: 'gnew', k, b: bi, c: ci }); });
+            gp.appendChild(ad);
+          }
+          gp.append(mk('i', 'lvj l'), mk('i', 'lvj r'));
+          r.appendChild(gp);
         });
-        r.appendChild(slot(row.length));
+        r.appendChild(slotEl({ k, b: bi }, row.length, true, 'Poser ici : réseau ' + (k + 1) + ', ligne ' + (bi + 1) + ', au bout'));
         lbr.appendChild(r);
       });
       if (g.br.length < 6) {
-        const nb = target(mk('button', 'lnewbr', '+ contact en parallèle (OU)'), 'newbr', k, null, null, 'Nouvelle branche en parallèle dans le réseau ' + (k + 1));
+        const nb = target(mk('button', 'lnewbr', '+ OU sur toute la ligne'), 'newbr', k, null, null, 'Nouvelle branche en parallèle dans le réseau ' + (k + 1));
         nb.addEventListener('click', () => { if (ladSkip) return; ladPut(ladTool && isCT(ladTool) ? ladTool : 'no', { d: 'newbr', k }); });
         lbr.appendChild(nb);
       }
-      if (g.br.length > 1) { const j = mk('i', 'ljoin'); j.style.bottom = (g.br.length < 6 ? 52 + 13 : 13) + 'px'; lbr.appendChild(j); }
+      if (g.br.length > 1) lbr.appendChild(mk('i', 'ljoin'));
       const coil = target(mk('button', 'lcoil' + (ladSel && ladSel.coil && ladSel.k === k ? ' sel' : '') + (g.coil.n ? '' : ' bad')), 'coil', k, null, null, 'Bobine ' + (g.coil.n || 'sans nom') + ', réseau ' + (k + 1));
       coil.append(mk('span', 'mono lnm', (g.coil.n || '?') + (g.coil.t === 'TON' ? ' ' + g.coil.ms + ' ms' : '')), symCoil(g.coil.t));
       coil.addEventListener('click', () => { if (ladSkip) return; if (ladTool && !isCT(ladTool)) ladPut(ladTool, { d: 'coil', k }); else { ladSel = { k, coil: true }; renderLadEd(); } });
@@ -1782,11 +1893,18 @@
       const sc = mk('div', 'lscroll'); sc.appendChild(lr); card.appendChild(sc);
       if (ladSel && ladSel.k === k) { const ins = ladInspector(k, names); if (ins) card.appendChild(ins); }
       box.appendChild(card);
+      ladJoins(card);
     });
     const nw = target(mk('button', 'lnew', lad.rungs.length ? '+ nouveau réseau : déposez ou touchez ici' : 'Glissez ici un contact ou une bobine de la palette pour créer le premier réseau'), 'new', null, null, null, 'Nouveau réseau');
     nw.addEventListener('click', () => { if (ladSkip) return; ladPut(ladTool || 'no', { d: 'new' }); });
     box.appendChild(nw);
     $('ladAdd').disabled = lad.rungs.length >= 40;
+  }
+  // Les traits verticaux relient le fil de la première ligne à celui de la dernière (fil à 52 px du haut d'une ligne).
+  function ladJoins(card) {
+    const span = (el, rows) => { if (rows.length < 2) { el.style.display = 'none'; return; } const t = rows[0].offsetTop + 51; el.style.top = t + 'px'; el.style.height = (rows[rows.length - 1].offsetTop + 53 - t) + 'px'; el.style.bottom = 'auto'; };
+    card.querySelectorAll('.lbr').forEach((lb) => { const j = lb.querySelector(':scope > .ljoin'); if (j) span(j, [...lb.querySelectorAll(':scope > .lrow')]); });
+    card.querySelectorAll('.lgrp').forEach((gp) => { const rows = [...gp.querySelectorAll(':scope > .lgrow')]; gp.querySelectorAll(':scope > .lvj').forEach((v) => span(v, rows)); });
   }
   // Palette
   LTOOLS.forEach(([id, sym, label]) => {
@@ -1802,7 +1920,7 @@
     if (e.button > 0 || (from && e.pointerType !== 'mouse')) return;
     ladDrag = { type, from, label, x: e.clientX, y: e.clientY, on: false, ghost: null, over: null };
   }
-  const ladAccept = (d, t) => { const k = t.dataset.d; return d.from || isCT(d.type) ? k === 'slot' || k === 'newbr' || k === 'new' || (k === 'trash' && !!d.from) : k === 'coil' || k === 'new'; };
+  const ladAccept = (d, t) => { const k = t.dataset.d; return d.from || isCT(d.type) ? k === 'slot' || k === 'gslot' || k === 'gnew' || k === 'newbr' || k === 'new' || (k === 'trash' && !!d.from) : k === 'coil' || k === 'new'; };
   document.addEventListener('pointermove', (e) => {
     const d = ladDrag;
     if (!d) return;
@@ -1852,8 +1970,8 @@
     ladTool = null; document.querySelectorAll('#ladPal button').forEach((b2) => b2.setAttribute('aria-pressed', 'false')); ladArm('', false);
     if (cancel || !t) { ladHint(d.from ? '' : 'Lâchez l\'élément sur un endroit en pointillés du schéma.', false); return; }
     const num = (v) => (v == null ? undefined : parseInt(v, 10));
-    if (t.dataset.d === 'trash') { if (d.from) ladDelContact(d.from.k, d.from.b, d.from.c); return; }
-    ladPut(d.type, { d: t.dataset.d, k: num(t.dataset.k), b: num(t.dataset.b), i: num(t.dataset.i) }, d.from);
+    if (t.dataset.d === 'trash') { if (d.from) ladDelContact(d.from); return; }
+    ladPut(d.type, { d: t.dataset.d, k: num(t.dataset.k), b: num(t.dataset.b), c: num(t.dataset.c), gb: num(t.dataset.gb), i: num(t.dataset.i) }, d.from);
   }
   document.addEventListener('pointerup', () => ladDrop(false));
   document.addEventListener('pointercancel', () => ladDrop(true));
@@ -2074,6 +2192,28 @@
     }
     return null;
   }
+  // Forme avec groupes : lignes (OU) de contacts et de groupes { par } ; null si trop imbriqué pour l'éditeur.
+  function netToRows(nt) {
+    const ct = (n) => (n && n.t === 'c' && typeof n.s === 'string' && REF_RE.test(n.s) ? { n: n.s, neg: !!n.n } : null);
+    const series = (n) => { // une branche de groupe : contacts seulement
+      if (!n) return null;
+      if (n.t === 'w') return [];
+      if (n.t === 'c') { const c = ct(n); return c ? [c] : null; }
+      if (n.t === 's') { const out = []; for (const k of n.k || []) { const r = series(k); if (!r) return null; out.push(...r); } return out.length <= 8 ? out : null; }
+      return null;
+    };
+    const row = (n) => { // une ligne : contacts et groupes
+      if (!n) return null;
+      if (n.t === 'w') return [];
+      if (n.t === 'c') { const c = ct(n); return c ? [c] : null; }
+      if (n.t === 'p') { const par = (n.k || []).map(series); return par.length <= 4 && par.every((b) => b && b.length) ? [{ par }] : null; }
+      if (n.t === 's') { const out = []; for (const k of n.k || []) { const r = row(k); if (!r) return null; out.push(...r); } return out.length <= 8 ? out : null; }
+      return null;
+    };
+    if (!nt) return null;
+    const rows = nt.t === 'p' ? (nt.k || []).map(row) : [row(nt)];
+    return rows.length <= 6 && rows.every(Boolean) ? rows : null;
+  }
   twoStep($('ladImport'), 'Reprendre le programme chargé', 'Confirmer : remplacer ce schéma', () => {
     const m = $('ladMsg');
     let rungs0;
@@ -2082,10 +2222,10 @@
     if (!progOk || !Array.isArray(rungs0)) { m.textContent = "Aucun programme valide n'est chargé."; m.className = 'err'; return; }
     const res = [], skipped = [];
     rungs0.forEach((r) => {
-      const br = r && !r.z ? netToBranches(r.n) : null, coils = r && Array.isArray(r.o) ? r.o : [];
+      const br = r && !r.z ? netToRows(r.n) || netToBranches(r.n) : null, coils = r && Array.isArray(r.o) ? r.o : [];
       const ok = br && coils.length && coils.every((c) => c && typeof c.s === 'string' && NAME_RE.test(c.s) && (['=', 'S', 'R'].indexOf(c.t) >= 0 || (c.t === 'TON' && okMs(c.pt))));
       if (!ok) { skipped.push(r && r.l); return; }
-      coils.forEach((c) => res.push({ br: br.map((b) => b.map((x) => ({ n: x.n, neg: x.neg }))), coil: { t: c.t, n: c.s, ms: c.t === 'TON' ? c.pt : 1000 } }));
+      coils.forEach((c) => res.push({ br: JSON.parse(JSON.stringify(br)), coil: { t: c.t, n: c.s, ms: c.t === 'TON' ? c.pt : 1000 } }));
     });
     lad = cleanLad({ rungs: res }); ladSel = null; saveLad(); renderLadEd();
     m.textContent = lad.rungs.length + ' réseau(x) repris.' + (skipped.length ? ' Attention : ' + skipped.length + " instruction(s) ne se dessinent pas en ladder ici (ligne" + (skipped.length > 1 ? 's ' : ' ') + skipped.slice(0, 8).join(', ') + ') : elles seraient perdues en appliquant ce schéma.' : '');

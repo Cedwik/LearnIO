@@ -175,7 +175,14 @@ input.ltitle:focus{background:#0f1216;border-color:var(--line);border-radius:8px
 .lscroll{overflow-x:auto;padding-bottom:4px}
 .lr{display:flex;align-items:flex-start;min-width:max-content;border-left:4px solid var(--txt);border-right:4px solid var(--txt)}
 .lbr{position:relative;display:flex;flex-direction:column;flex:1 0 auto}
-.lrow{display:flex;height:64px}
+.lrow{display:flex;min-height:64px;align-items:flex-start}
+.lgrp{position:relative;display:flex;flex-direction:column;padding:0 2px}
+.lgrp .lgrow{position:relative}
+.lvj{position:absolute;width:2px;background:var(--txt)}
+.lvj.l{left:0}.lvj.r{right:0}
+.lgadd{height:34px;min-height:0;margin:2px 8px 6px 14px;padding:0 10px;border-style:dashed;color:var(--mut);font-size:12px;align-self:flex-start}
+#ladEdit[data-ltool=contact] .lgadd{outline:2px dashed var(--amber);outline-offset:-3px;color:var(--txt);cursor:copy}
+.lgadd.over{background-color:rgba(242,181,58,.45)!important}
 .lslot{border:0;border-radius:0;padding:0;min-height:0;min-width:12px;height:64px;background:linear-gradient(var(--txt),var(--txt)) left 0 bottom 12px/100% 2px no-repeat;cursor:default}
 .lslot.last{flex:1 0 24px}
 .lc,.lcoil{border:0;border-radius:6px;padding:0;min-height:0;height:64px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;background:transparent;user-select:none;-webkit-user-select:none}
@@ -532,6 +539,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.9.6"></script>
+<script src="app.js?v=0.9.7"></script>
 </body>
 </html>
