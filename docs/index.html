@@ -81,6 +81,14 @@ body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:cal
 .count span{color:var(--mut);font-size:13px}
 
 .editor{padding:14px;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.selbar{border:1px solid var(--amber);border-radius:10px;background:#1d1f22;padding:8px 10px;margin:6px 0;display:flex;flex-direction:column;gap:8px}
+.selbar .row{gap:8px}
+.selhead{justify-content:space-between}
+.selbar .acts{display:flex;flex-wrap:wrap;gap:6px}
+.selbar .lbl{color:var(--mut);min-width:64px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:40px;padding:0 12px}
+.chips button[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 .tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
 .tools button{display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;line-height:1.15}
 .tools button[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
@@ -228,11 +236,21 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <section class="left" aria-label="Usine">
 <div class="story" role="status"><i class="dot" id="dot"></i><span id="story">Chargement du simulateur…</span></div>
 <div class="stage" id="stage"><canvas id="scene" role="img" aria-label="Vue de l'usine"></canvas><div id="scene3d" hidden></div></div>
+<div class="selbar" id="insp" hidden aria-label="Pièce sélectionnée">
+<div class="row selhead"><b id="inspType"></b>
+<span class="acts"><button id="inspRot">Tourner</button><button id="selCopy">Copier</button><button id="selDup">Dupliquer</button><button id="selPaste">Coller</button><button id="inspDel" class="danger">Supprimer</button></span></div>
+<div class="row" id="inspNameRow"><label for="inspName">Nom dans le programme</label><input type="text" id="inspName" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
+<div class="row" id="inspKindRow"><span class="lbl" id="inspKindLbl">Type</span><div class="chips" id="inspKind" role="group" aria-labelledby="inspKindLbl"></div></div>
+<div class="row" id="inspLvlRow"><span class="lbl" id="inspLvlLbl">Hauteur</span><div class="chips" id="inspLvl" role="group" aria-labelledby="inspLvlLbl"></div></div>
+<div class="row" id="inspNfRow"><label class="chk"><input type="checkbox" id="inspNf">Contact inversé (NF) : à 1 quand il ne voit rien</label></div>
+<p class="sub" id="inspNote"></p>
+</div>
 <div class="viewbar" role="group" aria-label="Vue">
 <button id="zOut" aria-label="Dézoomer">−</button>
 <button id="zIn" aria-label="Zoomer">+</button>
 <button id="rotL" aria-label="Tourner la vue vers la gauche">⟲</button>
 <button id="rotR" aria-label="Tourner la vue vers la droite">⟳</button>
+<button id="vFlat" aria-pressed="false">Vue de dessus</button>
 <button id="v3d" aria-pressed="false">Vue 3D</button>
 <button id="vReset">Recentrer</button>
 <button id="fsScene" aria-pressed="false">Plein écran</button>
@@ -259,19 +277,6 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 <p class="msg" id="edMsg" role="status"></p>
 
-<div class="card" id="insp" hidden>
-<h2>Pièce sélectionnée</h2>
-<p id="inspType"></p>
-<div class="row" id="inspNameRow"><label for="inspName">Nom dans le programme</label><input type="text" id="inspName" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
-<div class="row" id="inspKindRow"><label for="inspKind">Réglage</label><select id="inspKind"></select></div>
-<div class="row" id="inspLvlRow"><label for="inspLvl" id="inspLvlLbl">Hauteur</label><select id="inspLvl"></select></div>
-<div class="row" id="inspNfRow"><label class="chk"><input type="checkbox" id="inspNf">Contact inversé (NF) : à 1 quand il ne voit rien</label></div>
-<p class="sub" id="inspNote"></p>
-<div class="row">
-<button id="inspRot">Tourner</button>
-<button id="inspDel" class="danger">Supprimer</button>
-</div>
-</div>
 
 <div class="card">
 <h2>Pupitre</h2>
@@ -525,6 +530,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.9.4"></script>
+<script src="app.js?v=0.9.5"></script>
 </body>
 </html>

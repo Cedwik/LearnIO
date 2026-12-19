@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.4', BUILD = '19/12/2026 12:19'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.5', BUILD = '19/12/2026 12:36'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -262,18 +262,19 @@
   const BH = 0.5;
   const zz = (z) => (z <= 1 ? z * BH : BH + (z - 1));
   // Caméra : zoom, déplacement (en pixels d'écran) et rotation de la vue par quarts de tour.
-  const cam = { zoom: 1, px: 0, py: 0, rot: 0 };
+  const cam = { zoom: 1, px: 0, py: 0, rot: 0, flat: false }; // flat : vue de dessus, à plat
+  const U = 44; // taille d'une case en vue de dessus
   const vw = () => (cam.rot & 1 ? scene.h : scene.w), vh = () => (cam.rot & 1 ? scene.w : scene.h);
   // Coordonnées de la grille -> coordonnées de la vue (après rotation), et l'inverse.
   function V(x, y) { const w = scene.w, h = scene.h; switch (cam.rot) { case 1: return [h - y, x]; case 2: return [w - x, h - y]; case 3: return [y, w - x]; default: return [x, y]; } }
   function invV(a, b) { const w = scene.w, h = scene.h; switch (cam.rot) { case 1: return [b, h - a]; case 2: return [w - a, h - b]; case 3: return [w - b, a]; default: return [a, b]; } }
-  const PV = (a, b, z) => [(a - b) * SX, (a + b) * SY - zz(z) * SZ];
+  const PV = (a, b, z) => (cam.flat ? [a * U, b * U] : [(a - b) * SX, (a + b) * SY - zz(z) * SZ]);
   const P = (x, y, z) => { const v = V(x, y); return PV(v[0], v[1], z); };
   const dk = (x, y) => { const v = V(x, y); return v[0] + v[1]; }; // profondeur : plus c'est grand, plus c'est devant
   let view = { scale: 1, minX: 0, minY: 0, dpr: 1 };
   function layout() {
     const W = vw(), H = vh();
-    const minX = -H * SX - 8, maxX = W * SX + 8, minY = -2.2 * SZ, maxY = (W + H) * SY + 14;
+    const minX = cam.flat ? -8 : -H * SX - 8, maxX = cam.flat ? W * U + 8 : W * SX + 8, minY = cam.flat ? -30 : -2.2 * SZ, maxY = cam.flat ? H * U + 8 : (W + H) * SY + 14;
     const avail = Math.max(240, $('stage').clientWidth);
     let scale = avail / (maxX - minX);
     // En plein écran (mode Simulation), l'usine prend toute la hauteur laissée par les barres et le pupitre.
@@ -470,11 +471,22 @@
     // Aperçu en transparence de la pièce qui va être posée (vert : possible, rouge : impossible)
     if (edit && ghost) drawGhost(ghost);
     // Sélection
-    if (edit && sel >= 0 && parts[sel] && parts[sel].x != null) {
-      const p = parts[sel], z = grid[p.y * w + p.x] >= 0 ? 1 : 0;
+    if (edit) {
+      const done = new Set();
       ctx.lineWidth = 2.5 / view.scale;
-      quad([[p.x, p.y, z], [p.x + 1, p.y, z], [p.x + 1, p.y + 1, z], [p.x, p.y + 1, z]], null, '#f2b53a');
+      for (const i of selection()) {
+        const p = parts[i], k = p.x + ',' + p.y; if (done.has(k)) continue; done.add(k);
+        const z = grid[p.y * w + p.x] >= 0 ? 1 : 0;
+        quad([[p.x, p.y, z], [p.x + 1, p.y, z], [p.x + 1, p.y + 1, z], [p.x, p.y + 1, z]], multi.length ? 'rgba(242,181,58,.12)' : null, '#f2b53a');
+      }
       ctx.lineWidth = 1;
+      if (moveDrag && (moveDrag.dx || moveDrag.dy)) drawGroup(moveDrag.plan);
+      if (rectSel && rectSel.b) {
+        const x0 = Math.min(rectSel.a.x, rectSel.b.x), x1 = Math.max(rectSel.a.x, rectSel.b.x) + 1, y0 = Math.min(rectSel.a.y, rectSel.b.y), y1 = Math.max(rectSel.a.y, rectSel.b.y) + 1;
+        ctx.setLineDash([6 / view.scale, 4 / view.scale]); ctx.lineWidth = 2 / view.scale;
+        quad([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], 'rgba(242,181,58,.10)', '#f2b53a');
+        ctx.setLineDash([]); ctx.lineWidth = 1;
+      }
     }
     // Étiquettes
     const px = 1 / (view.scale * cam.zoom), fs = 11 * px; // taille constante à l'écran, quel que soit le zoom
@@ -512,37 +524,151 @@
     } else if (tool === 'erase') { r.ok = fp >= 0 || sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0; }
     return r;
   }
-  function drawGhost(c) {
-    if (c.x >= scene.w || c.y >= scene.h) return;
-    const p = preview(c), x = c.x, y = c.y, cx = x + 0.5, cy = y + 0.5;
-    const bad = !p.ok, red = ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'];
-    const col = (good) => (bad ? red : good);
-    const zf = p.host || (grid[y * scene.w + x] >= 0 && scene.parts[grid[y * scene.w + x]].t !== 'bin') ? 1 : 0;
-    // Contour de la case visée
-    ctx.lineWidth = 2.5 / view.scale;
-    quad([[x, y, zf], [x + 1, y, zf], [x + 1, y + 1, zf], [x, y + 1, zf]], bad ? 'rgba(255,107,94,.18)' : 'rgba(76,203,127,.18)', bad ? '#ff6b5e' : '#4ccb7f');
-    ctx.lineWidth = 1;
-    if (p.t === 'erase') return;
-    ctx.globalAlpha = 0.65;
-    if (p.t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[p.d], '#e6e9ed'); }
-    else if (p.t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed'); }
-    else if (p.t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
-    else if (p.t === 'push') {
-      const d = DV[p.d], q = [-d[1], d[0]];
+  // Dessine une pièce en transparence. spec : { t, x, y, d, lvl } ; hostD : direction du convoyeur porteur (capteurs, butées, variateurs).
+  function drawShape(sp, bad, hostD) {
+    const x = sp.x, y = sp.y, cx = x + 0.5, cy = y + 0.5, red = ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'];
+    const col = (good) => (bad ? red : good), t = sp.t === 'sens' ? sp.kind : sp.t;
+    if (t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
+    else if (t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[sp.d], '#e6e9ed'); }
+    else if (t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
+    else if (t === 'push') {
+      const d = DV[sp.d], q = [-d[1], d[0]];
       const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
       box3(Math.min(a0[0], a1[0]) - Math.abs(q[0]) * 0.3, Math.min(a0[1], a1[1]) - Math.abs(q[1]) * 0.3, Math.max(a0[0], a1[0]) + Math.abs(q[0]) * 0.3, Math.max(a0[1], a1[1]) + Math.abs(q[1]) * 0.3, 1, 1.5, col(C_BODY));
       seg([a1[0], a1[1], 1.28], [cx + d[0] * 0.75, cy + d[1] * 0.75, 1.28], bad ? '#ff6b5e' : '#c3cad4', 4); // sens de sortie de la tige
       chevron(cx + d[0] * 0.75, cy + d[1] * 0.75, 1.28, d, bad ? '#ff6b5e' : '#e6e9ed');
-    } else if (p.host) {
-      const d = DV[p.host.d], q = [-d[1], d[0]], ex = cx + d[0] * 0.5, ey = cy + d[1] * 0.5;
-      const zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(p.lvl));
-      if (p.t === 'opt') { for (const s of [-0.5, 0.5]) seg([ex + q[0] * s, ey + q[1] * s, 1], [ex + q[0] * s, ey + q[1] * s, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex - q[0] * 0.5, ey - q[1] * 0.5, zb], [ex + q[0] * 0.5, ey + q[1] * 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
-      else if (p.t === 'ind') { seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex + q[0] * 0.5, ey + q[1] * 0.5, zb], [ex + q[0] * 0.05, ey + q[1] * 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
-      else if (p.t === 'las') { seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - d[0] * 2, ey - d[1] * 2, 1.4], '#ff6b5e', 1.5); }
-      else if (p.t === 'stop') box3(ex - Math.abs(d[0]) * 0.04 - Math.abs(q[0]) * 0.4, ey - Math.abs(d[1]) * 0.04 - Math.abs(q[1]) * 0.4, ex + Math.abs(d[0]) * 0.04 + Math.abs(q[0]) * 0.4, ey + Math.abs(d[1]) * 0.04 + Math.abs(q[1]) * 0.4, 1, 1.4, col(['#f2b53a', '#c98f1f', '#a87616']));
-      else if (p.t === 'vfd') { const bx = cx - q[0] * 0.5, by = cy - q[1] * 0.5; box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, col(['#d9a43a', '#a87c22', '#8a6519', '#0c0f12'])); }
+    } else if (hostD) {
+      const d = DV[hostD], q = [-d[1], d[0]], ex = cx + d[0] * 0.5, ey = cy + d[1] * 0.5;
+      const zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(sp.lvl || 'bas'));
+      if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex + q[0] * s2, ey + q[1] * s2, 1], [ex + q[0] * s2, ey + q[1] * s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex - q[0] * 0.5, ey - q[1] * 0.5, zb], [ex + q[0] * 0.5, ey + q[1] * 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
+      else if (t === 'ind') { seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex + q[0] * 0.5, ey + q[1] * 0.5, zb], [ex + q[0] * 0.05, ey + q[1] * 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
+      else if (t === 'las') { seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - d[0] * 2, ey - d[1] * 2, 1.4], '#ff6b5e', 1.5); }
+      else if (t === 'stop') box3(ex - Math.abs(d[0]) * 0.04 - Math.abs(q[0]) * 0.4, ey - Math.abs(d[1]) * 0.04 - Math.abs(q[1]) * 0.4, ex + Math.abs(d[0]) * 0.04 + Math.abs(q[0]) * 0.4, ey + Math.abs(d[1]) * 0.04 + Math.abs(q[1]) * 0.4, 1, 1.4, col(['#f2b53a', '#c98f1f', '#a87616']));
+      else if (t === 'vfd') { const bx = cx - q[0] * 0.5, by = cy - q[1] * 0.5; box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, col(['#d9a43a', '#a87c22', '#8a6519', '#0c0f12'])); }
     } else box3(x + 0.3, y + 0.3, x + 0.7, y + 0.7, 0, 0.6, red); // capteur, butée ou variateur hors d'un convoyeur
+  }
+  function cellFrame(x, y, bad, strong) {
+    if (x < 0 || y < 0 || x >= scene.w || y >= scene.h) return;
+    const g = grid[y * scene.w + x], zf = g >= 0 && scene.parts[g].t !== 'bin' ? 1 : 0;
+    ctx.lineWidth = (strong ? 2.5 : 1.5) / view.scale;
+    quad([[x, y, zf], [x + 1, y, zf], [x + 1, y + 1, zf], [x, y + 1, zf]], bad ? 'rgba(255,107,94,.18)' : 'rgba(76,203,127,.18)', bad ? '#ff6b5e' : '#4ccb7f');
+    ctx.lineWidth = 1;
+  }
+  function drawGhost(c) {
+    if (c.x >= scene.w || c.y >= scene.h) return;
+    if (tool === 'paste') { drawGroup(pastePlan(c), 0, 0); return; }
+    const p = preview(c);
+    cellFrame(c.x, c.y, !p.ok, true);
+    if (p.t === 'erase') return;
+    ctx.globalAlpha = 0.65;
+    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' ? 'sens' : p.t, kind: p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
     ctx.globalAlpha = 1;
+  }
+  // Un groupe de pièces (déplacement ou collage) : plan = { specs, ok } ; chaque spec a sa case d'arrivée.
+  function drawGroup(plan) {
+    if (!plan) return;
+    const seen = new Set();
+    for (const sp of plan.specs) { const k = sp.x + ',' + sp.y; if (!seen.has(k)) { seen.add(k); cellFrame(sp.x, sp.y, !plan.ok, false); } }
+    ctx.globalAlpha = 0.65;
+    for (const sp of plan.specs) if (!OVER.has(sp.t)) drawShape(sp, !plan.ok, null);
+    for (const sp of plan.specs) if (OVER.has(sp.t)) drawShape(sp, !plan.ok, plan.hostAt(sp.x, sp.y));
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- Sélection, déplacement, copier-coller ----------
+  const OVER = new Set(['sens', 'stop', 'vfd']); // pièces posées sur un convoyeur
+  let multi = [];       // sélection de plusieurs pièces (indices) ; sinon `sel` seule
+  let moveDrag = null;  // déplacement en cours : { list, dx, dy, plan }
+  let rectSel = null;   // cadre de sélection en cours : { a, b }
+  let clip = null;      // presse-papiers : pièces en coordonnées relatives
+  const selection = () => (multi.length ? multi.filter((i) => scene.parts[i] && scene.parts[i].x != null) : sel >= 0 && scene.parts[sel] && scene.parts[sel].x != null ? [sel] : []);
+  function setSelection(list) { multi = list.length > 1 ? list.slice() : []; sel = list.length === 1 ? list[0] : -1; refreshInspector(); }
+  // Une pièce au sol emmène ce qui est posé dessus.
+  function withRiders(list) {
+    const out = new Set(list);
+    for (const i of list) { const p = scene.parts[i]; if (!p || OVER.has(p.t)) continue; const g = p.y * scene.w + p.x; sensAt[g].concat([stopAt[g], vfdAt[g]]).forEach((j) => { if (j >= 0) out.add(j); }); }
+    return [...out].filter((i) => scene.parts[i] && scene.parts[i].x != null);
+  }
+  // Vérifie qu'un groupe peut aller là : dans la grille, pas sur une autre pièce, et les capteurs sur un convoyeur.
+  function planFor(specs, ignore) {
+    const { w, h, parts } = scene, floor = new Map();
+    let ok = true;
+    for (const sp of specs) {
+      if (sp.x < 0 || sp.y < 0 || sp.x >= w || sp.y >= h) { ok = false; continue; }
+      if (OVER.has(sp.t)) continue;
+      const k = sp.y * w + sp.x;
+      if (floor.has(k) || (grid[k] >= 0 && !ignore.has(grid[k]))) ok = false;
+      floor.set(k, sp);
+    }
+    const hostAt = (x, y) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return null;
+      const k = y * w + x, f = floor.get(k);
+      if (f) return f.t === 'conv' ? f.d : null;
+      const g = grid[k];
+      return g >= 0 && !ignore.has(g) && parts[g].t === 'conv' ? parts[g].d : null;
+    };
+    for (const sp of specs) if (OVER.has(sp.t) && !hostAt(sp.x, sp.y)) ok = false;
+    return { specs, ok, hostAt };
+  }
+  function movePlan(list, dx, dy) {
+    return planFor(list.map((i) => Object.assign({}, scene.parts[i], { x: scene.parts[i].x + dx, y: scene.parts[i].y + dy })), new Set(list));
+  }
+  function doMove(list, dx, dy) {
+    const plan = movePlan(list, dx, dy);
+    if (!plan.ok) { edMsg('Impossible de poser ici : la place est prise, ou un capteur ne serait plus sur un convoyeur.', true); return false; }
+    const keep = list.slice();
+    const done = edit(() => { list.forEach((i) => { scene.parts[i].x += dx; scene.parts[i].y += dy; }); });
+    if (done) { setSelection(keep.length > 1 ? keep : [keep[0]]); edMsg(''); }
+    return done;
+  }
+  function copySel() {
+    const list = withRiders(selection());
+    if (!list.length) { edMsg('Sélectionnez d\'abord une pièce ou une zone.', true); return false; }
+    const x0 = Math.min(...list.map((i) => scene.parts[i].x)), y0 = Math.min(...list.map((i) => scene.parts[i].y));
+    clip = list.map((i) => { const p = Object.assign({}, scene.parts[i]); p.x -= x0; p.y -= y0; if (p.t === 'conv') delete p.name; return p; });
+    refreshInspector();
+    edMsg(clip.length + (clip.length > 1 ? ' pièces copiées.' : ' pièce copiée.') + ' « Coller » puis touchez où les poser.', false);
+    return true;
+  }
+  function pastePlan(c) { return clip ? planFor(clip.map((p) => Object.assign({}, p, { x: p.x + c.x, y: p.y + c.y })), new Set()) : null; }
+  const PREFIX = (p) => (p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  function doPaste(c) {
+    const plan = pastePlan(c);
+    if (!plan) return;
+    if (!plan.ok) { edMsg('Impossible de coller ici : la place est prise, ou ça dépasse de la grille.', true); return; }
+    const start = scene.parts.length;
+    const done = edit(() => {
+      plan.specs.filter((sp) => !OVER.has(sp.t)).concat(plan.specs.filter((sp) => OVER.has(sp.t))).forEach((sp) => {
+        const p = Object.assign({}, sp); if (PREFIX(p)) p.name = freeName(PREFIX(p)); scene.parts.push(p);
+      });
+    });
+    if (done) { setTool('sel'); const n = scene.parts.length - start; setSelection(Array.from({ length: n }, (_, k) => start + k)); edMsg(n + (n > 1 ? ' pièces collées' : ' pièce collée') + ', avec de nouveaux noms.', false); }
+  }
+  function deleteSel() {
+    const list = withRiders(selection());
+    if (!list.length) return;
+    edit(() => { list.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1)); sel = -1; multi = []; });
+    refreshInspector();
+  }
+  function rotateSel() {
+    const list = selection().filter((i) => scene.parts[i].d);
+    if (!list.length) return false;
+    edit(() => list.forEach((i) => { const p = scene.parts[i]; p.d = DIRS[(DIRS.indexOf(p.d) + 1) % 4]; }));
+    refreshInspector();
+    return true;
+  }
+  function selectRect(a, b) {
+    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+    const list = []; scene.parts.forEach((p, i) => { if (p.x != null && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) list.push(i); });
+    // Une seule case : la pièce au sol plutôt qu'un capteur posé dessus
+    if (list.length > 1 && x0 === x1 && y0 === y1) { const f = list.find((i) => !OVER.has(scene.parts[i].t)); setSelection([f != null ? f : list[0]]); return; }
+    setSelection(list);
+    edMsg(list.length > 1 ? list.length + ' pièces sélectionnées : glissez-les pour les déplacer, ou utilisez les boutons.' : '', false);
+  }
+  function setTool(id) {
+    tool = id; ghost = null;
+    document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o.dataset.tool === id));
+    edMsg(id === 'paste' ? 'Touchez où coller. Échap ou « Sélection » pour annuler.' : ''); toolHint();
   }
   const places = () => mode === 'edit' && tool !== 'move' && tool !== 'sel';
   const sameCell = (a, b) => (!a && !b) || (a && b && a.x === b.x && a.y === b.y);
@@ -705,16 +831,16 @@
   }
 
   // ---------- Éditeur ----------
-  const TOOLS = [['move', 'Déplacer la vue', '#e6e9ed'], ['sel', 'Sélection', '#9aa4b2'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
+  const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['erase', 'Gomme', '#ff6b5e']];
-  let tool = 'move', toolDir = 'E';
+  let tool = 'sel', toolDir = 'E';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
     b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
-    b.addEventListener('click', () => { tool = id; ghost = null; document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o === b)); edMsg(''); toolHint(); });
+    b.addEventListener('click', () => setTool(id));
     $('tools').appendChild(b);
   });
-  const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler. Glisser déplace la vue.',
+  const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler, glissez-la pour la déplacer. Glissez sur le sol pour sélectionner une zone. Deux doigts ou clic droit : déplacer la vue. Clavier : Suppr, Ctrl+C, Ctrl+V, Ctrl+D, R.',
     conv: 'Touchez une case, ou glissez le doigt pour tracer. Deux doigts : déplacer la vue.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
   function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Direction » : changer le sens.'; }
   toolHint();
@@ -722,7 +848,17 @@
   setDir('E');
   $('bRot').addEventListener('click', () => setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]));
   // Au clavier : R tourne la pièce (hors des champs de saisie)
-  document.addEventListener('keydown', (e) => { if (mode === 'edit' && (e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]); });
+  // Raccourcis de l'éditeur (hors des champs de saisie)
+  document.addEventListener('keydown', (e) => {
+    if (mode !== 'edit' || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+    const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (!mod && k === 'r') { if (tool === 'sel' && rotateSel()) return; setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]); }
+    else if (!mod && (k === 'delete' || k === 'backspace') && selection().length) { e.preventDefault(); deleteSel(); }
+    else if (mod && k === 'c' && selection().length) { e.preventDefault(); copySel(); }
+    else if (mod && k === 'v' && clip) { e.preventDefault(); setTool('paste'); }
+    else if (mod && k === 'd' && selection().length) { e.preventDefault(); if (copySel()) setTool('paste'); }
+    else if (k === 'escape' && (tool !== 'sel' || selection().length)) { e.stopImmediatePropagation(); setTool('sel'); setSelection([]); }
+  });
 
   // Position du pointeur dans le canevas, en pixels « de base » (taille calculée par layout).
   function local(ev) { const r = cv.getBoundingClientRect(), f = view.cssW / (r.width || 1); return [(ev.clientX - r.left) * f, (ev.clientY - r.top) * f]; }
@@ -730,6 +866,10 @@
   function cellAt(ev) {
     const l = local(ev);
     const wx = (l[0] - cam.px) / cam.zoom / view.scale + view.minX, wy = (l[1] - cam.py) / cam.zoom / view.scale + view.minY;
+    if (cam.flat) {
+      const g0 = invV(wx / U, wy / U), x = Math.floor(g0[0]), y = Math.floor(g0[1]);
+      return x < 0 || y < 0 || x >= scene.w || y >= scene.h ? null : { x, y };
+    }
     for (const z of [1, 0]) {
       const u = wx / SX, v = (wy + zz(z) * SZ) / SY;
       const g0 = invV((u + v) / 2, (v - u) / 2);
@@ -754,6 +894,8 @@
     const occupied = () => { if (!dragging) edMsg("Cette case est déjà occupée : utilisez la gomme d'abord.", true); };
     const needBelt = () => { if (!dragging) edMsg('Cette pièce se pose sur un convoyeur.', true); };
     if (tool === 'move') return;
+    multi = [];
+    if (tool === 'paste') { if (!dragging) doPaste(c); return; }
     if (tool === 'sel') {
       if (dragging) return;
       const here = sensAt[g].concat([stopAt[g], vfdAt[g], fp]).filter((i) => i >= 0);
@@ -828,6 +970,15 @@
   $('zOut').addEventListener('click', () => zoomAt(view.cssW / 2, view.cssH / 2, cam.zoom / 1.4));
   $('rotL').addEventListener('click', () => rotateView(-1));
   $('rotR').addEventListener('click', () => rotateView(1));
+  // Vue de dessus (à plat) ou penchée : un réglage pour l'édition, un pour la simulation
+  const K_FLAT = { edit: 'learnio.vue.dessus.edition', sim: 'learnio.vue.dessus.simulation' };
+  const flatPref = (m) => { const v = store.get(K_FLAT[m]); return v == null ? m === 'edit' : v === '1'; };
+  function setFlat(on) {
+    cam.flat = !!on; cv.classList.toggle('flat', cam.flat);
+    const b = $('vFlat'); b.setAttribute('aria-pressed', String(cam.flat)); b.textContent = cam.flat ? 'Vue penchée' : 'Vue de dessus';
+    cam.zoom = 1; cam.px = 0; cam.py = 0; if (started) layout();
+  }
+  $('vFlat').addEventListener('click', () => { if (v3dOn) set3d(false); store.set(K_FLAT[mode], cam.flat ? '0' : '1'); setFlat(!cam.flat); });
   $('vReset').addEventListener('click', () => { if (v3dOn && v3d) { v3d.resetCamera(); return; } cam.zoom = 1; cam.px = 0; cam.py = 0; cam.rot = 0; layout(); });
 
   // ---------- Vue 3D ----------
@@ -879,13 +1030,22 @@
     pts.set(ev.pointerId, local(ev));
     if (pts.size === 1) {
       g = one(local(ev), false);
+      // Clic droit ou molette enfoncée : déplacer la vue, quel que soit l'outil.
+      if (ev.pointerType === 'mouse' && ev.button !== 0) { g.pan = true; return; }
       if (mode === 'edit') {
         g.cell = cellAt(ev);
+        if (tool === 'sel') { // Sélection : glisser une pièce la déplace, glisser sur le sol trace un cadre
+          const c = g.cell, cur = selection();
+          if (!c) g.pan = true;
+          else if (cur.some((i) => scene.parts[i].x === c.x && scene.parts[i].y === c.y)) g.grab = { from: c, list: withRiders(cur) };
+          else if (scene.parts.some((p) => p.x === c.x && p.y === c.y)) g.grab = { from: c, list: null };
+          else rectSel = { a: c, b: null };
+        }
         if (places() && ev.pointerType !== 'mouse') setGhost(g.cell); // au doigt : l'aperçu apparaît sous le doigt
         // À la souris, l'outil agit tout de suite. Au doigt, on attend de savoir si c'est un toucher ou un geste à deux doigts.
         if (ev.pointerType === 'mouse' && tool !== 'sel' && tool !== 'move' && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
       }
-    } else if (pts.size === 2) { g = two(); if (ev.pointerType !== 'mouse') setGhost(null); }
+    } else if (pts.size === 2) { g = two(); moveDrag = null; rectSel = null; if (ev.pointerType !== 'mouse') setGhost(null); }
   });
   // À la souris : l'aperçu suit le pointeur, sans cliquer.
   cv.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) setGhost(places() ? cellAt(ev) : null); });
@@ -904,61 +1064,95 @@
     } else if (g.kind === 'one') {
       const dx = p[0] - g.x0, dy = p[1] - g.y0;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
+      if (g.pan) { if (g.moved) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); } return; }
+      if (mode === 'edit' && tool === 'sel' && g.fresh && g.moved) {
+        const c = cellAt(ev);
+        if (g.grab) {
+          if (!g.grab.list) { // on attrape une pièce non sélectionnée : la pièce au sol de préférence
+            const here = scene.parts.map((q, i) => i).filter((i) => scene.parts[i].x === g.grab.from.x && scene.parts[i].y === g.grab.from.y);
+            const f = here.find((i) => !OVER.has(scene.parts[i].t));
+            setSelection([f != null ? f : here[0]]); g.grab.list = withRiders(selection());
+          }
+          if (c) { const ddx = c.x - g.grab.from.x, ddy = c.y - g.grab.from.y; moveDrag = { list: g.grab.list, dx: ddx, dy: ddy, plan: movePlan(g.grab.list, ddx, ddy) }; }
+        } else if (rectSel && c) rectSel.b = c;
+        return;
+      }
       if (places() && !paints() && g.fresh && pts.size === 1) { // au doigt : glisser déplace l'aperçu, lâcher pose la pièce
         const c = cellAt(ev); if (c) { g.cell = c; setGhost(c); }
       } else if (paints()) {
         if (!g.painting && g.moved && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
         if (g.painting) { const c = cellAt(ev); if (c && !(g.last && c.x === g.last.x && c.y === g.last.y)) { applyTool(c, true, g.last); g.last = c; } }
-      } else if (g.moved && (mode === 'sim' || tool === 'sel' || tool === 'move')) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
+      } else if (g.moved && (mode === 'sim' || tool === 'move' || (tool === 'sel' && !g.fresh))) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
     }
   });
   function release(ev) {
     if (!pts.has(ev.pointerId)) return;
     pts.delete(ev.pointerId);
     if (!g) return;
+    if (g.kind === 'one' && mode === 'edit' && tool === 'sel' && g.fresh && !g.pan) {
+      if (ev.type === 'pointerup') {
+        if (moveDrag && (moveDrag.dx || moveDrag.dy)) doMove(moveDrag.list, moveDrag.dx, moveDrag.dy);
+        else if (g.grab && !g.moved) applyTool(g.cell, false, null); // toucher : choisir la pièce (plusieurs sur la case : chacune son tour)
+        else if (rectSel && rectSel.b && g.moved) selectRect(rectSel.a, rectSel.b);
+        else if (rectSel && !g.moved) { setSelection([]); edMsg(''); }
+      }
+      moveDrag = null; rectSel = null;
+      if (pts.size === 0) g = null; else if (pts.size === 1) g = one([...pts.values()][0], true);
+      return;
+    }
     // Un simple toucher (sans glisser) : l'outil agit sur la case.
     const dragPlace = places() && !paints() && g.fresh && ev.pointerType !== 'mouse';
-    if (g.kind === 'one' && ev.type === 'pointerup' && mode === 'edit' && (!g.moved || dragPlace) && !g.painting && g.cell) applyTool(g.cell, false, null);
+    if (g.kind === 'one' && !g.pan && ev.type === 'pointerup' && mode === 'edit' && (!g.moved || dragPlace) && !g.painting && g.cell) applyTool(g.cell, false, null);
     if (ev.pointerType !== 'mouse') setGhost(null); else if (places() && ev.type === 'pointerup') setGhost(cellAt(ev));
     if (pts.size === 0) g = null;
     else if (pts.size === 1) g = one([...pts.values()][0], true);
   }
   cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
+  cv.addEventListener('contextmenu', (ev) => ev.preventDefault()); // le clic droit sert à déplacer la vue
 
+  // Petits boutons de choix (un seul enfoncé) ; pick(v) applique le choix.
+  function chips(box, opts, cur, pick) {
+    box.textContent = '';
+    opts.forEach(([v, t]) => { const b = mk('button', null, t); b.dataset.v = v; b.setAttribute('aria-pressed', String(v === cur)); b.addEventListener('click', () => { if (v !== cur) pick(v); }); box.appendChild(b); });
+  }
   function refreshInspector() {
-    const p = scene.parts[sel], box = $('insp');
-    if (mode !== 'edit' || !p || p.x == null) { box.hidden = true; return; }
+    const box = $('insp'), list = selection(), p = list.length === 1 ? scene.parts[list[0]] : null;
+    if (mode !== 'edit' || (!list.length && !clip)) { box.hidden = true; return; }
     box.hidden = false;
+    $('selPaste').hidden = !clip; $('selCopy').hidden = $('selDup').hidden = $('inspDel').hidden = !list.length;
+    $('inspRot').hidden = !list.some((i) => scene.parts[i].d);
+    for (const id of ['inspNameRow', 'inspKindRow', 'inspLvlRow', 'inspNfRow']) $(id).hidden = true;
+    $('inspNote').textContent = '';
+    if (!list.length) { $('inspType').textContent = 'Presse-papiers : ' + clip.length + (clip.length > 1 ? ' pièces' : ' pièce'); return; }
+    if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
     const g = p.y * scene.w + p.x;
     let type = TYPE_TXT[p.t] || '';
-    if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser de distance' : ' optique';
-    $('inspType').textContent = type + ' · case ' + p.x + ', ' + p.y + (p.d ? ' · direction ' + DLBL[p.d] : '');
+    if (p.t === 'sens') type += p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique';
+    $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
     const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd';
     $('inspNameRow').hidden = !named;
     if (named) {
-      const nm = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
-      $('inspName').value = nm;
+      $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
       $('inspNameRow').firstChild.textContent = p.t === 'conv' ? 'Nom du moteur (tout le tronçon)' : 'Nom dans le programme';
     }
-    const ks = $('inspKind'); ks.textContent = '';
-    const opts = p.t === 'src' ? [['carton', 'Caisses en carton'], ['metal', 'Caisses en métal'], ['mix', 'Mélange carton et métal']]
-      : p.t === 'sens' ? [['opt', 'Optique (voit tout)'], ['ind', 'Inductif (métal seulement)'], ['las', 'Laser (mesure la distance)']]
-      : p.t === 'vfd' ? [['500', 'Rampe de 0,5 s'], ['1000', 'Rampe de 1 s'], ['2000', 'Rampe de 2 s'], ['5000', 'Rampe de 5 s']] : [];
+    const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
+      : p.t === 'sens' ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
+      : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']] : [];
     $('inspKindRow').hidden = !opts.length;
-    opts.forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; ks.appendChild(o); });
-    if (opts.length) ks.value = p.t === 'vfd' ? String(p.ramp || 2000) : p.kind;
-    $('inspNfRow').hidden = !(p.t === 'sens' && p.kind !== 'las');
-    const lo = p.t === 'src' ? [['petit', 'Petites caisses'], ['moyen', 'Caisses moyennes'], ['grand', 'Grandes caisses'], ['varie', 'Tailles variées, au hasard']]
-      : p.t === 'sens' && p.kind !== 'las' ? [['bas', 'Cellule basse : voit toutes les caisses'], ['milieu', 'Cellule moyenne : moyennes et grandes'], ['haut', 'Cellule haute : grandes seulement']] : [];
-    const ls = $('inspLvl'); ls.textContent = '';
-    lo.forEach(([v, l]) => { const o = mk('option', null, l); o.value = v; ls.appendChild(o); });
+    $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : 'Type';
+    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.kind, (v) => edit(() => {
+      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
+    }) && refreshInspector());
+    const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
+      : p.t === 'sens' && p.kind !== 'las' ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']] : [];
     $('inspLvlRow').hidden = !lo.length;
     $('inspLvlLbl').textContent = p.t === 'src' ? 'Taille' : 'Hauteur';
-    if (lo.length) ls.value = p.t === 'src' ? (p.size || 'moyen') : (p.lvl || 'bas');
+    if (lo.length) chips($('inspLvl'), lo, p.t === 'src' ? (p.size || 'moyen') : (p.lvl || 'bas'), (v) => edit(() => { if (p.t === 'src') p.size = v; else p.lvl = v; }) && refreshInspector());
+    $('inspNfRow').hidden = !(p.t === 'sens' && p.kind !== 'las');
     $('inspNf').checked = !!p.nf;
-    $('inspNote').textContent = p.t === 'vfd' ? 'Ce tronçon est piloté par ' + p.name + '_CMD (mot de commande) et ' + p.name + '_CONS (consigne). Il renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
-      : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.' : '';
-    $('inspRot').hidden = !p.d;
+    $('inspNote').textContent = p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
+      : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.'
+      : p.t === 'sens' && p.kind !== 'las' ? 'Basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;
@@ -967,16 +1161,12 @@
     if (!target || v === target.name) return;
     renamePart(scene.parts.indexOf(target), v, edMsg);
   });
-  $('inspKind').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'vfd') p.ramp = parseInt($('inspKind').value, 10) || 2000; else { p.kind = $('inspKind').value; if (p.t === 'sens' && p.kind === 'las') { p.lvl = 'bas'; p.nf = false; } } }); });
-  $('inspLvl').addEventListener('change', () => { const p = scene.parts[sel]; if (p) edit(() => { if (p.t === 'src') p.size = $('inspLvl').value; else if (p.t === 'sens') p.lvl = $('inspLvl').value; }); });
   $('inspNf').addEventListener('change', () => { const p = scene.parts[sel]; if (p && p.t === 'sens') edit(() => { p.nf = $('inspNf').checked; }); });
-  $('inspRot').addEventListener('click', () => { const p = scene.parts[sel]; if (p && p.d) edit(() => { p.d = DIRS[(DIRS.indexOf(p.d) + 1) % 4]; }); });
-  $('inspDel').addEventListener('click', () => {
-    const p = scene.parts[sel]; if (!p) return;
-    edit(() => {
-      if (p.t === 'sens' || p.t === 'stop' || p.t === 'vfd') { scene.parts.splice(sel, 1); sel = -1; } else removeAt(p.y * scene.w + p.x, false);
-    });
-  });
+  $('inspRot').addEventListener('click', () => rotateSel());
+  $('inspDel').addEventListener('click', () => deleteSel());
+  $('selCopy').addEventListener('click', () => copySel());
+  $('selDup').addEventListener('click', () => { if (copySel()) setTool('paste'); });
+  $('selPaste').addEventListener('click', () => { if (clip) setTool('paste'); });
   $('gridSize').addEventListener('change', () => {
     const [w, h] = $('gridSize').value.split('x').map((v) => parseInt(v, 10));
     if (!edit(() => { scene.w = w; scene.h = h; sel = -1; })) edMsg("Des pièces dépasseraient de cette grille : déplacez-les ou effacez-les d'abord.", true);
@@ -999,7 +1189,7 @@
   function setScene(text) {
     const [ok, msg] = send(X.load_scene, text);
     if (!ok) { sync(); return msg; }
-    scene = fromText(text); sel = -1; phase = [];
+    scene = fromText(text); sel = -1; multi = []; phase = [];
     return sync();
   }
   function replaceScene(text) {
@@ -2025,13 +2215,14 @@
     ghost = null;
     mode = m;
     if (m === 'edit') set3d(false);
+    setFlat(flatPref(m));
     $('v3d').disabled = m === 'edit';
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
     $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
     if (started) layout();
     cv.classList.toggle('edit', m === 'edit');
     X.set_run(0); X.reset();
-    if (m === 'sim') { sel = -1; if (progOk && wantRun) X.set_run(1); }
+    if (m === 'sim') { sel = -1; multi = []; moveDrag = null; rectSel = null; if (progOk && wantRun) X.set_run(1); }
     else edMsg(progOk ? '' : 'Le programme ne correspond pas à la scène : voir l\'onglet Programme.', !progOk);
     refreshInspector(); layout();
   }
