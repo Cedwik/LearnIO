@@ -769,6 +769,10 @@ impl World {
                     Kind::MemBool => ("BOOL", (m.b as u8).to_string()),
                     Kind::Ton => ("TON", format!("Q={} ET={} ms", m.b as u8, m.i)),
                     Kind::Rtrig => ("R_TRIG", format!("Q={}", m.b as u8)),
+                    Kind::Tof => ("TOF", format!("Q={} ET={} ms", m.b as u8, m.i)),
+                    Kind::Ftrig => ("F_TRIG", format!("Q={}", m.b as u8)),
+                    Kind::Ctu => ("CTU", format!("Q={} CV={}", m.b as u8, m.i)),
+                    Kind::Ctd => ("CTD", format!("Q={} CV={}", m.b as u8, m.i)),
                     k if is_int(k) => ("INT", m.i.to_string()),
                     _ => ("", String::new()),
                 };

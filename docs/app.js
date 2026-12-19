@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.10.0', BUILD = '19/12/2026 23:08'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.11.0', BUILD = '19/12/2026 23:31'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -53,6 +53,11 @@
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage indisponible */ } },
   };
+  const K_CMT = 'learnio.commentaires.v1';
+  const okCmt = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+  let comments = {};
+  try { const o = JSON.parse(store.get(K_CMT) || '{}'); if (o && typeof o === 'object') Object.keys(o).slice(0, 400).forEach((k) => { if (/^[A-Z_][A-Z0-9_]{0,23}$/.test(k) && okCmt(o[k])) comments[k] = okCmt(o[k]); }); } catch (e) { comments = {}; }
+
 
   // ---------- Modèles ----------
   const files = {};
@@ -207,6 +212,8 @@
     return send(X.rename_vars, head + '\n\n' + text);
   }
   function renameSchemas(pairs) {
+    // Les commentaires suivent le nouveau nom
+    pairs.forEach(([o, n]) => { if (comments[o]) { comments[n] = comments[o]; delete comments[o]; } }); store.set(K_CMT, JSON.stringify(comments));
     const map = new Map(pairs), rn = (n) => { if (!n) return n; const k = n.indexOf('.'), base = k < 0 ? n : n.slice(0, k); return map.has(base) ? map.get(base) + (k < 0 ? '' : n.slice(k)) : n; };
     lad.rungs.forEach((g) => { g.br.forEach((b) => ladEach(b, (c) => { c.n = rn(c.n); })); g.coil.n = rn(g.coil.n); });
     graf.steps.forEach((st0) => {
@@ -781,6 +788,13 @@
     });
     return b2;
   }
+  // Commentaires des variables (table des mémentos, comme dans TIA) : gardés dans ce navigateur, revérifiés à la lecture.
+  function cmtField(name) {
+    const inp = mk('input', 'cmt'); inp.type = 'text'; inp.maxLength = 80; inp.value = comments[name] || ''; inp.placeholder = 'commentaire…'; inp.autocomplete = 'off';
+    inp.setAttribute('aria-label', 'Commentaire de ' + name);
+    inp.addEventListener('change', () => { const v = okCmt(inp.value); inp.value = v; if (v) comments[name] = v; else delete comments[name]; store.set(K_CMT, JSON.stringify(comments)); });
+    return inp;
+  }
   function buildTables() {
     $('ins').textContent = ''; $('outs').textContent = ''; rows = [];
     let ki = 0, kq = 0, wi = 0, wq = 0, kd = 0;
@@ -799,7 +813,7 @@
       const part = scene.parts[v.part];
       const desc = v.kind === 'sens' ? (part && part.kind === 'ind' ? 'Capteur inductif (métal)' : 'Capteur optique') : KIND_TXT[v.kind] || '';
       const row = mk('div', 'io'), nm = mk('div', 'nm');
-      nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc));
+      nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc), cmtField(v.name));
       const owner = scene.parts[v.part];
       if (owner && owner.name) row.appendChild(renameBtn(owner.name, v.name !== owner.name ? v.name + ' vient de ' + owner.name + ' : renommer ' + owner.name : 'Renommer ' + v.name, (nv, say) => renamePart(v.part, nv, say)));
       if (v.int) { // un mot : valeur affichée en clair, forçage par saisie
@@ -1569,11 +1583,11 @@
       outs.forEach((o, i) => {
         const oy = y + i * CH, wy = oy + 30;
         if (i > 0) wire(ox, y + 30, ox, wy, p);
-        if (o.t === 'TON' || o.t === 'R_TRIG') {
+        if (['TON', 'TOF', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD'].indexOf(o.t) >= 0) {
           wire(ox, wy, ox + 6, wy, p);
           add('rect', { x: ox + 6, y: oy + 6, width: 2 * CW - 12, height: 40, rx: 4, fill: '#1c2128', stroke: o.q ? ON : OFF, 'stroke-width': o.q ? 2 : 1 });
           label(ox + CW, oy + 22, o.t + ' ' + o.s);
-          label(ox + CW, oy + 38, o.t === 'TON' ? o.et + ' / ' + o.pt + ' ms' : 'front montant', '#9aa4b2', 10);
+          label(ox + CW, oy + 38, o.t === 'TON' || o.t === 'TOF' ? o.et + ' / ' + o.pt + ' ms' : o.t === 'CTU' || o.t === 'CTD' ? 'CV ' + o.cv + ' / PV ' + o.pv + (o.r ? (o.t === 'CTU' ? ' · R ' : ' · LD ') + o.r : '') : o.t === 'F_TRIG' ? 'front descendant' : 'front montant', '#9aa4b2', 10);
           add('circle', { cx: ox + 2 * CW - 16, cy: oy + 16, r: 5, fill: o.q ? ON : '#333b46' });
         } else {
           wire(ox, wy, ox + 34, wy, p);
@@ -1656,6 +1670,10 @@
   // Les deux éditeurs produisent du texte de programme, que le cœur vérifie comme n'importe quel autre.
   const REF_RE = /^[A-Z_][A-Z0-9_]{0,23}(\.(Q|%X([0-9]|[12][0-9]|3[01])))?$/;
   const NAME_RE = /^[A-Z_][A-Z0-9_]{0,23}$/;
+  // Opérande d'une comparaison : un nombre, ou une variable (mot, .ET, .CV)
+  const OPD_RE = /^(-?[0-9]{1,5}|[A-Z_][A-Z0-9_]{0,23}(\.(ET|CV))?)$/;
+  const CMP_OPS = ['=', '<>', '<', '>', '<=', '>='];
+  const BLOCKS = ['TON', 'TOF', 'CTU', 'CTD'];
   const COND_RE = /^[A-Za-z0-9_ .%()<>=+\-*\/#]{0,120}$/;
   const okCond = (c) => typeof c === 'string' && COND_RE.test(c) && c.indexOf('//') < 0 && c.indexOf('(*') < 0;
   const okMs = (v) => Number.isInteger(v) && v >= 0 && v <= 3600000;
@@ -1684,7 +1702,7 @@
   }
 
   // --- Ladder : une liste de réseaux. Chaque réseau = des branches en parallèle (OU) de contacts en série (ET), puis une bobine.
-  const COILS = [['=', 'Bobine ( )'], ['S', 'Mise à 1 (S)'], ['R', 'Mise à 0 (R)'], ['TON', 'Temporisation (TON)']];
+  const COILS = [['=', 'Bobine ( )'], ['S', 'Mise à 1 (S)'], ['R', 'Mise à 0 (R)'], ['TON', 'Temporisation (TON)'], ['TOF', 'Temporisation à la retombée (TOF)'], ['CTU', 'Compteur (CTU)'], ['CTD', 'Décompteur (CTD)']];
   let lad = { rungs: [] }, ladGen = null;
   // Nom libre d'un réseau : une seule ligne, 60 caractères, sans caractère de commande (il finit en commentaire dans le programme).
   const okTitle = (t) => (typeof t === 'string' ? t.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '');
@@ -1693,7 +1711,15 @@
   // des contacts en parallèle au milieu d'une ligne, par exemple A ET (B OU C) ET D.
   const isGrp = (x) => !!x && Array.isArray(x.par);
   function ladEach(row, fn) { row.forEach((x) => { if (isGrp(x)) x.par.forEach((b) => b.forEach(fn)); else fn(x); }); }
-  const cleanCt = (c) => ({ n: c && typeof c.n === 'string' && REF_RE.test(c.n) ? c.n : '', neg: !!(c && c.neg) });
+  const cleanCt = (c) => {
+    const o = { n: c && typeof c.n === 'string' && REF_RE.test(c.n) ? c.n : '', neg: !!(c && c.neg) };
+    if (c && (c.e === 'P' || c.e === 'N')) { o.e = c.e; o.neg = false; }
+    if (c && c.cmp && typeof c.cmp === 'object') {
+      const ok = (v) => (typeof v === 'string' && OPD_RE.test(v) ? v : '');
+      o.cmp = { a: ok(c.cmp.a), op: CMP_OPS.indexOf(c.cmp.op) >= 0 ? c.cmp.op : '>', b: ok(c.cmp.b) }; o.n = ''; o.neg = false; delete o.e;
+    }
+    return o;
+  };
   // Range un réseau : groupes vides retirés, groupe d'une seule branche remis à plat, lignes vides retirées.
   function ladNorm(g) {
     g.br = g.br.map((row) => {
@@ -1719,48 +1745,77 @@
         ? { par: x.par.slice(0, 4).map((pb) => (Array.isArray(pb) ? pb.slice(0, 8) : []).filter((c) => !isGrp(c)).map(cleanCt)) }
         : cleanCt(x))));
       const t = COILS.some((c) => c[0] === g.coil.t) ? g.coil.t : '=';
-      r.rungs.push(ladNorm({ t: okTitle(g.t), br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000 } }));
+      const pv = Number.isInteger(g.coil.pv) && g.coil.pv >= -32768 && g.coil.pv <= 32767 ? g.coil.pv : 5;
+      const rr = typeof g.coil.r === 'string' && NAME_RE.test(g.coil.r) ? g.coil.r : '';
+      r.rungs.push(ladNorm({ t: okTitle(g.t), br: br.length ? br : [[]], coil: { t, n: typeof g.coil.n === 'string' && NAME_RE.test(g.coil.n) ? g.coil.n : '', ms: okMs(g.coil.ms) ? g.coil.ms : 1000, pv, r: rr } }));
     });
     return r;
   }
   const pb_multi = (t) => / AND /.test(t);
   const saveLad = () => store.set(K_LAD, JSON.stringify(lad));
   function ladToScl() {
-    const io = new Set(IO.map((d) => d.name)), tons = new Set(), mems = new Set();
-    lad.rungs.forEach((g) => { if (g.coil.t === 'TON' && g.coil.n) tons.add(g.coil.n); });
+    const io = new Set(IO.map((d) => d.name)), ioInt = new Set(IO.filter((d) => d.int).map((d) => d.name));
+    const blocks = new Map(), mems = new Set(), ints = new Set(), edges = [];
+    lad.rungs.forEach((g) => { if (BLOCKS.indexOf(g.coil.t) >= 0 && g.coil.n) blocks.set(g.coil.n, g.coil.t); });
+    const isNum = (v) => /^-?[0-9]+$/.test(v);
+    const useBool = (n) => { const base = n.split('.')[0]; if (!io.has(base) && !blocks.has(base)) mems.add(base); };
+    const useInt = (v) => { if (isNum(v)) return; const base = v.split('.')[0]; if (!io.has(base) && !blocks.has(base)) ints.add(base); };
     const lines = [];
     for (let k = 0; k < lad.rungs.length; k++) {
       const g = lad.rungs[k], where = 'Réseau ' + (k + 1) + ' : ';
       if (!g.coil.n) return { err: where + 'la bobine n\'a pas de nom valide.' };
-      const terms = [];
+      const terms = [], pre = [];
       for (const b of g.br) {
         if (!b.length) continue;
-        let bad = false;
-        ladEach(b, (c) => { if (!c.n) bad = true; else { const base = c.n.split('.')[0]; if (!io.has(base) && !tons.has(base)) mems.add(base); } });
-        if (bad) return { err: where + 'un contact n\'a pas de nom valide.' };
-        const ct = (c) => (c.neg ? 'NOT ' : '') + c.n;
+        let bad = '';
+        ladEach(b, (c) => {
+          if (c.cmp) { if (!c.cmp.a || !c.cmp.b) bad = 'une comparaison n\'est pas complète.'; else { useInt(c.cmp.a); useInt(c.cmp.b); } }
+          else if (!c.n) bad = 'un contact n\'a pas de nom valide.';
+          else useBool(c.n);
+        });
+        if (bad) return { err: where + bad };
+        const ct = (c) => {
+          if (c.cmp) return '(' + c.cmp.a + ' ' + c.cmp.op + ' ' + c.cmp.b + ')';
+          if (c.e) { // front montant ou descendant : un bloc R_TRIG ou F_TRIG caché, appelé juste avant le réseau
+            const id = (c.e === 'P' ? 'FRONT_M' : 'FRONT_D') + (edges.length + 1);
+            edges.push([id, c.e === 'P' ? 'R_TRIG' : 'F_TRIG']); pre.push(id + '(CLK := ' + c.n + ');');
+            return id + '.Q';
+          }
+          return (c.neg ? 'NOT ' : '') + c.n;
+        };
         terms.push(b.map((x) => (isGrp(x) ? '(' + x.par.map((pb) => pb.map(ct).join(' AND ')).map((t) => (x.par.length > 1 && pb_multi(t) ? '(' + t + ')' : t)).join(' OR ') + ')' : ct(x))).join(' AND '));
       }
       const e = !terms.length ? 'TRUE' : terms.length === 1 ? terms[0] : terms.map((t) => '(' + t + ')').join(' OR ');
-      if (g.coil.t !== 'TON' && !io.has(g.coil.n)) mems.add(g.coil.n);
+      const c = g.coil;
+      if (BLOCKS.indexOf(c.t) < 0 && !io.has(c.n)) mems.add(c.n);
+      if ((c.t === 'CTU' || c.t === 'CTD') && c.r) useBool(c.r);
       lines.push('// Réseau ' + (k + 1) + (okTitle(g.t) ? ' : ' + okTitle(g.t) : ''));
-      if (g.coil.t === '=') lines.push(g.coil.n + ' := ' + e + ';');
-      else if (g.coil.t === 'S') lines.push('IF ' + e + ' THEN ' + g.coil.n + ' := TRUE; END_IF;');
-      else if (g.coil.t === 'R') lines.push('IF ' + e + ' THEN ' + g.coil.n + ' := FALSE; END_IF;');
-      else lines.push(g.coil.n + '(IN := ' + e + ', PT := T#' + g.coil.ms + 'ms);');
+      lines.push(...pre);
+      if (c.t === '=') lines.push(c.n + ' := ' + e + ';');
+      else if (c.t === 'S') lines.push('IF ' + e + ' THEN ' + c.n + ' := TRUE; END_IF;');
+      else if (c.t === 'R') lines.push('IF ' + e + ' THEN ' + c.n + ' := FALSE; END_IF;');
+      else if (c.t === 'CTU') lines.push(c.n + '(CU := ' + e + (c.r ? ', R := ' + c.r : '') + ', PV := ' + c.pv + ');');
+      else if (c.t === 'CTD') lines.push(c.n + '(CD := ' + e + (c.r ? ', LD := ' + c.r : '') + ', PV := ' + c.pv + ');');
+      else lines.push(c.n + '(IN := ' + e + ', PT := T#' + c.ms + 'ms);');
     }
     const head = ["// Programme généré par l'éditeur ladder de Learn I/O.", "// Modifiez-le dans l'onglet Ladder : une nouvelle application remplace ce texte."];
     const decl = [];
-    tons.forEach((t) => mems.delete(t));
+    blocks.forEach((t, n) => { mems.delete(n); ints.delete(n); });
+    ints.forEach((n) => { if (ioInt.has(n)) ints.delete(n); mems.delete(n); });
     if (mems.size) decl.push('  ' + Array.from(mems).join(', ') + ' : BOOL;');
-    if (tons.size) decl.push('  ' + Array.from(tons).join(', ') + ' : TON;');
+    if (ints.size) decl.push('  ' + Array.from(ints).join(', ') + ' : INT;');
+    for (const t of BLOCKS) { const l = Array.from(blocks).filter((x) => x[1] === t).map((x) => x[0]); if (l.length) decl.push('  ' + l.join(', ') + ' : ' + t + ';'); }
+    for (const t of ['R_TRIG', 'F_TRIG']) { const l = edges.filter((x) => x[1] === t).map((x) => x[0]); if (l.length) decl.push('  ' + l.join(', ') + ' : ' + t + ';'); }
     if (decl.length) head.push('VAR', ...decl, 'END_VAR');
     return { text: head.concat('', lines).join('\n') + '\n' };
   }
   // --- Éditeur ladder visuel : une palette, un schéma, et deux gestes équivalents :
   // glisser un élément de la palette sur le fil, ou toucher l'élément puis toucher l'endroit voulu.
-  const LTOOLS = [['no', '┤ ├', 'Contact'], ['nc', '┤/├', 'Contact inversé'], ['=', '( )', 'Bobine'], ['S', '(S)', 'Mise à 1'], ['R', '(R)', 'Mise à 0'], ['TON', 'TON', 'Temporisation']];
-  const isCT = (t) => t === 'no' || t === 'nc';
+  const LTOOLS = [['no', '┤ ├', 'Contact'], ['nc', '┤/├', 'Contact inversé'], ['P', '┤P├', 'Front montant'], ['N', '┤N├', 'Front descendant'], ['cmp', '┤>├', 'Comparaison'],
+    ['=', '( )', 'Bobine'], ['S', '(S)', 'Mise à 1'], ['R', '(R)', 'Mise à 0'], ['TON', 'TON', 'Temporisation'], ['TOF', 'TOF', 'Retombée'], ['CTU', 'CTU', 'Compteur'], ['CTD', 'CTD', 'Décompteur']];
+  const isCT = (t) => t === 'no' || t === 'nc' || t === 'P' || t === 'N' || t === 'cmp';
+  const newCt = (t) => (t === 'cmp' ? { n: '', neg: false, cmp: { a: '', op: '>', b: '0' } } : t === 'P' || t === 'N' ? { n: '', neg: false, e: t } : { n: '', neg: t === 'nc' });
+  const ctType = (c) => (c.cmp ? 'cmp' : c.e ? c.e : c.neg ? 'nc' : 'no');
   let ladTool = null, ladSel = null, ladDrag = null, ladSkip = false, ladMulti = false;
   function ladHint(t, bad) { const m = $('ladMsg'); m.textContent = t || ''; m.className = t ? (bad ? 'err' : 'sub') : ''; }
   function ladArm(kind, move) { const e = $('ladEdit'); e.dataset.ltool = kind || ''; e.dataset.lmove = move ? '1' : ''; }
@@ -1779,7 +1834,7 @@
   function ladPut(type, tg, from) {
     const R = lad.rungs, fail = (t) => { ladHint(t, true); return false; };
     if (from || isCT(type)) {
-      const item = from ? ladList(from)[ladIdx(from)] : { n: '', neg: type === 'nc' };
+      const item = from ? ladList(from)[ladIdx(from)] : newCt(type);
       if (!item || isGrp(item)) return false;
       let list, k = tg.k, i = tg.i, sel;
       if (tg.d === 'slot') { list = R[k].br[tg.b]; sel = { k, b: tg.b }; }
@@ -1846,18 +1901,20 @@
     saveLad(); renderLadEd();
   }
   const SW = '#e6e9ed', LMONO = 'ui-monospace,Menlo,Consolas,monospace';
-  function symContact(neg) {
+  function symContact(neg, mark) {
     const g = svg('svg', { width: 84, height: 26, viewBox: '0 0 84 26', 'aria-hidden': 'true' });
     [[0, 13, 32, 13, 2], [52, 13, 84, 13, 2], [32, 3, 32, 23, 3], [52, 3, 52, 23, 3]].forEach((l) => g.appendChild(svg('line', { x1: l[0], y1: l[1], x2: l[2], y2: l[3], stroke: SW, 'stroke-width': l[4] })));
     if (neg) g.appendChild(svg('line', { x1: 36, y1: 22, x2: 48, y2: 4, stroke: SW, 'stroke-width': 2 }));
+    // Front (P, N) ou comparaison (>, = ...) : la marque au milieu du contact
+    if (mark) g.appendChild(svg('text', { x: 42, y: 18, 'text-anchor': 'middle', fill: '#f2b53a', 'font-size': mark.length > 1 ? 11 : 13, 'font-weight': 700, 'font-family': LMONO }, mark));
     return g;
   }
   function symCoil(t) {
     const g = svg('svg', { width: 110, height: 26, viewBox: '0 0 110 26', 'aria-hidden': 'true' });
-    if (t === 'TON') {
+    if (BLOCKS.indexOf(t) >= 0) {
       g.appendChild(svg('line', { x1: 0, y1: 13, x2: 28, y2: 13, stroke: SW, 'stroke-width': 2 })); g.appendChild(svg('line', { x1: 82, y1: 13, x2: 110, y2: 13, stroke: SW, 'stroke-width': 2 }));
       g.appendChild(svg('rect', { x: 28, y: 1.5, width: 54, height: 23, fill: 'none', stroke: SW, 'stroke-width': 2, rx: 3 }));
-      g.appendChild(svg('text', { x: 55, y: 18, 'text-anchor': 'middle', fill: SW, 'font-size': 12, 'font-weight': 700, 'font-family': LMONO }, 'TON'));
+      g.appendChild(svg('text', { x: 55, y: 18, 'text-anchor': 'middle', fill: SW, 'font-size': 12, 'font-weight': 700, 'font-family': LMONO }, t));
     } else {
       g.appendChild(svg('line', { x1: 0, y1: 13, x2: 39, y2: 13, stroke: SW, 'stroke-width': 2 })); g.appendChild(svg('line', { x1: 71, y1: 13, x2: 110, y2: 13, stroke: SW, 'stroke-width': 2 }));
       g.appendChild(svg('path', { d: 'M46 3 Q34 13 46 23', fill: 'none', stroke: SW, 'stroke-width': 2.5 })); g.appendChild(svg('path', { d: 'M64 3 Q76 13 64 23', fill: 'none', stroke: SW, 'stroke-width': 2.5 }));
@@ -1875,15 +1932,30 @@
     const act = (text, id, fn, cls) => { const b2 = mk('button', cls || null, text); b2.dataset.act = id; b2.addEventListener('click', fn); return b2; };
     if (ladSel.coil) {
       const c = g.coil;
-      box.appendChild(mk('b', null, (c.t === 'TON' ? 'Temporisation' : 'Bobine') + ' du réseau ' + (k + 1)));
+      box.appendChild(mk('b', null, ({ TON: 'Temporisation', TOF: 'Temporisation à la retombée', CTU: 'Compteur', CTD: 'Décompteur' }[c.t] || 'Bobine') + ' du réseau ' + (k + 1)));
       const ts = mk('select'); ts.setAttribute('aria-label', 'Type de bobine');
       COILS.forEach(([v, l]) => { const o = mk('option', null, l); o.value = v; ts.appendChild(o); });
       ts.value = c.t; ts.addEventListener('change', () => { c.t = ts.value; redo2(); });
-      const row = mk('div', 'row'); row.append(ts, nameField(c.n, 'dlCoils', c.t === 'TON' ? 'Nom de la temporisation' : 'Nom de la bobine', NAME_RE, (v) => { c.n = v; redo2(); }));
-      if (c.t === 'TON') row.append(msField(c.ms, 'Durée en millisecondes', (v) => { c.ms = v; redo2(); }), mk('span', 'sub', 'ms'));
+      const blk = BLOCKS.indexOf(c.t) >= 0, cnt = c.t === 'CTU' || c.t === 'CTD';
+      const row = mk('div', 'row'); row.append(ts, nameField(c.n, 'dlCoils', blk ? 'Nom du bloc' : 'Nom de la bobine', NAME_RE, (v) => { c.n = v; redo2(); }));
+      if (c.t === 'TON' || c.t === 'TOF') row.append(msField(c.ms, 'Durée en millisecondes', (v) => { c.ms = v; redo2(); }), mk('span', 'sub', 'ms'));
+      if (cnt) {
+        const pv = mk('input', 'mono'); pv.type = 'number'; pv.min = '-32768'; pv.max = '32767'; pv.step = '1'; pv.value = String(c.pv == null ? 5 : c.pv); pv.dataset.f = 'pv';
+        pv.setAttribute('aria-label', c.t === 'CTU' ? 'Valeur à atteindre (PV)' : 'Valeur de départ (PV)'); pv.style.width = '7em';
+        pv.addEventListener('change', () => { const v = parseInt(pv.value, 10); if (Number.isInteger(v) && v >= -32768 && v <= 32767) { c.pv = v; redo2(); } else pv.value = String(c.pv); });
+        row.append(mk('span', 'sub', 'PV'), pv);
+      }
       box.appendChild(row);
-      if (c.t !== 'TON') box.appendChild(chipRow(names.coils, c.n, (n) => { c.n = n; redo2(); }));
-      else box.appendChild(mk('p', 'sub', c.n ? 'Dans un autre réseau, le contact ' + c.n + '.Q passe à 1 quand le temps est écoulé.' : 'Donnez-lui un nom, par exemple T1.'));
+      if (cnt) {
+        const r2 = mk('div', 'row'); const rf = nameField(c.r || '', 'dlContacts', c.t === 'CTU' ? 'Remise à zéro (R), facultatif' : 'Chargement de PV (LD), facultatif', /^([A-Z_][A-Z0-9_]{0,23})?$/, (v) => { c.r = v; redo2(); });
+        rf.dataset.f = 'r'; r2.append(mk('span', 'sub', c.t === 'CTU' ? 'Remise à zéro' : 'Chargement'), rf); box.appendChild(r2);
+      }
+      if (!blk) box.appendChild(chipRow(names.coils, c.n, (n) => { c.n = n; redo2(); }));
+      else box.appendChild(mk('p', 'sub', !c.n ? 'Donnez-lui un nom, par exemple ' + ({ TON: 'T1', TOF: 'T1', CTU: 'C1', CTD: 'C1' }[c.t]) + '.'
+        : c.t === 'TON' ? 'Le contact ' + c.n + '.Q passe à 1 quand le réseau est à 1 depuis ' + c.ms + ' ms.'
+        : c.t === 'TOF' ? 'Le contact ' + c.n + '.Q reste à 1 encore ' + c.ms + ' ms après que le réseau est retombé à 0.'
+        : c.t === 'CTU' ? 'Compte les fronts montants du réseau. ' + c.n + '.Q passe à 1 quand ' + c.n + '.CV atteint ' + c.pv + '.'
+        : 'Décompte les fronts montants du réseau à partir de ' + c.pv + ' (après un chargement). ' + c.n + '.Q passe à 1 à 0.'));
     } else if (ladSel.c2 != null && ladSel.c2 !== ladSel.c) {
       // Plusieurs éléments d'une même ligne
       const row0 = g.br[ladSel.b], c0 = Math.min(ladSel.c, ladSel.c2), c1 = Math.max(ladSel.c, ladSel.c2);
@@ -1898,11 +1970,30 @@
       const list = ladList(ladSel), c = list && list[ladIdx(ladSel)];
       if (!c || isGrp(c)) return null;
       const inGrp = ladSel.gb != null;
-      box.appendChild(mk('b', null, 'Contact du réseau ' + (k + 1) + (inGrp ? ', dans un groupe en parallèle' : '')));
-      box.appendChild(chipRow(names.contacts, c.n, (n) => { c.n = n; redo2(); }));
+      box.appendChild(mk('b', null, (c.cmp ? 'Comparaison' : 'Contact') + ' du réseau ' + (k + 1) + (inGrp ? ', dans un groupe en parallèle' : '')));
+      // Sorte de contact : normal, inversé, front montant, front descendant, comparaison
+      const kinds = mk('div', 'acts');
+      [['no', '┤ ├ Normal'], ['nc', '┤/├ Inversé'], ['P', '┤P├ Front montant'], ['N', '┤N├ Front descendant'], ['cmp', '┤>├ Comparaison']].forEach(([v, l]) => {
+        const b2 = mk('button', 'chip', l); b2.dataset.kind = v; b2.setAttribute('aria-pressed', String(ctType(c) === v));
+        b2.addEventListener('click', () => { const n0 = c.n; const nc = newCt(v); Object.keys(c).forEach((key) => delete c[key]); Object.assign(c, nc); if (v !== 'cmp') c.n = n0 || ''; redo2(); });
+        kinds.appendChild(b2);
+      });
+      box.appendChild(kinds);
       const row = mk('div', 'row'), i0 = ladIdx(ladSel);
-      row.append(nameField(c.n, 'dlContacts', 'Nom du contact', REF_RE, (v) => { c.n = v; redo2(); }),
-        act(c.neg ? 'Rendre normal ┤ ├' : 'Inverser ┤/├', 'inv', () => { c.neg = !c.neg; redo2(); }),
+      if (c.cmp) {
+        const ops = mk('div', 'acts');
+        CMP_OPS.forEach((op) => { const b2 = mk('button', 'chip mono', op); b2.dataset.op = op; b2.setAttribute('aria-pressed', String(c.cmp.op === op)); b2.addEventListener('click', () => { c.cmp.op = op; redo2(); }); ops.appendChild(b2); });
+        const fa = nameField(c.cmp.a, 'dlInts', 'Valeur de gauche (variable ou nombre)', OPD_RE, (v) => { c.cmp.a = v; redo2(); });
+        const fb = nameField(c.cmp.b, 'dlInts', 'Valeur de droite (variable ou nombre)', OPD_RE, (v) => { c.cmp.b = v; redo2(); });
+        fa.dataset.cmp = 'a'; fb.dataset.cmp = 'b';
+        const rc = mk('div', 'row'); rc.append(fa, ops, fb); box.appendChild(rc);
+        box.appendChild(mk('p', 'sub', 'Passant quand la comparaison est vraie. Exemples : CUVE_NIV > 20000, C1.CV >= 5, T1.ET < 300.'));
+      } else {
+        box.appendChild(chipRow(names.contacts, c.n, (n) => { c.n = n; redo2(); }));
+        row.append(nameField(c.n, 'dlContacts', 'Nom du contact', REF_RE, (v) => { c.n = v; redo2(); }));
+        if (c.e) box.appendChild(mk('p', 'sub', c.e === 'P' ? 'Passant un seul cycle, quand la variable passe de 0 à 1.' : 'Passant un seul cycle, quand la variable passe de 1 à 0.'));
+      }
+      row.append(
         act('←', 'left', () => { if (i0 > 0) { list.splice(i0 - 1, 0, list.splice(i0, 1)[0]); ladSel = ladFind(c); redo2(); } }, 'ic'),
         act('→', 'right', () => { if (i0 < list.length - 1) { list.splice(i0 + 1, 0, list.splice(i0, 1)[0]); ladSel = ladFind(c); redo2(); } }, 'ic'),
         act('Supprimer', 'del', () => ladDelContact(ladSel), 'danger'));
@@ -1922,9 +2013,10 @@
   function renderLadEd() {
     const box = $('ladEd'); box.textContent = '';
     const mems = new Set(), tons = [];
-    lad.rungs.forEach((g) => { if (g.coil.n) { if (g.coil.t === 'TON') tons.push(g.coil.n + '.Q'); else if (!IO.some((d) => d.name === g.coil.n)) mems.add(g.coil.n); } });
+    const ints = IO.filter((d) => d.int).map((d) => d.name);
+    lad.rungs.forEach((g) => { if (g.coil.n) { if (BLOCKS.indexOf(g.coil.t) >= 0) { tons.push(g.coil.n + '.Q'); ints.push(g.coil.n + (g.coil.t === 'CTU' || g.coil.t === 'CTD' ? '.CV' : '.ET')); } else if (!IO.some((d) => d.name === g.coil.n)) mems.add(g.coil.n); } });
     const names = { contacts: boolIO(true).concat(boolIO(false), Array.from(mems), tons), coils: boolIO(false).concat(Array.from(mems)) };
-    fillList('dlContacts', names.contacts); fillList('dlCoils', names.coils);
+    fillList('dlContacts', names.contacts); fillList('dlCoils', names.coils); fillList('dlInts', ints);
     if (ladSel && !lad.rungs[ladSel.k]) ladSel = null;
     if (ladSel && !ladSel.coil) { let ok2 = false; try { const l = ladList(ladSel); ok2 = !!l && l[ladIdx(ladSel)] != null && (ladSel.c2 == null || ladSel.c2 < l.length); } catch (e) { ok2 = false; } if (!ok2) ladSel = null; }
     const redo2 = () => { saveLad(); renderLadEd(); };
@@ -1945,9 +2037,11 @@
         const inRange = ladSel && !ladSel.coil && ladSel.k === L.k && ladSel.b === L.b && L.gb == null && ladSel.gb == null && ladSel.c2 != null && L.c >= Math.min(ladSel.c, ladSel.c2) && L.c <= Math.max(ladSel.c, ladSel.c2);
         const el = mk('button', 'lc' + (sameLoc(ladSel, L) || inRange ? ' sel' : '') + (c.n ? '' : ' bad'));
         el.dataset.k = L.k; el.dataset.b = L.b; el.dataset.c = L.c; if (L.gb != null) { el.dataset.gb = L.gb; el.dataset.gc = L.gc; }
-        el.setAttribute('aria-label', (c.neg ? 'Contact inversé ' : 'Contact ') + (c.n || 'sans nom') + ', réseau ' + (L.k + 1));
-        el.append(mk('span', 'mono lnm', c.n || '?'), symContact(c.neg));
-        el.addEventListener('pointerdown', (e) => ladGrab(e, c.neg ? 'nc' : 'no', L, c.n || (c.neg ? '┤/├' : '┤ ├')));
+        const txt = c.cmp ? (c.cmp.a || '?') + ' ' + c.cmp.op + ' ' + (c.cmp.b || '?') : c.n || '?';
+        if (c.cmp ? c.cmp.a && c.cmp.b : c.n) el.classList.remove('bad'); else el.classList.add('bad');
+        el.setAttribute('aria-label', (c.cmp ? 'Comparaison ' : c.e === 'P' ? 'Front montant ' : c.e === 'N' ? 'Front descendant ' : c.neg ? 'Contact inversé ' : 'Contact ') + txt + ', réseau ' + (L.k + 1));
+        el.append(mk('span', 'mono lnm', txt), symContact(c.neg, c.cmp ? c.cmp.op : c.e || ''));
+        el.addEventListener('pointerdown', (e) => ladGrab(e, ctType(c), L, txt));
         el.addEventListener('click', (e) => {
           if (ladSkip) return;
           // Plusieurs contacts : Maj + clic, ou le bouton « Choisir plusieurs contacts » puis un toucher
@@ -2158,7 +2252,7 @@
     return { text: L.join('\n') + '\n', xs };
   }
   function svg(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
-  let grafBoxes = [];
+  let grafBoxes = [], grafTried = null;
   function drawGraf() {
     const g = $('grafSvg'); g.textContent = ''; grafBoxes = [];
     const W = 340, SQ = 44, X1 = 22; let y = 14;
@@ -2195,11 +2289,17 @@
   }
   // Étapes actives, lues dans les variables internes de l'automate (seulement si le programme chargé est bien celui du GRAFCET).
   function grafLive() {
+    // Après un rechargement de la page : on reconnaît le programme du GRAFCET s'il tourne encore.
+    if (!grafGen && graf.steps.length && grafTried !== loadedSrc) { grafTried = loadedSrc; const r = grafToScl(); if (r.text && r.text === loadedSrc) grafGen = r; }
     const live = grafGen != null && loadedSrc === grafGen.text;
     $('grafNote').textContent = live ? 'En orange : les étapes actives en ce moment.' : "Touchez « Appliquer au programme » pour faire tourner ce GRAFCET et voir les étapes actives.";
     let key = live ? 'L' : '-';
     const act = {};
     if (live) { X.vars_dump(); out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length >= 3) act[f[0]] = f[2] === '1' || f[2] === 'TRUE'; }); grafGen.xs.forEach((x) => { key += act[x] ? '1' : '0'; }); }
+    // Sur le pupitre aussi : les étapes actives, pendant la simulation
+    const names = live ? grafGen.xs.map((x, i) => (act[x] ? 'E' + i + (graf.steps[i] && graf.steps[i].nm ? ' ' + graf.steps[i].nm : '') : '')).filter(Boolean) : [];
+    const gd = $('grafDesk'); gd.hidden = !live; const gt = names.length ? 'GRAFCET : ' + names.join(', ') : 'GRAFCET : aucune étape active';
+    if (gd.textContent !== gt) gd.textContent = gt;
     if (key === grafKey) return;
     grafKey = key;
     grafBoxes.forEach((b, i) => { const a = live && act[grafGen.xs[i]]; b[0].setAttribute('fill', a ? '#f2b53a' : '#1c2128'); b[1].setAttribute('fill', a ? '#0c0f12' : TXT); });
@@ -2279,7 +2379,8 @@
     const [ok, text] = send(X.export_scl, src.value), m = $('tiaMsg');
     $('tiaBox').hidden = !ok;
     if (!ok) { m.textContent = "Export impossible : le programme contient une erreur. " + text; m.className = 'err'; return; }
-    $('tiaOut').value = text;
+    // Les commentaires de la table des variables accompagnent chaque nom dans la liste des adresses
+    $('tiaOut').value = text.split('\n').map((l) => { const m2 = /^\/\/\s+([A-Z_][A-Z0-9_]*)\s/.exec(l); return m2 && comments[m2[1]] ? l + '  // ' + comments[m2[1]] : l; }).join('\n');
     m.textContent = 'Fichier source prêt. Non testé dans TIA Portal : lisez les remarques en tête du fichier.'; m.className = 'sub';
   });
   $('tiaSave').addEventListener('click', () => {
@@ -2308,19 +2409,26 @@
     return null;
   }
   // Forme avec groupes : lignes (OU) de contacts et de groupes { par } ; null si trop imbriqué pour l'éditeur.
+  let importEdges = {};
   function netToRows(nt) {
-    const ct = (n) => (n && n.t === 'c' && typeof n.s === 'string' && REF_RE.test(n.s) ? { n: n.s, neg: !!n.n } : null);
+    const ct = (n) => {
+      if (n && n.t === 'c' && typeof n.s === 'string' && !n.n && /\.Q$/.test(n.s) && importEdges[n.s.slice(0, -2)]) { const e = importEdges[n.s.slice(0, -2)]; return { n: e.n, neg: false, e: e.e }; }
+      if (n && n.t === 'c' && typeof n.s === 'string' && REF_RE.test(n.s)) return { n: n.s, neg: !!n.n };
+      // Comparaison simple « A op B » : un contact de comparaison
+      const m = n && n.t === 'x' && typeof n.s === 'string' ? /^\(?\s*([A-Z_][A-Z0-9_]*(?:\.(?:ET|CV))?|-?[0-9]{1,5})\s*(<=|>=|<>|=|<|>)\s*([A-Z_][A-Z0-9_]*(?:\.(?:ET|CV))?|-?[0-9]{1,5})\s*\)?$/.exec(n.s) : null;
+      return m ? { n: '', neg: false, cmp: { a: m[1], op: m[2], b: m[3] } } : null;
+    };
     const series = (n) => { // une branche de groupe : contacts seulement
       if (!n) return null;
       if (n.t === 'w') return [];
-      if (n.t === 'c') { const c = ct(n); return c ? [c] : null; }
+      if (n.t === 'c' || n.t === 'x') { const c = ct(n); return c ? [c] : null; }
       if (n.t === 's') { const out = []; for (const k of n.k || []) { const r = series(k); if (!r) return null; out.push(...r); } return out.length <= 8 ? out : null; }
       return null;
     };
     const row = (n) => { // une ligne : contacts et groupes
       if (!n) return null;
       if (n.t === 'w') return [];
-      if (n.t === 'c') { const c = ct(n); return c ? [c] : null; }
+      if (n.t === 'c' || n.t === 'x') { const c = ct(n); return c ? [c] : null; }
       if (n.t === 'p') { const par = (n.k || []).map(series); return par.length <= 4 && par.every((b) => b && b.length) ? [{ par }] : null; }
       if (n.t === 's') { const out = []; for (const k of n.k || []) { const r = row(k); if (!r) return null; out.push(...r); } return out.length <= 8 ? out : null; }
       return null;
@@ -2337,11 +2445,20 @@
     try { rungs0 = JSON.parse(out()); } catch (e) { rungs0 = null; }
     if (!progOk || !Array.isArray(rungs0)) { m.textContent = "Aucun programme valide n'est chargé."; m.className = 'err'; return; }
     const res = [], skipped = [];
+    // Un R_TRIG ou F_TRIG sur un seul contact redevient un contact « front » (┤P├ ou ┤N├) là où son .Q est utilisé.
+    importEdges = {};
     rungs0.forEach((r) => {
+      const o = r && Array.isArray(r.o) && r.o.length === 1 ? r.o[0] : null;
+      if (o && (o.t === 'R_TRIG' || o.t === 'F_TRIG') && r.n && r.n.t === 'c' && !r.n.n && REF_RE.test(r.n.s) && NAME_RE.test(o.s)) { importEdges[o.s] = { n: r.n.s, e: o.t === 'R_TRIG' ? 'P' : 'N' }; r.edge = true; }
+    });
+    rungs0.forEach((r) => {
+      if (r && r.edge) return;
       const br = r && !r.z ? netToRows(r.n) || netToBranches(r.n) : null, coils = r && Array.isArray(r.o) ? r.o : [];
-      const ok = br && coils.length && coils.every((c) => c && typeof c.s === 'string' && NAME_RE.test(c.s) && (['=', 'S', 'R'].indexOf(c.t) >= 0 || (c.t === 'TON' && okMs(c.pt))));
+      const okPv = (v) => Number.isInteger(v) && v >= -32768 && v <= 32767;
+      const ok = br && coils.length && coils.every((c) => c && typeof c.s === 'string' && NAME_RE.test(c.s) && (['=', 'S', 'R'].indexOf(c.t) >= 0
+        || ((c.t === 'TON' || c.t === 'TOF') && okMs(c.pt)) || ((c.t === 'CTU' || c.t === 'CTD') && okPv(c.pv) && typeof c.r === 'string' && /^([A-Z_][A-Z0-9_]{0,23})?$/.test(c.r))));
       if (!ok) { skipped.push(r && r.l); return; }
-      coils.forEach((c) => res.push({ br: JSON.parse(JSON.stringify(br)), coil: { t: c.t, n: c.s, ms: c.t === 'TON' ? c.pt : 1000 } }));
+      coils.forEach((c) => res.push({ br: JSON.parse(JSON.stringify(br)), coil: { t: c.t, n: c.s, ms: c.t === 'TON' || c.t === 'TOF' ? c.pt : 1000, pv: okPv(c.pv) ? c.pv : 5, r: c.r || '' } }));
     });
     lad = cleanLad({ rungs: res }); ladSel = null; saveLad(); renderLadEd();
     m.textContent = lad.rungs.length + ' réseau(x) repris.' + (skipped.length ? ' Attention : ' + skipped.length + " instruction(s) ne se dessinent pas en ladder ici (ligne" + (skipped.length > 1 ? 's ' : ' ') + skipped.slice(0, 8).join(', ') + ') : elles seraient perdues en appliquant ce schéma.' : '');
@@ -2587,7 +2704,7 @@
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
       fast = now;
       if (!$('tab-lad').hidden) renderLadder();
-      if (!$('tab-graf').hidden) grafLive();
+      grafLive(); // aussi pour le pupitre, même onglet fermé
       if (!$('tab-exo').hidden) exoLive();
       if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();
@@ -2626,7 +2743,7 @@
         if (box.dataset.n !== memKey && !box.querySelector('.renbox')) {
           box.dataset.n = memKey; box.textContent = '';
           if (!lines.length) box.appendChild(mk('p', 'sub', 'Ce programme ne déclare aucune variable interne.'));
-          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small')); row.append(nm, renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)), mk('span', 'mono')); box.appendChild(row); });
+          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small'), cmtField(nm0)); row.append(nm, renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)), mk('span', 'mono')); box.appendChild(row); });
         }
         const rowsM = Array.from(box.children).filter((r) => r.classList.contains('io'));
         lines.forEach((l, k2) => { const f = l.split('\t'), row = rowsM[k2]; if (!row) return; row.querySelector('b').textContent = f[0]; row.querySelector('small').textContent = f[1]; row.lastChild.textContent = f[2]; });

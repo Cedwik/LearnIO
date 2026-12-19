@@ -54,6 +54,10 @@ pub fn export_scl(src: &str, io: &[(String, bool, bool)]) -> Result<String, Stri
             Kind::MemInt => format!("      {} : DInt;\n", v.name),
             Kind::Ton => format!("      {} {{InstructionName := 'TON_TIME'; LibVersion := '1.0'}} : TON_TIME;\n", v.name),
             Kind::Rtrig => format!("      {} {{InstructionName := 'R_TRIG'; LibVersion := '1.0'}} : R_TRIG;\n", v.name),
+            Kind::Tof => format!("      {} {{InstructionName := 'TOF_TIME'; LibVersion := '1.0'}} : TOF_TIME;\n", v.name),
+            Kind::Ftrig => format!("      {} {{InstructionName := 'F_TRIG'; LibVersion := '1.0'}} : F_TRIG;\n", v.name),
+            Kind::Ctu => format!("      {} {{InstructionName := 'CTU_INT'; LibVersion := '1.0'}} : CTU_INT;\n", v.name),
+            Kind::Ctd => format!("      {} {{InstructionName := 'CTD_INT'; LibVersion := '1.0'}} : CTD_INT;\n", v.name),
             _ => String::new(),
         };
         out.push_str(&line);

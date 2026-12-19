@@ -81,6 +81,9 @@ body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:cal
 .count span{color:var(--mut);font-size:13px}
 
 .editor{padding:14px;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.io .nm .cmt{display:block;width:100%;margin-top:4px;min-height:32px;padding:4px 8px;font-size:12px;background:transparent;border:1px dashed #333b46;color:var(--mut)}
+.io .nm .cmt:focus{border-style:solid;color:var(--txt)}
+.grafdesk{margin:6px 0 0;padding:6px 10px;border-radius:8px;background:#2b2718;color:#f2b53a;font-size:13px}
 .selbar{border:1px solid var(--amber);border-radius:10px;background:#1d1f22;padding:8px 10px;margin:6px 0;display:flex;flex-direction:column;gap:8px}
 .selbar .row{gap:8px}
 .selhead{justify-content:space-between}
@@ -270,6 +273,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="desk" id="desk" aria-label="Pupitre de commande">
 <div class="deskgrp" id="deskBtns"></div>
 <div class="deskgrp" id="deskLamps"></div>
+<p class="grafdesk mono" id="grafDesk" hidden aria-live="polite"></p>
 <div class="counts">
 <div class="count"><b id="cSorted">0</b><span>dans les bacs</span></div>
 <div class="count"><b id="cLost">0</b><span>tombées par terre</span></div>
@@ -389,7 +393,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p id="ladMsg" role="status"></p>
 <p class="sub">« Appliquer » remplace le texte de l'onglet Programme par celui de ce schéma. Un nom qui n'existe pas dans la scène devient une mémoire interne.</p>
 </div>
-<datalist id="dlContacts"></datalist><datalist id="dlCoils"></datalist><datalist id="dlConds"></datalist>
+<datalist id="dlContacts"></datalist><datalist id="dlCoils"></datalist><datalist id="dlConds"></datalist><datalist id="dlInts"></datalist>
 </div>
 
 <div class="card" id="tab-graf" hidden>
@@ -529,15 +533,23 @@ IF S2 THEN V1 := TRUE; END_IF; // condition
 VAR                            // variables internes
   memo : BOOL;  n : INT;
   tempo : TON;  front : R_TRIG;
+  compte : CTU;
 END_VAR
 tempo(IN := S2, PT := T#500ms); // temporisation
 front(CLK := S1);               // front montant
-IF front.Q THEN n := n + 1; END_IF;</pre>
+IF front.Q THEN n := n + 1; END_IF;
+compte(CU := S1, R := BP_ARRET, PV := 5); // compteur
+H1 := compte.Q;                 // 5 caisses vues</pre>
 <ul>
 <li>Logique : <code>AND</code> <code>OR</code> <code>XOR</code> <code>NOT</code>, <code>TRUE</code> <code>FALSE</code></li>
 <li>Nombres en hexadécimal ou binaire : <code>16#047F</code>, <code>2#1010</code>. Un bit d'un nombre : <code>MOT.%X3</code></li>
 <li>Nombres : <code>+ - * / MOD</code>, comparaisons <code>= &lt;&gt; &lt; &gt; &lt;= &gt;=</code></li>
-<li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT.</li>
+<li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT ; <code>tempo.ET</code> donne le temps écoulé en ms.</li>
+<li><b>TOF</b> (temporisation à la retombée) : <code>.Q</code> passe à 1 avec IN et retombe PT après que IN est revenu à 0.</li>
+<li><b>F_TRIG</b> : front descendant, <code>.Q</code> à 1 un seul cycle quand CLK passe de 1 à 0.</li>
+<li><b>CTU</b> (compteur) : compte les fronts montants de CU ; R remet à zéro ; <code>.CV</code> est la valeur, <code>.Q</code> passe à 1 quand CV atteint PV. <b>CTD</b> (décompteur) : CD fait descendre CV, LD le recharge à PV, <code>.Q</code> à 1 quand CV arrive à 0.</li>
+<li>Dans l'éditeur ladder : contacts <b>front montant ┤P├</b>, <b>front descendant ┤N├</b> et <b>comparaison ┤&gt;├</b> (par exemple <code>CUVE_NIV &gt; 20000</code> ou <code>C1.CV &gt;= 5</code>), blocs TON, TOF, CTU et CTD.</li>
+<li>Onglet <b>Variables</b> : chaque variable a un <b>commentaire</b> modifiable, repris dans l'export TIA.</li>
 <li>Une division par zéro met l'automate en STOP, voyant ERREUR allumé.</li>
 </ul>
 <h3>Tester sans programme</h3>
@@ -546,6 +558,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.10.0"></script>
+<script src="app.js?v=0.11.0"></script>
 </body>
 </html>

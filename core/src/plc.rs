@@ -27,6 +27,18 @@ pub enum Kind {
     MemInt,
     Ton,
     Rtrig,
+    /// Temporisation à la retombée
+    Tof,
+    /// Front descendant
+    Ftrig,
+    /// Compteur et décompteur : `i` = CV (valeur courante), `b` = Q
+    Ctu,
+    Ctd,
+}
+
+/// Vrai pour un bloc (temporisation, front, compteur) : on l'appelle avec des parenthèses.
+pub fn is_fb(k: Kind) -> bool {
+    matches!(k, Kind::Ton | Kind::Rtrig | Kind::Tof | Kind::Ftrig | Kind::Ctu | Kind::Ctd)
 }
 
 #[derive(Clone, Debug)]
@@ -114,6 +126,12 @@ enum Stmt {
     If(Vec<(Expr, Vec<Stmt>)>, Vec<Stmt>),
     Ton { idx: usize, inp: Expr, pt: Expr },
     Rtrig { idx: usize, clk: Expr },
+    Tof { idx: usize, inp: Expr, pt: Expr },
+    Ftrig { idx: usize, clk: Expr },
+    /// Compteur : entrée de comptage, remise à zéro (facultative), valeur à atteindre
+    Ctu { idx: usize, cu: Expr, r: Option<Expr>, pv: Expr },
+    /// Décompteur : entrée de décomptage, chargement de PV (facultatif), valeur de départ
+    Ctd { idx: usize, cd: Expr, ld: Option<Expr>, pv: Expr },
 }
 
 #[derive(Debug)]
@@ -277,9 +295,9 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
     Ok(out)
 }
 
-const KEYWORDS: [&str; 18] = [
+const KEYWORDS: [&str; 22] = [
     "IF", "THEN", "ELSIF", "ELSE", "END_IF", "VAR", "END_VAR", "TRUE", "FALSE", "AND", "OR", "XOR",
-    "NOT", "MOD", "BOOL", "INT", "TON", "R_TRIG",
+    "NOT", "MOD", "BOOL", "INT", "TON", "R_TRIG", "TOF", "F_TRIG", "CTU", "CTD",
 ];
 
 /// Vrai si `name` (en majuscules) est un mot réservé du langage.
@@ -377,9 +395,13 @@ impl Parser {
                     "INT" => Kind::MemInt,
                     "TON" => Kind::Ton,
                     "R_TRIG" => Kind::Rtrig,
-                    _ => return err(tl, "type inconnu : utilisez BOOL, INT, TON ou R_TRIG"),
+                    "TOF" => Kind::Tof,
+                    "F_TRIG" => Kind::Ftrig,
+                    "CTU" => Kind::Ctu,
+                    "CTD" => Kind::Ctd,
+                    _ => return err(tl, "type inconnu : utilisez BOOL, INT, TON, TOF, R_TRIG, F_TRIG, CTU ou CTD"),
                 },
-                _ => return err(tl, "type attendu : BOOL, INT, TON ou R_TRIG"),
+                _ => return err(tl, "type attendu : BOOL, INT, TON, TOF, R_TRIG, F_TRIG, CTU ou CTD"),
             };
             self.expect(Tok::Semi, ";")?;
             for (n, line) in names {
@@ -475,11 +497,12 @@ impl Parser {
                     Kind::Input | Kind::InputInt => {
                         return err(line, &format!("« {} » est une entrée : on ne peut pas l'écrire", name))
                     }
-                    Kind::Ton | Kind::Rtrig => {
+                    k if is_fb(k) => {
                         return err(line, &format!("« {} » est un bloc : appelez-le avec des parenthèses", name))
                     }
                     Kind::Output | Kind::MemBool => Ty::Bool,
                     Kind::MemInt | Kind::OutputInt => Ty::Int,
+                    _ => return err(line, &format!("« {} » est un bloc : appelez-le avec des parenthèses", name)),
                 };
                 let (e, t) = self.expr()?;
                 if t != want {
@@ -496,28 +519,49 @@ impl Parser {
                 Ok(Stmt::Assign(idx, e))
             }
             Tok::LP => {
-                let mut a_in: Option<Expr> = None;
-                let mut a_pt: Option<Expr> = None;
-                let mut a_clk: Option<Expr> = None;
+                // Paramètres de chaque bloc : (nom, BOOL ?, obligatoire ?)
+                let spec: &[(&str, bool, bool)] = match kind {
+                    Kind::Ton | Kind::Tof => &[("IN", true, true), ("PT", false, true)],
+                    Kind::Rtrig | Kind::Ftrig => &[("CLK", true, true)],
+                    Kind::Ctu => &[("CU", true, true), ("R", true, false), ("PV", false, true)],
+                    Kind::Ctd => &[("CD", true, true), ("LD", true, false), ("PV", false, true)],
+                    _ => return err(line, &format!("« {} » n'est pas un bloc", name)),
+                };
+                let bname = match kind {
+                    Kind::Ton => "TON",
+                    Kind::Tof => "TOF",
+                    Kind::Rtrig => "R_TRIG",
+                    Kind::Ftrig => "F_TRIG",
+                    Kind::Ctu => "CTU",
+                    _ => "CTD",
+                };
+                let list = spec.iter().map(|p| p.0).collect::<Vec<_>>().join(", ");
+                let mut got: Vec<Option<Expr>> = spec.iter().map(|_| None).collect();
                 if *self.peek() != Tok::RP {
                     loop {
                         let pl = self.line();
                         let pname = match self.next() {
                             Tok::Id(n) => n,
-                            _ => return err(pl, "nom de paramètre attendu (IN, PT ou CLK)"),
+                            _ => return err(pl, &format!("nom de paramètre attendu ({})", list)),
                         };
                         self.expect(Tok::Assign, ":=")?;
                         let (e, t) = self.expr()?;
-                        match (kind, pname.as_str(), t) {
-                            (Kind::Ton, "IN", Ty::Bool) => a_in = Some(e),
-                            (Kind::Ton, "PT", Ty::Int) => a_pt = Some(e),
-                            (Kind::Rtrig, "CLK", Ty::Bool) => a_clk = Some(e),
-                            (Kind::Ton, "IN", _) => return err(pl, "IN attend une valeur vraie/fausse"),
-                            (Kind::Ton, "PT", _) => return err(pl, "PT attend une durée, exemple : T#500ms"),
-                            (Kind::Rtrig, "CLK", _) => return err(pl, "CLK attend une valeur vraie/fausse"),
-                            (Kind::Ton, _, _) => return err(pl, "un TON accepte IN et PT"),
-                            (Kind::Rtrig, _, _) => return err(pl, "un R_TRIG accepte CLK"),
-                            _ => return err(pl, &format!("« {} » n'est pas un bloc", name)),
+                        match spec.iter().position(|p| p.0 == pname) {
+                            Some(k) if got[k].is_some() => return err(pl, &format!("{} est donné deux fois", pname)),
+                            Some(k) if (t == Ty::Bool) != spec[k].1 => {
+                                return err(
+                                    pl,
+                                    &if spec[k].1 {
+                                        format!("{} attend une valeur vraie/fausse", pname)
+                                    } else if pname == "PT" {
+                                        "PT attend une durée, exemple : T#500ms".to_string()
+                                    } else {
+                                        format!("{} attend un nombre", pname)
+                                    },
+                                )
+                            }
+                            Some(k) => got[k] = Some(e),
+                            None => return err(pl, &format!("un {} accepte {}", bname, list)),
                         }
                         if *self.peek() == Tok::Comma {
                             self.next();
@@ -528,17 +572,39 @@ impl Parser {
                 }
                 self.expect(Tok::RP, ")")?;
                 self.expect(Tok::Semi, ";")?;
-                match kind {
-                    Kind::Ton => match (a_in, a_pt) {
-                        (Some(inp), Some(pt)) => Ok(Stmt::Ton { idx, inp, pt }),
-                        _ => err(line, "un TON a besoin de IN et de PT : t(IN := ..., PT := T#1s);"),
-                    },
-                    Kind::Rtrig => match a_clk {
-                        Some(clk) => Ok(Stmt::Rtrig { idx, clk }),
-                        None => err(line, "un R_TRIG a besoin de CLK : f(CLK := ...);"),
-                    },
-                    _ => err(line, &format!("« {} » n'est pas un bloc", name)),
+                for (k, p) in spec.iter().enumerate() {
+                    if p.2 && got[k].is_none() {
+                        let ex = match kind {
+                            Kind::Ton | Kind::Tof => "t(IN := ..., PT := T#1s);",
+                            Kind::Rtrig | Kind::Ftrig => "f(CLK := ...);",
+                            Kind::Ctu => "c(CU := ..., R := ..., PV := 5);",
+                            _ => "c(CD := ..., LD := ..., PV := 5);",
+                        };
+                        return err(line, &format!("un {} a besoin de {} : {}", bname, spec.iter().filter(|p| p.2).map(|p| p.0).collect::<Vec<_>>().join(" et "), ex));
+                    }
                 }
+                let mut it = got.into_iter();
+                let mut take = || it.next().flatten();
+                Ok(match kind {
+                    Kind::Ton => {
+                        let (inp, pt) = (take().unwrap(), take().unwrap());
+                        Stmt::Ton { idx, inp, pt }
+                    }
+                    Kind::Tof => {
+                        let (inp, pt) = (take().unwrap(), take().unwrap());
+                        Stmt::Tof { idx, inp, pt }
+                    }
+                    Kind::Rtrig => Stmt::Rtrig { idx, clk: take().unwrap() },
+                    Kind::Ftrig => Stmt::Ftrig { idx, clk: take().unwrap() },
+                    Kind::Ctu => {
+                        let (cu, r, pv) = (take().unwrap(), take(), take().unwrap());
+                        Stmt::Ctu { idx, cu, r, pv }
+                    }
+                    _ => {
+                        let (cd, ld, pv) = (take().unwrap(), take(), take().unwrap());
+                        Stmt::Ctd { idx, cd, ld, pv }
+                    }
+                })
             }
             _ => err(line, &format!("« := » attendu après « {} »", name)),
         }
@@ -727,9 +793,11 @@ impl Parser {
                         let fl = self.line();
                         match (k, self.next()) {
                             (_, Tok::Id(f)) if f == "Q" => Ok((Expr::FbQ(idx), Ty::Bool)),
-                            (Kind::Ton, Tok::Id(f)) if f == "ET" => Ok((Expr::FbEt(idx), Ty::Int)),
-                            (Kind::Ton, _) => err(fl, "un TON donne .Q (terminé) et .ET (temps écoulé)"),
-                            _ => err(fl, "un R_TRIG donne .Q"),
+                            (Kind::Ton | Kind::Tof, Tok::Id(f)) if f == "ET" => Ok((Expr::FbEt(idx), Ty::Int)),
+                            (Kind::Ctu | Kind::Ctd, Tok::Id(f)) if f == "CV" => Ok((Expr::FbEt(idx), Ty::Int)),
+                            (Kind::Ton | Kind::Tof, _) => err(fl, "une temporisation donne .Q (sortie) et .ET (temps écoulé)"),
+                            (Kind::Ctu | Kind::Ctd, _) => err(fl, "un compteur donne .Q (atteint) et .CV (valeur courante)"),
+                            _ => err(fl, "un front donne .Q"),
                         }
                     }
                 }
@@ -890,6 +958,61 @@ fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32) -> Result<(),
                 m.b = c && !m.prev;
                 m.prev = c;
             }
+            Stmt::Ftrig { idx, clk } => {
+                let c = as_b(eval(clk, mem, vars)?);
+                let m = &mut mem[*idx];
+                m.b = !c && m.prev;
+                m.prev = c;
+            }
+            Stmt::Tof { idx, inp, pt } => {
+                // À 1 dès que IN est à 1 ; retombe PT après que IN est repassé à 0.
+                let on = as_b(eval(inp, mem, vars)?);
+                let pt = as_i(eval(pt, mem, vars)?).max(0);
+                let m = &mut mem[*idx];
+                if on {
+                    m.i = 0;
+                    m.b = true;
+                    m.prev = true;
+                } else if m.prev {
+                    m.i = m.i.saturating_add(dt_ms).min(pt);
+                    m.b = m.i < pt;
+                    if !m.b {
+                        m.prev = false;
+                    }
+                }
+            }
+            Stmt::Ctu { idx, cu, r, pv } => {
+                let c = as_b(eval(cu, mem, vars)?);
+                let reset = match r {
+                    Some(e) => as_b(eval(e, mem, vars)?),
+                    None => false,
+                };
+                let pv = as_i(eval(pv, mem, vars)?);
+                let m = &mut mem[*idx];
+                if reset {
+                    m.i = 0;
+                } else if c && !m.prev {
+                    m.i = m.i.saturating_add(1).min(32_767);
+                }
+                m.prev = c;
+                m.b = m.i >= pv;
+            }
+            Stmt::Ctd { idx, cd, ld, pv } => {
+                let c = as_b(eval(cd, mem, vars)?);
+                let load = match ld {
+                    Some(e) => as_b(eval(e, mem, vars)?),
+                    None => false,
+                };
+                let pv = as_i(eval(pv, mem, vars)?);
+                let m = &mut mem[*idx];
+                if load {
+                    m.i = pv;
+                } else if c && !m.prev {
+                    m.i = m.i.saturating_sub(1).max(-32_768);
+                }
+                m.prev = c;
+                m.b = m.i <= 0;
+            }
         }
     }
     Ok(())
@@ -964,7 +1087,7 @@ impl Program {
             Expr::I(i) => i.to_string(),
             Expr::Var(i) => self.vars[*i].name.clone(),
             Expr::FbQ(i) => format!("{}.Q", self.vars[*i].name),
-            Expr::FbEt(i) => format!("{}.ET", self.vars[*i].name),
+            Expr::FbEt(i) => format!("{}.{}", self.vars[*i].name, if matches!(self.vars[*i].kind, Kind::Ctu | Kind::Ctd) { "CV" } else { "ET" }),
             Expr::Bit(i, b) => format!("{}.%X{}", self.vars[*i].name, b),
             Expr::Not(a) => format!("NOT {}", self.text(a, false)),
             Expr::Neg(a, _) => format!("-{}", self.text(a, false)),
@@ -1047,7 +1170,7 @@ impl Program {
             if k > 0 {
                 out.push(',');
             }
-            let mut rung = |net: Net, outs: String, out: &mut String| {
+            let rung = |net: Net, outs: String, out: &mut String| {
                 out.push_str(&format!("{{\"l\":{},\"n\":", l0));
                 net.json(out);
                 out.push_str(&format!(",\"o\":[{}]}}", outs));
@@ -1070,9 +1193,32 @@ impl Program {
                     );
                     rung(self.net(inp, false, mem), b, &mut out)
                 }
-                Stmt::Rtrig { idx, clk } => {
-                    let b = format!("{{\"t\":\"R_TRIG\",\"s\":{},\"q\":{}}}", js(&self.vars[*idx].name), mem[*idx].b as u8);
+                Stmt::Rtrig { idx, clk } | Stmt::Ftrig { idx, clk } => {
+                    let t = if matches!(s, Stmt::Rtrig { .. }) { "R_TRIG" } else { "F_TRIG" };
+                    let b = format!("{{\"t\":\"{}\",\"s\":{},\"q\":{}}}", t, js(&self.vars[*idx].name), mem[*idx].b as u8);
                     rung(self.net(clk, false, mem), b, &mut out)
+                }
+                Stmt::Tof { idx, inp, pt } => {
+                    let ptv = match eval(pt, mem, &self.vars) {
+                        Ok(Val::I(v)) => v,
+                        _ => 0,
+                    };
+                    let b = format!("{{\"t\":\"TOF\",\"s\":{},\"pt\":{},\"q\":{},\"et\":{}}}", js(&self.vars[*idx].name), ptv, mem[*idx].b as u8, mem[*idx].i);
+                    rung(self.net(inp, false, mem), b, &mut out)
+                }
+                Stmt::Ctu { idx, cu, r, pv } | Stmt::Ctd { idx, cd: cu, ld: r, pv } => {
+                    let t = if matches!(s, Stmt::Ctu { .. }) { "CTU" } else { "CTD" };
+                    let pvv = match eval(pv, mem, &self.vars) {
+                        Ok(Val::I(v)) => v,
+                        _ => 0,
+                    };
+                    let rs = match r {
+                        Some(Expr::Var(i)) => js(&self.vars[*i].name),
+                        Some(_) => "\"…\"".to_string(),
+                        None => "\"\"".to_string(),
+                    };
+                    let b = format!("{{\"t\":\"{}\",\"s\":{},\"pv\":{},\"q\":{},\"cv\":{},\"r\":{}}}", t, js(&self.vars[*idx].name), pvv, mem[*idx].b as u8, mem[*idx].i, rs);
+                    rung(self.net(cu, false, mem), b, &mut out)
                 }
                 Stmt::If(br, other) => {
                     // IF simple : uniquement des mises à 1 (S) ou à 0 (R)

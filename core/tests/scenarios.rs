@@ -991,3 +991,58 @@ fn citerne_modele_exemple_et_erreurs() {
     secs(&mut w, 5.0);
     assert!(w.sim.lost >= 1);
 }
+
+// ----- v0.11 : compteurs, TOF, F_TRIG -----
+
+#[test]
+fn compteurs_tof_et_front_descendant() {
+    let mut w = World::new();
+    let src = "VAR c : CTU; d : CTD; t : TOF; f : F_TRIG; n : INT; END_VAR\n\
+        c(CU := BP_MARCHE, R := BP_ARRET, PV := 3);\n\
+        d(CD := BP_MARCHE, LD := BP_ARRET, PV := 2);\n\
+        t(IN := BP_MARCHE, PT := T#500ms);\n\
+        f(CLK := BP_MARCHE);\n\
+        IF f.Q THEN n := n + 1; END_IF;\n\
+        M1 := c.Q; V1 := d.Q; H1 := t.Q;\n";
+    w.load(src).unwrap();
+    w.set_run(true);
+    secs(&mut w, 0.1);
+    let (bm, ba) = (w.io_index("BP_MARCHE").map(|_| 0).unwrap(), 1);
+    // BP_MARCHE est le bouton 0, BP_ARRET le bouton 1 dans la scène par défaut
+    assert!(!w.io("M1") && !w.io("H1"));
+    w.set_button(bm, true);
+    secs(&mut w, 0.05);
+    assert!(w.io("H1"), "TOF : à 1 tout de suite");
+    w.set_button(bm, false);
+    secs(&mut w, 0.3);
+    assert!(w.io("H1"), "TOF : reste à 1 pendant PT");
+    secs(&mut w, 0.3);
+    assert!(!w.io("H1"), "TOF : retombe après PT");
+    press(&mut w, bm);
+    secs(&mut w, 0.1);
+    assert!(w.io("V1"), "CTD : 0 - 2 appuis <= 0");
+    press(&mut w, bm);
+    secs(&mut w, 0.1);
+    assert!(w.io("M1"), "CTU : 3 appuis = PV {}", w.vars_dump());
+    assert!(w.vars_dump().contains("C\tCTU\tQ=1 CV=3"), "{}", w.vars_dump());
+    assert!(w.vars_dump().contains("N\tINT\t3"), "F_TRIG : un front par relâchement");
+    // Remise à zéro du compteur, chargement du décompteur
+    press(&mut w, ba);
+    assert!(!w.io("M1") && !w.io("V1"));
+    assert!(w.vars_dump().contains("D\tCTD\tQ=0 CV=2"));
+    // Ladder et export
+    let l = w.ladder_json();
+    assert!(l.contains("\"t\":\"CTU\"") && l.contains("\"cv\":0") && l.contains("\"r\":\"BP_ARRET\"") && l.contains("\"t\":\"TOF\"") && l.contains("\"t\":\"F_TRIG\""), "{}", l);
+    let t = w.export_scl(src).unwrap();
+    assert!(t.contains(": CTU_INT;") && t.contains(": CTD_INT;") && t.contains(": TOF_TIME;") && t.contains(": F_TRIG;"));
+    assert!(t.contains("#C(CU := \"BP_MARCHE\", R := \"BP_ARRET\", PV := 3);"), "{}", t);
+    // Erreurs
+    let e = |s: &str| World::new().load(s).unwrap_err();
+    assert!(e("VAR c : CTU; END_VAR c(CU := BP_MARCHE);").contains("un CTU a besoin de CU et PV"));
+    assert!(e("VAR c : CTU; END_VAR c(CU := 3, PV := 3);").contains("CU attend une valeur vraie/fausse"));
+    assert!(e("VAR c : CTU; END_VAR c(CU := BP_MARCHE, PV := TRUE);").contains("PV attend un nombre"));
+    assert!(e("VAR c : CTU; END_VAR c(CU := BP_MARCHE, PV := 3, IN := TRUE);").contains("un CTU accepte CU, R, PV"));
+    assert!(e("VAR c : CTU; END_VAR M1 := c.ET > 1;").contains("un compteur donne .Q"));
+    assert!(e("VAR c : CTU; END_VAR c := 1;").contains("est un bloc"));
+    let _ = ba;
+}

@@ -1,6 +1,6 @@
 # Learn I/O : document de cadrage
 
-Mis à jour le 19/12/2026 (version 0.10, citernes, usine jusqu'à 24 × 16, vue 2D que l'on fait tourner et pencher). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
+Mis à jour le 19/12/2026 (version 0.11 : compteurs, TOF, fronts, comparaisons en ladder, GRAFCET en direct sur le pupitre, commentaires des variables). Learn I/O devient d'abord une **interface web avec son propre automate simulé**, où la scène bouge réellement. L'application de bureau et la connexion à de vrais automates viennent ensuite, sur le même cœur.
 
 ## 1. Objet
 
@@ -12,7 +12,7 @@ Un simulateur d'usine **libre**, pour apprendre la programmation d'automates san
 - Étape 1 (en cours) : site web, utilisable sur ordinateur et téléphone, sans installation.
 - Étape 2 : application de bureau (Windows, Linux), qui ajoute la connexion à de vrais automates.
 
-## 2. Ce qui existe (version 0.10)
+## 2. Ce qui existe (version 0.11)
 
 - **Éditeur d'usine** : on construit sa scène sur une grille de la taille choisie (de 4 × 4 à 24 × 16 cases) en posant des pièces, puis on la simule.
 - **Vue 3D** (bouton « Vue 3D ») : la même usine, en relief, avec les bandes qui défilent au rythme du moteur ou du variateur, les caisses qui roulent, les vérins qui poussent, les faisceaux des cellules qui changent de couleur et les bacs. Caméra libre : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Elle ne fait qu'afficher l'état calculé par le cœur ; l'édition reste en 2D. Affichage par three.js 0.187.0, chargé seulement à l'ouverture de la vue 3D.
@@ -131,7 +131,7 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.8 (fait) | Caisses de trois tailles, cellules sur trois hauteurs et superposées sur une même case, modèle et exercice de tri par hauteur. 0.8.1 : nom des réseaux ladder. 0.8.2 : renommer partout d'un coup, nom des étapes GRAFCET |
 | 0.9 (fait) | Première vue 3D : three.js, modèles du convoyeur et du vérin, caisses, capteurs, butées, bacs ; modèle de citerne préparé. 0.9.1 : bandes animées en 3D |
 | 0.10 (fait) | Citerne simulée (vannes tout ou rien ou proportionnelles, pompe, consommation variable, sondes basse et haute, niveau analogique, débordement, marche à sec, pannes), en 2D et en 3D, modèle et exercice 7 ; usine de 4 × 4 à 24 × 16 cases ; vue 2D qu'on fait tourner et pencher comme la 3D. Avant : 0.9.2 à 0.9.8 (étiquettes 3D, créations enregistrées, aperçu de pose, éditeur refait, groupes en parallèle dans le ladder) |
-| 0.11 | Compteurs CTU/CTD, TOF, F_TRIG, comparaisons en ladder, GRAFCET en direct, mémentos avec commentaires |
+| 0.11 (fait) | Blocs CTU, CTD, TOF et F_TRIG dans le langage (export TIA : CTU_INT, CTD_INT, TOF_TIME, F_TRIG) ; dans l'éditeur ladder : contacts front montant ┤P├, front descendant ┤N├ et comparaison, blocs TOF, CTU, CTD, reprise de ces éléments depuis le programme ; étapes GRAFCET actives affichées sur le pupitre ; commentaire modifiable pour chaque variable, repris dans l'export TIA |
 | 0.12 | Nouvelles pièces : tapis à rouleaux, table tournante, ascenseur, palettiseur, balance, lecteur de code |
 | 0.13 | Clic sur une pièce en 3D pour voir son état, lien de partage, défis |
 | Ensuite | Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
