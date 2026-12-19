@@ -21,6 +21,10 @@ p{margin:0}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
 .sub{color:var(--mut)}
+.saves{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.saves li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.saves .sn{flex:1;min-width:120px;display:flex;flex-direction:column;overflow-wrap:anywhere}
+#saveName{flex:1;min-width:140px}
 .sp{flex:1 1 10px}
 .seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
 .seg button{border:0;font-weight:600;background:transparent}
@@ -296,6 +300,15 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="sub" id="modelMsg" role="status">Un modèle remplace la scène et le programme.</p>
 </div>
 
+<div class="card" aria-label="Mes créations">
+<h2>Mes créations</h2>
+<p class="sub">Garde la scène, le programme, le ladder et le GRAFCET ensemble. Ce qui est enregistré reste dans ce navigateur. Le fichier sert à le garder ailleurs ou à le partager.</p>
+<div class="row"><input type="text" id="saveName" maxlength="40" placeholder="Nom de la création" aria-label="Nom de la création" autocomplete="off"><button id="saveBtn">Enregistrer</button></div>
+<ul id="saveList" class="saves"></ul>
+<div class="row"><button id="fileSave">Télécharger le fichier</button><button id="fileOpen">Ouvrir un fichier</button><input type="file" id="fileIn" accept=".learnio,.json,application/json" hidden></div>
+<p class="sub" id="saveMsg" role="status"></p>
+</div>
+
 <div class="card" aria-label="Automate simulé">
 <h2>Automate simulé</h2>
 <div class="plc">
@@ -512,6 +525,6 @@ IF front.Q THEN n := n + 1; END_IF;</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.9.2"></script>
+<script src="app.js?v=0.9.3"></script>
 </body>
 </html>
