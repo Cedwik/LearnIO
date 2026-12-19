@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.3', BUILD = '19/12/2026 02:51'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.4', BUILD = '19/12/2026 12:19'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -467,6 +467,8 @@
     }
     B.sort((a, b) => a.k - b.k);
     for (const it of B) it.f();
+    // Aperçu en transparence de la pièce qui va être posée (vert : possible, rouge : impossible)
+    if (edit && ghost) drawGhost(ghost);
     // Sélection
     if (edit && sel >= 0 && parts[sel] && parts[sel].x != null) {
       const p = parts[sel], z = grid[p.y * w + p.x] >= 0 ? 1 : 0;
@@ -489,6 +491,62 @@
       ctx.fillStyle = l.on || l.bad ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], cy + 0.5 * px);
     }
   }
+
+  // ---------- Aperçu de la pose ----------
+  // Ce que ferait l'outil sur cette case, sans rien modifier : même règles que applyTool.
+  let ghost = null; // case survolée : { x, y }
+  function preview(c) {
+    const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g], host = fp >= 0 ? parts[fp] : null, belt = !!host && host.t === 'conv';
+    const r = { ok: false, t: tool, x: c.x, y: c.y, d: toolDir, host: belt ? host : null, lvl: 'bas' };
+    if (tool === 'conv') r.ok = !host || belt;
+    else if (tool === 'src' || tool === 'bin' || tool === 'push') r.ok = !host;
+    else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
+    else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
+    else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
+      if (!belt) return r;
+      const cells = sensAt[g];
+      if (cells.length === 1 && parts[cells[0]].kind !== tool) { r.ok = true; r.lvl = tool === 'las' ? 'bas' : parts[cells[0]].lvl || 'bas'; return r; }
+      const lvl = LEVELS.find((l) => !cells.some((i) => (parts[i].lvl || 'bas') === l));
+      r.ok = !!lvl && !(cells.length && (tool === 'las' || parts[cells[0]].kind === 'las'));
+      r.lvl = lvl || 'haut';
+    } else if (tool === 'erase') { r.ok = fp >= 0 || sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0; }
+    return r;
+  }
+  function drawGhost(c) {
+    if (c.x >= scene.w || c.y >= scene.h) return;
+    const p = preview(c), x = c.x, y = c.y, cx = x + 0.5, cy = y + 0.5;
+    const bad = !p.ok, red = ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'];
+    const col = (good) => (bad ? red : good);
+    const zf = p.host || (grid[y * scene.w + x] >= 0 && scene.parts[grid[y * scene.w + x]].t !== 'bin') ? 1 : 0;
+    // Contour de la case visée
+    ctx.lineWidth = 2.5 / view.scale;
+    quad([[x, y, zf], [x + 1, y, zf], [x + 1, y + 1, zf], [x, y + 1, zf]], bad ? 'rgba(255,107,94,.18)' : 'rgba(76,203,127,.18)', bad ? '#ff6b5e' : '#4ccb7f');
+    ctx.lineWidth = 1;
+    if (p.t === 'erase') return;
+    ctx.globalAlpha = 0.65;
+    if (p.t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[p.d], '#e6e9ed'); }
+    else if (p.t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[p.d], '#e6e9ed'); }
+    else if (p.t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
+    else if (p.t === 'push') {
+      const d = DV[p.d], q = [-d[1], d[0]];
+      const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
+      box3(Math.min(a0[0], a1[0]) - Math.abs(q[0]) * 0.3, Math.min(a0[1], a1[1]) - Math.abs(q[1]) * 0.3, Math.max(a0[0], a1[0]) + Math.abs(q[0]) * 0.3, Math.max(a0[1], a1[1]) + Math.abs(q[1]) * 0.3, 1, 1.5, col(C_BODY));
+      seg([a1[0], a1[1], 1.28], [cx + d[0] * 0.75, cy + d[1] * 0.75, 1.28], bad ? '#ff6b5e' : '#c3cad4', 4); // sens de sortie de la tige
+      chevron(cx + d[0] * 0.75, cy + d[1] * 0.75, 1.28, d, bad ? '#ff6b5e' : '#e6e9ed');
+    } else if (p.host) {
+      const d = DV[p.host.d], q = [-d[1], d[0]], ex = cx + d[0] * 0.5, ey = cy + d[1] * 0.5;
+      const zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(p.lvl));
+      if (p.t === 'opt') { for (const s of [-0.5, 0.5]) seg([ex + q[0] * s, ey + q[1] * s, 1], [ex + q[0] * s, ey + q[1] * s, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex - q[0] * 0.5, ey - q[1] * 0.5, zb], [ex + q[0] * 0.5, ey + q[1] * 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
+      else if (p.t === 'ind') { seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex + q[0] * 0.5, ey + q[1] * 0.5, zb], [ex + q[0] * 0.05, ey + q[1] * 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
+      else if (p.t === 'las') { seg([ex + q[0] * 0.5, ey + q[1] * 0.5, 1], [ex + q[0] * 0.5, ey + q[1] * 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - d[0] * 2, ey - d[1] * 2, 1.4], '#ff6b5e', 1.5); }
+      else if (p.t === 'stop') box3(ex - Math.abs(d[0]) * 0.04 - Math.abs(q[0]) * 0.4, ey - Math.abs(d[1]) * 0.04 - Math.abs(q[1]) * 0.4, ex + Math.abs(d[0]) * 0.04 + Math.abs(q[0]) * 0.4, ey + Math.abs(d[1]) * 0.04 + Math.abs(q[1]) * 0.4, 1, 1.4, col(['#f2b53a', '#c98f1f', '#a87616']));
+      else if (p.t === 'vfd') { const bx = cx - q[0] * 0.5, by = cy - q[1] * 0.5; box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, col(['#d9a43a', '#a87c22', '#8a6519', '#0c0f12'])); }
+    } else box3(x + 0.3, y + 0.3, x + 0.7, y + 0.7, 0, 0.6, red); // capteur, butée ou variateur hors d'un convoyeur
+    ctx.globalAlpha = 1;
+  }
+  const places = () => mode === 'edit' && tool !== 'move' && tool !== 'sel';
+  const sameCell = (a, b) => (!a && !b) || (a && b && a.x === b.x && a.y === b.y);
+  function setGhost(c) { if (!sameCell(c, ghost)) ghost = c; }
 
   // ---------- Tables des variables ----------
   let rows = [];
@@ -653,16 +711,18 @@
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
     b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
-    b.addEventListener('click', () => { tool = id; document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o === b)); edMsg(''); toolHint(); });
+    b.addEventListener('click', () => { tool = id; ghost = null; document.querySelectorAll('#tools button').forEach((o) => o.setAttribute('aria-pressed', o === b)); edMsg(''); toolHint(); });
     $('tools').appendChild(b);
   });
   const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler. Glisser déplace la vue.',
     conv: 'Touchez une case, ou glissez le doigt pour tracer. Deux doigts : déplacer la vue.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
-  function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Touchez une case pour poser la pièce. Deux doigts : déplacer et zoomer la vue.'; }
+  function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Direction » : changer le sens.'; }
   toolHint();
   const setDir = (d) => { toolDir = d; $('rotLbl').textContent = DLBL[d]; };
   setDir('E');
   $('bRot').addEventListener('click', () => setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]));
+  // Au clavier : R tourne la pièce (hors des champs de saisie)
+  document.addEventListener('keydown', (e) => { if (mode === 'edit' && (e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) setDir(DIRS[(DIRS.indexOf(toolDir) + 1) % 4]); });
 
   // Position du pointeur dans le canevas, en pixels « de base » (taille calculée par layout).
   function local(ev) { const r = cv.getBoundingClientRect(), f = view.cssW / (r.width || 1); return [(ev.clientX - r.left) * f, (ev.clientY - r.top) * f]; }
@@ -806,7 +866,7 @@
 
   const pts = new Map();
   let g = null; // geste en cours
-  const one = (p, moved) => ({ kind: 'one', x0: p[0], y0: p[1], px0: cam.px, py0: cam.py, moved, painting: false, cell: null, last: null });
+  const one = (p, moved) => ({ kind: 'one', x0: p[0], y0: p[1], px0: cam.px, py0: cam.py, moved, fresh: !moved, painting: false, cell: null, last: null });
   function two() {
     const [a, b] = [...pts.values()];
     return { kind: 'two', d0: Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1])), a0: Math.atan2(b[1] - a[1], b[0] - a[0]),
@@ -821,11 +881,15 @@
       g = one(local(ev), false);
       if (mode === 'edit') {
         g.cell = cellAt(ev);
+        if (places() && ev.pointerType !== 'mouse') setGhost(g.cell); // au doigt : l'aperçu apparaît sous le doigt
         // À la souris, l'outil agit tout de suite. Au doigt, on attend de savoir si c'est un toucher ou un geste à deux doigts.
         if (ev.pointerType === 'mouse' && tool !== 'sel' && tool !== 'move' && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
       }
-    } else if (pts.size === 2) g = two();
+    } else if (pts.size === 2) { g = two(); if (ev.pointerType !== 'mouse') setGhost(null); }
   });
+  // À la souris : l'aperçu suit le pointeur, sans cliquer.
+  cv.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) setGhost(places() ? cellAt(ev) : null); });
+  cv.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') setGhost(null); });
   cv.addEventListener('pointermove', (ev) => {
     if (!pts.has(ev.pointerId) || !g) return;
     const p = local(ev); pts.set(ev.pointerId, p);
@@ -840,7 +904,9 @@
     } else if (g.kind === 'one') {
       const dx = p[0] - g.x0, dy = p[1] - g.y0;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
-      if (paints()) {
+      if (places() && !paints() && g.fresh && pts.size === 1) { // au doigt : glisser déplace l'aperçu, lâcher pose la pièce
+        const c = cellAt(ev); if (c) { g.cell = c; setGhost(c); }
+      } else if (paints()) {
         if (!g.painting && g.moved && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
         if (g.painting) { const c = cellAt(ev); if (c && !(g.last && c.x === g.last.x && c.y === g.last.y)) { applyTool(c, true, g.last); g.last = c; } }
       } else if (g.moved && (mode === 'sim' || tool === 'sel' || tool === 'move')) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
@@ -851,7 +917,9 @@
     pts.delete(ev.pointerId);
     if (!g) return;
     // Un simple toucher (sans glisser) : l'outil agit sur la case.
-    if (g.kind === 'one' && ev.type === 'pointerup' && mode === 'edit' && !g.moved && !g.painting && g.cell) applyTool(g.cell, false, null);
+    const dragPlace = places() && !paints() && g.fresh && ev.pointerType !== 'mouse';
+    if (g.kind === 'one' && ev.type === 'pointerup' && mode === 'edit' && (!g.moved || dragPlace) && !g.painting && g.cell) applyTool(g.cell, false, null);
+    if (ev.pointerType !== 'mouse') setGhost(null); else if (places() && ev.type === 'pointerup') setGhost(cellAt(ev));
     if (pts.size === 0) g = null;
     else if (pts.size === 1) g = one([...pts.values()][0], true);
   }
@@ -1954,6 +2022,7 @@
     if (b.dataset.tab === 'lad' && !$('ladEdit').hidden) renderLadEd();
   }));
   function setMode(m) {
+    ghost = null;
     mode = m;
     if (m === 'edit') set3d(false);
     $('v3d').disabled = m === 'edit';
