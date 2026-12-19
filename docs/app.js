@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.9.7', BUILD = '19/12/2026 15:03'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.9.8', BUILD = '19/12/2026 16:00'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1985,7 +1985,13 @@
   function setLadMode(ed) {
     $('ladView').hidden = ed; $('ladEdit').hidden = !ed;
     $('ladSee').setAttribute('aria-pressed', !ed); $('ladMod').setAttribute('aria-pressed', ed);
-    if (ed) renderLadEd();
+    if (ed) {
+      // Schéma vide alors qu'un programme tourne : on le reprend tout de suite (rien à perdre).
+      if (!lad.rungs.length && progOk && src.value.trim()) ladImportNow();
+      // Le programme a changé depuis le dernier « Appliquer » : on le signale.
+      else if (lad.rungs.length && progOk && ladGen !== null && ladGen !== src.value) ladHint('Le programme a changé depuis ce schéma : « Reprendre le programme chargé » pour repartir du programme actuel.', false);
+      renderLadEd();
+    }
   }
   $('ladSee').addEventListener('click', () => setLadMode(false));
   $('ladMod').addEventListener('click', () => setLadMode(true));
@@ -2214,7 +2220,8 @@
     const rows = nt.t === 'p' ? (nt.k || []).map(row) : [row(nt)];
     return rows.length <= 6 && rows.every(Boolean) ? rows : null;
   }
-  twoStep($('ladImport'), 'Reprendre le programme chargé', 'Confirmer : remplacer ce schéma', () => {
+  twoStep($('ladImport'), 'Reprendre le programme chargé', 'Confirmer : remplacer ce schéma', () => ladImportNow());
+  function ladImportNow() {
     const m = $('ladMsg');
     let rungs0;
     X.ladder_dump();
@@ -2230,7 +2237,8 @@
     lad = cleanLad({ rungs: res }); ladSel = null; saveLad(); renderLadEd();
     m.textContent = lad.rungs.length + ' réseau(x) repris.' + (skipped.length ? ' Attention : ' + skipped.length + " instruction(s) ne se dessinent pas en ladder ici (ligne" + (skipped.length > 1 ? 's ' : ' ') + skipped.slice(0, 8).join(', ') + ') : elles seraient perdues en appliquant ce schéma.' : '');
     m.className = skipped.length ? 'err' : 'okmsg';
-  });
+    ladGen = src.value;
+  }
 
   // ---------- Exercices guidés ----------
   // Chaque exercice est un fichier texte : énoncé, indices, scène, programme de départ, objectifs, solution.
