@@ -201,6 +201,8 @@ pub struct World {
     /// Historique des valeurs numériques : `n_int` valeurs par cycle.
     hist_int: VecDeque<i16>,
     pub n_int: usize,
+    /// Variables internes maintenues par la table de forçage : (indice, valeur), écrites au début de chaque cycle.
+    holds: Vec<(usize, i32)>,
 }
 
 impl World {
@@ -231,6 +233,7 @@ impl World {
             hist: VecDeque::with_capacity(HIST_LEN),
             hist_int: VecDeque::with_capacity(HIST_LEN * n_int.max(1)),
             n_int,
+            holds: Vec::new(),
             sim,
             lay,
             prog: None,
@@ -267,6 +270,7 @@ impl World {
         );
         self.mem = vec![Slot::default(); p.vars.len()];
         self.prog = Some(p);
+        self.holds.clear();
         self.error = None;
         Ok(msg)
     }
@@ -292,6 +296,7 @@ impl World {
         for f in self.forces.iter_mut() {
             *f = 0;
         }
+        self.holds.clear();
         for b in self.buttons.iter_mut() {
             *b = false;
         }
@@ -633,6 +638,11 @@ impl World {
         }
         let _ = kd;
         self.apply_forces(true);
+        // Variables maintenues depuis la table de forçage : écrites avant le programme, qui peut les changer pendant le cycle.
+        for k in 0..self.holds.len() {
+            let (i, v) = self.holds[k];
+            self.poke(i, v);
+        }
         // 2. Exécution du programme
         if self.run {
             let res = match &self.prog {
@@ -847,6 +857,143 @@ impl World {
         }
         st[10] = self.sim.overflow.round().min(999_999.0);
         st[11] = self.sim.dry.floor().min(999_999.0);
+    }
+
+    /// Écrit une valeur dans une variable interne déclarée : mémoire BOOL ou INT, ou valeur courante (.CV) d'un compteur.
+    /// Les entrées et sorties passent par le forçage ; les temporisations et les fronts ne s'écrivent pas.
+    /// `hold` : la valeur est réécrite au début de chaque cycle (« maintenir ») ; sinon une seule fois.
+    pub fn write_var(&mut self, target: &str, value: &str, hold: bool) -> Result<String, String> {
+        let p = self.prog.as_ref().ok_or_else(|| "Aucun programme valide n'est chargé.".to_string())?;
+        let t = target.trim().to_ascii_uppercase();
+        let (base, member) = match t.split_once('.') {
+            Some((b, m)) => (b.to_string(), Some(m.to_string())),
+            None => (t.clone(), None),
+        };
+        let nio = self.lay.io.len();
+        let i = match p.vars.iter().position(|v| v.name == base) {
+            Some(i) => i,
+            None => return Err(format!("{} n'est pas une variable de ce programme.", t)),
+        };
+        if i < nio {
+            return Err(format!("{} est une entrée ou une sortie : utilisez « Forcer ».", t));
+        }
+        let kind = p.vars[i].kind;
+        let v = value.trim().to_ascii_uppercase();
+        let int = |v: &str| -> Result<i32, String> {
+            match v.parse::<i32>() {
+                Ok(n) if (-32768..=32767).contains(&n) => Ok(n),
+                _ => Err(format!("Valeur attendue pour {} : un nombre entier de -32768 à 32767.", t)),
+            }
+        };
+        let val = match (kind, member.as_deref()) {
+            (Kind::MemBool, None) => match v.as_str() {
+                "1" | "TRUE" => 1,
+                "0" | "FALSE" => 0,
+                _ => return Err(format!("Valeur attendue pour {} : 0 ou 1 (FALSE ou TRUE).", t)),
+            },
+            (Kind::MemInt, None) => int(&v)?,
+            (Kind::Ctu, Some("CV")) | (Kind::Ctd, Some("CV")) => int(&v)?,
+            (Kind::Ctu, _) | (Kind::Ctd, _) => return Err(format!("Pour un compteur, seule la valeur courante s'écrit : {}.CV.", base)),
+            (Kind::Ton, _) | (Kind::Tof, _) | (Kind::Rtrig, _) | (Kind::Ftrig, _) => {
+                return Err(format!("{} est un bloc : ses sorties se lisent mais ne s'écrivent pas.", base))
+            }
+            _ => return Err(format!("{} ne s'écrit pas.", t)),
+        };
+        self.tainted = true;
+        self.holds.retain(|(j, _)| *j != i);
+        if hold {
+            if self.holds.len() >= 64 {
+                return Err("Trop de variables maintenues (64 au plus).".to_string());
+            }
+            self.holds.push((i, val));
+        }
+        self.poke(i, val);
+        Ok(if hold { format!("{} maintenu à {}.", t, val) } else { format!("{} modifié une fois : {}.", t, val) })
+    }
+
+    /// Arrête de maintenir une variable (nom vide : toutes).
+    pub fn release_var(&mut self, target: &str) {
+        let t = target.trim().to_ascii_uppercase();
+        let base = t.split('.').next().unwrap_or("").to_string();
+        if base.is_empty() {
+            self.holds.clear();
+            return;
+        }
+        if let Some(p) = &self.prog {
+            if let Some(i) = p.vars.iter().position(|v| v.name == base) {
+                self.holds.retain(|(j, _)| *j != i);
+            }
+        }
+    }
+
+    /// Variables maintenues : un nom par ligne (avec .CV pour un compteur).
+    pub fn holds_dump(&self) -> String {
+        let mut out = String::new();
+        if let Some(p) = &self.prog {
+            for (i, _) in self.holds.iter() {
+                if let Some(v) = p.vars.get(*i) {
+                    out.push_str(&v.name);
+                    if matches!(v.kind, Kind::Ctu | Kind::Ctd) {
+                        out.push_str(".CV");
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+
+    /// Valeur d'un signal, d'une variable interne (avec .Q, .ET ou .CV pour un bloc) ou d'un compteur de l'usine.
+    pub fn value_of(&self, name: &str) -> Option<i32> {
+        match name {
+            "triées" | "triees" => return Some(self.sim.sorted().min(i32::MAX as u32) as i32),
+            "perdues" => return Some(self.sim.lost.min(i32::MAX as u32) as i32),
+            "palettes" => return Some(self.sim.pallets.min(i32::MAX as u32) as i32),
+            _ => {}
+        }
+        let up = name.to_ascii_uppercase();
+        if let Some(i) = self.io_index(&up) {
+            let m = self.mem.get(i)?;
+            return Some(if self.lay.io[i].int { m.i } else { m.b as i32 });
+        }
+        let p = self.prog.as_ref()?;
+        let (base, member) = match up.split_once('.') {
+            Some((b, m)) => (b, Some(m)),
+            None => (up.as_str(), None),
+        };
+        let i = p.vars.iter().position(|v| v.name == base)?;
+        let m = self.mem.get(i)?;
+        match (p.vars[i].kind, member) {
+            (Kind::MemBool, None) => Some(m.b as i32),
+            (Kind::MemInt, None) => Some(m.i),
+            (Kind::Ton | Kind::Tof | Kind::Rtrig | Kind::Ftrig | Kind::Ctu | Kind::Ctd, Some("Q")) => Some(m.b as i32),
+            (Kind::Ton | Kind::Tof, Some("ET")) => Some(m.i),
+            (Kind::Ctu | Kind::Ctd, Some("CV")) => Some(m.i),
+            _ => None,
+        }
+    }
+
+    /// Numéro du bouton du pupitre qui porte ce nom.
+    pub fn button_index(&self, name: &str) -> Option<usize> {
+        let up = name.to_ascii_uppercase();
+        self.lay.io.iter().filter(|d| d.kind == "btn").position(|d| d.name == up)
+    }
+
+    /// Numéro du potentiomètre qui porte ce nom.
+    pub fn pot_index(&self, name: &str) -> Option<usize> {
+        let up = name.to_ascii_uppercase();
+        self.lay.io.iter().filter(|d| d.kind == "pot").position(|d| d.name == up)
+    }
+
+    fn poke(&mut self, i: usize, v: i32) {
+        if let (Some(m), Some(p)) = (self.mem.get_mut(i), self.prog.as_ref()) {
+            match p.vars.get(i).map(|x| x.kind) {
+                Some(Kind::MemBool) => m.b = v != 0,
+                Some(Kind::MemInt) => m.i = v,
+                Some(Kind::Ctu) | Some(Kind::Ctd) => m.i = v,
+                _ => {}
+            }
+        }
     }
 
     /// Variables internes du programme : « NOM<TAB>TYPE<TAB>VALEUR » par ligne.

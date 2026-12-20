@@ -6,6 +6,7 @@
 
 pub mod export;
 pub mod plc;
+pub mod scenario;
 pub mod scene;
 pub mod world;
 
@@ -18,6 +19,8 @@ struct Host {
     out: String,
     hist: Vec<u32>,
     hist_int: Vec<i16>,
+    /// Scénarios : scène, texte du scénario, programme A (pour comparer)
+    scen: [String; 3],
 }
 
 static mut HOST: Option<Host> = None;
@@ -26,7 +29,7 @@ fn host() -> &'static mut Host {
     // Le WebAssembly du navigateur n'a qu'un seul fil d'exécution.
     unsafe {
         let p = std::ptr::addr_of_mut!(HOST);
-        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new(), hist_int: Vec::new() })
+        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new(), hist_int: Vec::new(), scen: [String::new(), String::new(), String::new()] })
     }
 }
 
@@ -215,6 +218,107 @@ pub extern "C" fn set_analog(k: i32, value: i32) {
 pub extern "C" fn set_force_int(i: i32, on: i32, value: i32) {
     if i >= 0 {
         host().world.set_force_int(i as usize, on != 0, value);
+    }
+}
+
+/// Table de forçage : écrit « NOM=VALEUR » (texte d'entrée) dans une variable interne.
+/// `hold` = 1 : la valeur est maintenue à chaque cycle ; 0 : une seule fois. Message dans `out`.
+#[no_mangle]
+pub extern "C" fn var_write(len: usize, hold: i32) -> i32 {
+    let res = input_text(len).and_then(|t| match t.split_once('=') {
+        Some((n, v)) if n.len() <= 40 && v.len() <= 12 => host().world.write_var(n, v, hold == 1),
+        _ => Err("Écriture attendue : NOM=VALEUR.".to_string()),
+    });
+    let h = host();
+    match res {
+        Ok(m) => {
+            h.out = m;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
+}
+
+/// Arrête de maintenir la variable dont le nom est dans le texte d'entrée (texte vide : toutes).
+#[no_mangle]
+pub extern "C" fn var_release(len: usize) -> i32 {
+    match input_text(len) {
+        Ok(t) if t.len() <= 40 => {
+            host().world.release_var(&t);
+            0
+        }
+        _ => 1,
+    }
+}
+
+/// Variables maintenues, un nom par ligne, dans `out`.
+#[no_mangle]
+pub extern "C" fn holds_dump() {
+    let h = host();
+    h.out = h.world.holds_dump();
+}
+
+/// Scénarios de test : range un texte (0 : scène, 1 : scénario, 2 : programme A à comparer).
+#[no_mangle]
+pub extern "C" fn scen_set(kind: i32, len: usize) -> i32 {
+    match (input_text(len), kind) {
+        (Ok(t), 0..=2) => {
+            host().scen[kind as usize] = t;
+            0
+        }
+        _ => 1,
+    }
+}
+
+/// Joue le scénario rangé avec le programme donné, sur une usine neuve (le monde du site n'est pas touché).
+/// Rapport dans `out`. Renvoie 0 si tout est réussi, 1 si une vérification échoue, 2 si le scénario ou le programme est faux.
+#[no_mangle]
+pub extern "C" fn scen_run(len: usize) -> i32 {
+    let prog = match input_text(len) {
+        Ok(p) => p,
+        Err(e) => {
+            host().out = e;
+            return 2;
+        }
+    };
+    let h = host();
+    let res = scenario::Scenario::parse(&h.scen[1]).and_then(|s| s.run(&h.scen[0], &prog));
+    match res {
+        Ok(r) => {
+            h.out = r.text();
+            if r.passed() { 0 } else { 1 }
+        }
+        Err(e) => {
+            h.out = e;
+            2
+        }
+    }
+}
+
+/// Joue le scénario avec le programme A rangé et le programme B donné, et liste les différences de sorties.
+#[no_mangle]
+pub extern "C" fn scen_compare(len: usize) -> i32 {
+    let b = match input_text(len) {
+        Ok(p) => p,
+        Err(e) => {
+            host().out = e;
+            return 2;
+        }
+    };
+    let h = host();
+    let res = scenario::Scenario::parse(&h.scen[1]).and_then(|s| scenario::compare(&h.scen[0], &h.scen[2], &b, &s));
+    match res {
+        Ok(t) => {
+            h.out = t;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            2
+        }
     }
 }
 

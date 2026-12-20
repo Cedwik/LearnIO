@@ -89,6 +89,16 @@ body.detache.detdesk #fsDeskSlot{display:block}
 .detbar .detst{flex:1 1 auto;min-width:0}
 .detbar .story{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #dRun{border-color:#4ccb7f;color:#4ccb7f;font-weight:700}#dStop{border-color:var(--red);color:var(--red);font-weight:700}
+.wtab{border-collapse:collapse;width:100%;min-width:560px}
+.wtab th{font-size:12px;color:var(--mut);text-align:left;padding:4px 6px;font-weight:600}
+.wtab td{padding:4px 6px;vertical-align:middle}
+.wtab tbody tr:nth-child(even) td{background:rgba(255,255,255,.04)}
+.wtab .wnm{font-weight:700}.wtab .wnm small{display:block;font-weight:400;color:var(--mut);font-family:inherit}
+.wtab .wval{font-weight:700;text-align:center;min-width:90px;border-radius:6px}
+.wtab .wval.on{background:#4ccb7f;color:#0c0f12}
+.wtab .wf{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;background:var(--red);color:#0c0f12;font-weight:800;font-size:11px}
+.wtab input{width:110px}.wtab select{min-width:86px}
+.wtab .wacts{display:flex;gap:4px;flex-wrap:wrap}
 #fsScene[aria-pressed=true],#fsPanel[aria-pressed=true],#detOpen[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 .fsdesk{padding:0;overflow:hidden}
 .fsdesk .desk{border-top:0}
@@ -148,6 +158,7 @@ select{min-height:44px;border:1px solid var(--line);border-radius:8px;background
 #ledRun.on i{background:var(--green);box-shadow:0 0 10px var(--green)}
 #ledStop.on i{background:var(--amber);box-shadow:0 0 10px var(--amber)}
 #ledErr.on i{background:var(--red);box-shadow:0 0 10px var(--red)}
+#ledForce.on i{background:var(--amber);box-shadow:0 0 10px var(--amber)}
 #bRun[aria-pressed=true]{background:var(--green);color:#0c0f12;border-color:var(--green);font-weight:700}
 #bStop[aria-pressed=true]{background:var(--amber);color:#0c0f12;border-color:var(--amber);font-weight:700}
 .tabs{display:flex;flex-wrap:wrap;gap:6px}
@@ -375,6 +386,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <span class="led" id="ledRun"><i></i>RUN</span>
 <span class="led" id="ledStop"><i></i>STOP</span>
 <span class="led" id="ledErr"><i></i>ERREUR</span>
+<span class="led" id="ledForce" title="Un forçage ou une valeur maintenue est actif"><i></i>FORCE</span>
 </div>
 <button id="bRun" aria-pressed="false">RUN</button>
 <button id="bStop" aria-pressed="true">STOP</button>
@@ -398,6 +410,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <button data-tab="graf" aria-pressed="false">Grafcet</button>
 <button data-tab="exo" aria-pressed="false">Exercices</button>
 <button data-tab="vars" aria-pressed="false">Variables</button>
+<button data-tab="watch" aria-pressed="false">Table de forçage</button>
 <button data-tab="wire" aria-pressed="false">Câblage</button>
 <button data-tab="chrono" aria-pressed="false">Chronogramme</button>
 <button data-tab="fault" aria-pressed="false">Dépannage</button>
@@ -466,6 +479,19 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="sub">Écrivez votre programme dans l'onglet Programme (ou en Ladder, ou en Grafcet), chargez-le, puis faites tourner l'usine. Les objectifs se cochent tout seuls.</p>
 </div>
 </div>
+</div>
+
+<div class="card" id="tab-watch" hidden>
+<div class="row"><select id="wTable" aria-label="Table affichée"></select><button id="wNew">+ Nouvelle table</button><button id="wRen">Renommer</button><button id="wDel" class="danger">Supprimer</button></div>
+<div class="row" id="wRenRow" hidden><input type="text" id="wRenName" maxlength="30" aria-label="Nom de la table" autocomplete="off"><button id="wRenOk">OK</button></div>
+<div class="scroll"><table class="wtab" id="wTab" aria-label="Table de visualisation et de forçage">
+<thead><tr><th>Nom</th><th>Format</th><th>Valeur</th><th>Valeur à écrire</th><th>Action</th><th></th></tr></thead>
+<tbody id="wBody"></tbody></table></div>
+<div class="row"><input type="text" id="wAdd" class="mono" list="dlWatch" maxlength="40" placeholder="Nom d'une variable (ex. M1, MARCHE, T1.ET)" aria-label="Variable à ajouter" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="wAddBtn">Ajouter</button><button id="wAll">Ajouter toutes les E/S</button></div>
+<datalist id="dlWatch"></datalist>
+<div class="row"><button id="wStopAll" class="danger">Arrêter tous les forçages</button></div>
+<p class="sub" id="wMsg" role="status"></p>
+<p class="sub">Comme dans TIA Portal. <b>Forcer</b> (entrées et sorties) impose la valeur jusqu'à « Arrêter » : la lettre F et la LED FORCE le signalent. Pour une variable interne : <b>Modifier</b> l'écrit une seule fois, le programme reprend la main au cycle suivant ; <b>Maintenir</b> la réécrit au début de chaque cycle. Les temporisations et les fronts se lisent seulement ; pour un compteur, écrivez sa valeur courante (C1.CV). Un exercice ne compte pas s'il a servi.</p>
 </div>
 
 <div class="card" id="tab-wire" hidden>
@@ -543,6 +569,14 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Table de forçage</h3>
+<ul>
+<li>Onglet <b>Table de forçage</b> : vos propres listes de variables, comme les tables de visualisation et de forçage de TIA Portal. Ajoutez des noms (entrées, sorties, mémoires, <code>T1.ET</code>, <code>C1.CV</code>, <code>T1.Q</code>, ou <code>triées</code>, <code>perdues</code>, <code>palettes</code>) et choisissez le format de chaque ligne : booléen, décimal, 16#, 2# ou temps.</li>
+<li><b>Forcer</b> (entrées et sorties) : la valeur reste imposée jusqu'à « Arrêter ». Un F rouge sur la ligne et la LED FORCE de l'automate le rappellent.</li>
+<li>Variable interne : <b>Modifier</b> l'écrit une seule fois (le programme reprend la main au cycle suivant), <b>Maintenir</b> la réécrit au début de chaque cycle. C'est la grande différence avec le forçage.</li>
+<li>Plusieurs tables, gardées dans ce navigateur et avec vos créations. « Arrêter tous les forçages » remet tout en ordre.</li>
+</ul>
+<p>Un capteur optique ou inductif peut aussi se poser sur un <b>ascenseur</b> ou une <b>table tournante</b> : il voit une caisse posée sur la plate-forme. Les capteurs, le laser et la balance ne voient que les caisses de leur étage.</p>
 <h3>Programmer sur un deuxième écran</h3>
 <ul>
 <li><b>⧉ Détacher dans une fenêtre</b> (au-dessus des onglets) ouvre le programme seul dans une autre fenêtre, à mettre en grand ou sur un deuxième écran. L'usine continue de tourner dans la fenêtre principale.</li>
@@ -621,6 +655,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.13.0"></script>
+<script src="app.js?v=0.14.0"></script>
 </body>
 </html>

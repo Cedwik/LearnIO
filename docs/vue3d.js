@@ -136,7 +136,7 @@ function build() {
   root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2c333d })));
   // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
   const dirAt = {}, vfdAt = {}, upAt = {};
-  sc.parts.forEach((p) => { if (p.t === 'conv') { dirAt[p.x + ',' + p.y] = p.d; if (p.up) upAt[p.x + ',' + p.y] = true; } if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
+  sc.parts.forEach((p) => { if (p.t === 'conv' || p.t === 'lift' || p.t === 'turn') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'conv' && p.up) upAt[p.x + ',' + p.y] = true; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
   const UP = 1.2 * BELT; // un étage
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
   let kPush = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;

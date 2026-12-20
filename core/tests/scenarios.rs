@@ -1174,3 +1174,86 @@ fn modele_machines_trie_sans_rien_perdre() {
     assert!(w.sim.bins[0][0] >= b0 + 5 && w.sim.pallets > p0, "l'usine s'est arrêtée : bac {} → {}, palettes {} → {}", b0, w.sim.bins[0][0], p0, w.sim.pallets);
     assert_eq!(w.sim.lost, 0);
 }
+
+#[test]
+fn capteurs_par_etage_et_capteur_sur_ascenseur() {
+    let mut w = World::new();
+    // Capteur de présence sur l'ascenseur ; laser au sol sous le convoyeur en hauteur
+    w.load_scene("learnio-scene 1\ngrid 10 4\nsrc 0 1 E carton max 1\nconv 1 1 E M1\nconv 2 1 E\nlift 3 1 E L1\nsens 3 1 opt S_L\nconv 4 1 E M2 haut\nconv 5 1 E haut\nbin 6 1\n").unwrap();
+    assert!(w.load_scene("learnio-scene 1\ngrid 10 4\nlift 3 1 E L1\nsens 3 1 las X\n").is_err(), "un laser sur l'ascenseur est refusé");
+    // L'ascenseur monte dès qu'une caisse est sur la plate-forme : le capteur suffit, sans temporisation
+    w.load("VAR m : BOOL; END_VAR\nM1 := TRUE; M2 := TRUE;\nIF S_L AND L1_BAS THEN m := TRUE; END_IF;\nIF L1_HAUT AND NOT S_L THEN m := FALSE; END_IF;\nL1_MONTE := m; L1_M := (L1_BAS AND NOT S_L) OR L1_HAUT;").unwrap();
+    w.set_run(true);
+    let mut centred = true;
+    let mut seen = false;
+    for _ in 0..150 {
+        secs(&mut w, 0.1);
+        if w.io("S_L") {
+            seen = true;
+        }
+        let p = w.sim.lift_pos[0];
+        if p > 0.01 && p < 0.99 {
+            for b in w.sim.boxes.iter().filter(|b| b.state == learnio_core::scene::BoxState::On && b.x >= 3.0 && b.x < 4.0) {
+                centred &= (b.x - 3.5).abs() < 0.01;
+            }
+        }
+    }
+    assert!(seen, "le capteur de l'ascenseur voit la caisse");
+    assert!(centred, "caisse centrée pendant la montée");
+    assert_eq!(w.sim.bins[0][0], 1);
+    assert_eq!(w.sim.lost, 0);
+}
+
+#[test]
+fn laser_et_arrivee_ignorent_l_etage_du_dessus() {
+    let mut w = World::new();
+    // Ligne du haut au-dessus d'une ligne au sol, côte à côte en x : le laser du sol regarde vers l'est
+    w.load_scene("learnio-scene 1\ngrid 10 4\nconv 1 1 E M1\nsens 1 1 las L\nconv 2 1 E haut\nconv 3 1 E haut\nbin 4 1\n").unwrap();
+    let mut b = w_box();
+    b.x = 2.5;
+    b.y = 1.5;
+    b.z = learnio_core::scene::DECK0 + learnio_core::scene::DECK_UP;
+    w.sim.boxes.push(b);
+    w.load("M1 := FALSE;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 0.1);
+    assert_eq!(w.io_int("L"), 27648, "le laser au sol ne voit pas la caisse du dessus");
+}
+
+fn w_box() -> learnio_core::scene::Crate {
+    let mut w = World::new();
+    w.load_scene("learnio-scene 1\ngrid 4 4\nsrc 0 0 E carton\nconv 1 0 E M1\n").unwrap();
+    secs(&mut w, 1.0);
+    w.sim.boxes[0]
+}
+
+#[test]
+fn table_de_forcage_modifier_et_maintenir() {
+    let mut w = World::new();
+    w.load_scene(include_str!("../../docs/modeles/tri.scene.txt")).unwrap();
+    w.load("VAR m : BOOL; n : INT; c : CTU; t : TON; END_VAR\nn := n + 1;\nc(CU := FALSE, PV := 5);\nt(IN := FALSE, PT := T#1s);\nH1 := m;").unwrap();
+    w.set_run(true);
+    secs(&mut w, 0.1);
+    // Une fois : le programme reprend la main au cycle suivant
+    w.write_var("n", "-100", false).unwrap();
+    assert!(w.vars_dump().contains("n\tINT\t-100") || w.vars_dump().contains("N\tINT\t-100"));
+    secs(&mut w, 0.05);
+    assert!(!w.vars_dump().contains("-100"));
+    // Maintenu : réécrit à chaque cycle
+    w.write_var("M", "TRUE", true).unwrap();
+    secs(&mut w, 0.2);
+    assert!(w.io("H1"));
+    assert_eq!(w.holds_dump().trim(), "M");
+    w.release_var("m");
+    assert!(w.holds_dump().is_empty());
+    w.write_var("c.CV", "4", false).unwrap();
+    assert!(w.vars_dump().contains("CV=4"));
+    // Refus : sorties, blocs, types, bornes, noms inconnus
+    for (n, v) in [("H1", "1"), ("t", "1"), ("t.ET", "5"), ("c", "1"), ("m", "2"), ("n", "40000"), ("n", "abc"), ("inconnu", "1"), ("c.Q", "1")] {
+        assert!(w.write_var(n, v, false).is_err(), "{} = {} doit être refusé", n, v);
+    }
+    // Remise à zéro et rechargement : plus rien de maintenu
+    w.write_var("m", "1", true).unwrap();
+    w.reset();
+    assert!(w.holds_dump().is_empty());
+}

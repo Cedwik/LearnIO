@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.13.0', BUILD = '20/12/2026 12:20'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.14.0', BUILD = '20/12/2026 12:53'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -32,7 +32,7 @@
   const DET = new URLSearchParams(location.search).get('fenetre') === 'programme';
   const STATE_N = 388;
   let detOut = null, detQuiet = false, detReady = false;
-  const detRemote = { st: new Float32Array(STATE_N), vars: '', lad: '[]', err: '', at: -1e9 };
+  const detRemote = { st: new Float32Array(STATE_N), vars: '', lad: '[]', err: '', holds: '', at: -1e9 };
   let detChan = null;
   try { detChan = new BroadcastChannel('learnio-fenetres'); } catch (e) { detChan = null; }
   function detPost(m) { if (detChan && (!DET || (detReady && !detQuiet))) { try { detChan.postMessage(m); } catch (e) { /* fenêtre fermée */ } } }
@@ -56,7 +56,9 @@
       X.reset = () => { detPost({ t: 'reset' }); return 0; };
       X.set_button = (i, v) => { detPost({ t: 'btn', i, v: v ? 1 : 0 }); return 0; };
       X.set_analog = (k, v) => { detPost({ t: 'pot', k, v }); return 0; };
-      X.set_force = () => 0; X.set_force_int = () => 0;
+      X.set_force = (i, m) => { detPost({ t: 'force', i, m }); return 0; };
+      X.set_force_int = (i, on, v) => { detPost({ t: 'forcei', i, on: on ? 1 : 0, v }); return 0; };
+      X.holds_dump = () => { detOut = detRemote.holds; return 0; };
       X.ladder_dump = () => { detOut = detRemote.lad; return 0; };
       X.vars_dump = () => { detOut = detRemote.vars; return 0; };
       X.error_dump = () => { detOut = detRemote.err; return 0; };
@@ -563,9 +565,10 @@
     // Capteurs et butées
     parts.forEach((p) => {
       if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd') return;
-      const host = parts[grid[p.y * w + p.x]];
-      if (!host || host.t !== 'conv') return;
-      const dz = host.up ? UPZ : 0, B0 = B.length, L0 = labels.length;
+      const hi = grid[p.y * w + p.x], host = parts[hi];
+      const mach = !!host && p.t === 'sens' && (host.t === 'lift' || host.t === 'turn');
+      if (!host || (host.t !== 'conv' && !mach)) return;
+      const dz = host.t === 'lift' ? (st[ST.LIFTS + liftIdx[hi]] || 0) * UPZ : host.up ? UPZ : 0, B0 = B.length, L0 = labels.length;
       ZOFF = dz;
       overlay(p, host);
       ZOFF = 0;
@@ -573,8 +576,10 @@
       void L0;
     });
     function overlay(p, host) {
-      const d = DV[host.d], q = [-d[1], d[0]];
-      const ex = p.x + 0.5 + d[0] * 0.5, ey = p.y + 0.5 + d[1] * 0.5;
+      const d = DV[host.d] || DV.E, q = [-d[1], d[0]];
+      // Sur un convoyeur : en bout de case. Sur un ascenseur ou une table : au milieu de la plate-forme.
+      const edge = host.t === 'conv' ? 0.5 : 0;
+      const ex = p.x + 0.5 + d[0] * edge, ey = p.y + 0.5 + d[1] * edge;
       const on = ioOn(ioIndex(p.name));
       if (p.t === 'vfd') { // armoire du variateur, posée au bord du convoyeur
         const bx = p.x + 0.5 - q[0] * 0.5, by = p.y + 0.5 - q[1] * 0.5;
@@ -705,6 +710,8 @@
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
     else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
+      const mach = !!host && (host.t === 'lift' || host.t === 'turn');
+      if (mach && tool !== 'las') { r.ok = !sensAt[g].length; r.host = host; return r; }
       if (!belt) return r;
       const cells = sensAt[g];
       if (cells.length === 1 && parts[cells[0]].kind !== tool) { r.ok = true; r.lvl = tool === 'las' ? 'bas' : parts[cells[0]].lvl || 'bas'; return r; }
@@ -1123,7 +1130,7 @@
   function applyTool(c, dragging, from) {
     const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g];
     const occupied = () => { if (!dragging) edMsg("Cette case est déjà occupée : utilisez la gomme d'abord.", true); };
-    const needBelt = () => { if (!dragging) edMsg('Cette pièce se pose sur un convoyeur.', true); };
+    const needBelt = () => { if (!dragging) edMsg(tool === 'opt' || tool === 'ind' ? 'Ce capteur se pose sur un convoyeur, un ascenseur ou une table tournante.' : 'Cette pièce se pose sur un convoyeur.', true); };
     if (tool === 'move') return;
     multi = [];
     if (tool === 'paste') { if (!dragging) doPaste(c); return; }
@@ -1171,6 +1178,13 @@
       edit(() => { parts.push({ t: 'vfd', x: c.x, y: c.y, name: freeName('VF'), ramp: 2000 }); sel = parts.length - 1; });
     } else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
       if (dragging) return;
+      if (fp >= 0 && (parts[fp].t === 'lift' || parts[fp].t === 'turn')) {
+        // Capteur de présence fixé à la plate-forme : un seul, cellule ou inductif
+        if (tool === 'las') { edMsg("Sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif.", true); return; }
+        if (sensAt[g].length) { edMsg('Cette plate-forme a déjà son capteur.', true); return; }
+        edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName('S'), lvl: 'bas' }); sel = parts.length - 1; });
+        return;
+      }
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
       const cells = sensAt[g];
       // Un seul capteur d'un autre type : on change son type. Sinon on en ajoute un, à la première hauteur libre.
@@ -1557,12 +1571,12 @@
     if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 8000 || p.length > 16000) return null;
     if (!/^\s*learnio-scene 1\b/.test(s)) return null;
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
-    return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet) };
+    return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables != null ? cleanWatch(o.tables) : null };
   }
   function readSaves() {
     try { const a = JSON.parse(store.get(K_SAVES) || '[]'); return Array.isArray(a) ? a.map(cleanSave).filter(Boolean).slice(0, MAX_SAVES) : []; } catch (e) { return []; }
   }
-  const current = (nom) => ({ format: 'learnio-projet', version: 1, nom, date: new Date().toISOString(), scene: toText(scene), programme: src.value, ladder: lad, grafcet: graf });
+  const current = (nom) => ({ format: 'learnio-projet', version: 1, nom, date: new Date().toISOString(), scene: toText(scene), programme: src.value, ladder: lad, grafcet: graf, tables: watch });
   function saveMsg(t, bad) { const m = $('saveMsg'); m.textContent = t; m.className = bad ? 'err' : 'sub'; }
   const fmtDate = (d) => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('fr-BE') + ' ' + x.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }); };
   // Ouvre une création déjà vérifiée. En cas de refus du cœur, tout revient comme avant.
@@ -1570,6 +1584,7 @@
     const before = snapAll(toText(scene));
     if (exo) quitExo('Une création a été ouverte : exercice arrêté.');
     src.value = c.programme; lad = c.ladder; graf = c.grafcet;
+    if (c.tables) { watch = c.tables; saveWatch(); renderWatch(); }
     const e = setScene(c.scene);
     if (e) {
       src.value = before.p; lad = cleanLad(JSON.parse(before.l)); graf = cleanGraf(JSON.parse(before.g)); setScene(before.s);
@@ -1642,7 +1657,7 @@
   });
 
   // ---------- Commandes de l'automate et onglets ----------
-  const TABS = ['prog', 'lad', 'graf', 'exo', 'vars', 'wire', 'chrono', 'fault', 'help'];
+  const TABS = ['prog', 'lad', 'graf', 'exo', 'vars', 'watch', 'wire', 'chrono', 'fault', 'help'];
   // Pas à pas : pause, vitesse réduite, un cycle à la fois.
   function setPaused(v) { paused = v; $('bPause').setAttribute('aria-pressed', v); $('bPause').textContent = v ? 'Reprendre' : 'Pause'; }
   $('bPause').addEventListener('click', () => setPaused(!paused));
@@ -2866,6 +2881,7 @@
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
     TABS.forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
     if (b.dataset.tab === 'graf') renderGraf();
+    if (b.dataset.tab === 'watch') { fillList('dlWatch', watchNames()); renderWatch(); }
     if (b.dataset.tab === 'wire') drawWire();
     if (b.dataset.tab === 'lad' && !$('ladEdit').hidden) renderLadEd();
   }));
@@ -2942,6 +2958,180 @@
   });
   document.addEventListener('keydown', (e) => { if (DET) return; if (e.key === 'Escape') { const b = document.body; if (b.classList.contains('fs-scene')) setFull('scene'); else if (b.classList.contains('fs-panel')) setFull('panel'); } });
 
+  // ---------- Table de visualisation et de forçage (façon TIA Portal) ----------
+  const K_WATCH = 'learnio.tables.v1';
+  const W_FMT = [['auto', 'auto'], ['bool', 'booléen'], ['dec', 'décimal'], ['hex', 'hexa 16#'], ['bin', 'binaire 2#'], ['time', 'temps T#']];
+  const W_NAME = /^[A-Z_][A-Z0-9_]{0,31}(\.(Q|ET|CV))?$/;
+  const W_SPECIAL = ['triées', 'perdues', 'palettes'];
+  const okWName = (v) => { const t = String(v == null ? '' : v).trim(); if (W_SPECIAL.indexOf(t.toLowerCase()) >= 0) return t.toLowerCase(); const u = t.toUpperCase(); return W_NAME.test(u) ? u : ''; };
+  // Toute table relue (stockage, fichier) est reconstruite et bornée : 10 tables, 40 lignes.
+  function cleanWatch(o) {
+    const out2 = { cur: 0, tables: [] };
+    const tabs = o && Array.isArray(o.tables) ? o.tables.slice(0, 10) : [];
+    tabs.forEach((t, k) => {
+      if (!t || typeof t !== 'object') return;
+      const n = okName(t.n).slice(0, 30) || 'Table ' + (k + 1);
+      const rows = (Array.isArray(t.rows) ? t.rows : []).slice(0, 40).map((r) => ({ v: okWName(r && r.v), f: W_FMT.some((f) => f[0] === (r && r.f)) ? r.f : 'auto' })).filter((r) => r.v);
+      out2.tables.push({ n, rows });
+    });
+    if (!out2.tables.length) out2.tables.push({ n: 'Table 1', rows: [] });
+    out2.cur = o && Number.isInteger(o.cur) && o.cur >= 0 && o.cur < out2.tables.length ? o.cur : 0;
+    return out2;
+  }
+  let watch = (() => { try { return cleanWatch(JSON.parse(store.get(K_WATCH) || 'null')); } catch (e) { return cleanWatch(null); } })();
+  let watchHolds = new Set();
+  const saveWatch = () => store.set(K_WATCH, JSON.stringify(watch));
+  const wMsg = (t, bad) => { const m = $('wMsg'); m.textContent = t; m.className = bad ? 'err' : 'sub'; };
+  // Valeurs : entrées/sorties de la scène, variables internes, compteurs de l'usine
+  function watchValues(st) {
+    const V = {};
+    IO.forEach((d, i) => { V[d.name] = { v: d.int ? Math.round(st[ST.IO + i]) : (st[ST.IO + i] > 0.5 ? 1 : 0), b: !d.int, io: i, forced: !!st[ST.FORCE + i], rw: 'force' }; });
+    X.vars_dump();
+    out().split('\n').forEach((l) => {
+      const f = l.split('\t'); if (f.length < 3) return;
+      if (f[1] === 'BOOL') V[f[0]] = { v: f[2] === '1' ? 1 : 0, b: true, io: -1, rw: 'var' };
+      else if (f[1] === 'INT') V[f[0]] = { v: parseInt(f[2], 10) || 0, b: false, io: -1, rw: 'var' };
+      else {
+        const q = /Q=(\d)/.exec(f[2]), et = /ET=(-?\d+)/.exec(f[2]), cv = /CV=(-?\d+)/.exec(f[2]);
+        V[f[0] + '.Q'] = { v: q && q[1] === '1' ? 1 : 0, b: true, io: -1, rw: 'ro' };
+        if (et) V[f[0] + '.ET'] = { v: parseInt(et[1], 10), b: false, t: true, io: -1, rw: 'ro' };
+        if (cv) V[f[0] + '.CV'] = { v: parseInt(cv[1], 10), b: false, io: -1, rw: 'var' };
+      }
+    });
+    V['triées'] = { v: Math.round(st[3]), b: false, io: -1, rw: 'ro' };
+    V['perdues'] = { v: Math.round(st[4]), b: false, io: -1, rw: 'ro' };
+    V['palettes'] = { v: Math.round(st[12] || 0), b: false, io: -1, rw: 'ro' };
+    return V;
+  }
+  function fmtW(x, f) {
+    const v = x.v | 0, k = f === 'auto' ? (x.b ? 'bool' : x.t ? 'time' : 'dec') : f;
+    if (k === 'bool') return v ? 'TRUE' : 'FALSE';
+    if (k === 'hex') return '16#' + ('0000' + (v & 0xFFFF).toString(16).toUpperCase()).slice(-4);
+    if (k === 'bin') return '2#' + ('0000000000000000' + (v & 0xFFFF).toString(2)).slice(-16).replace(/(\d{4})(?=\d)/g, '$1_');
+    if (k === 'time') { const ms = Math.max(0, v), sec = Math.floor(ms / 1000), r = ms % 1000; return 'T#' + (sec ? sec + 's' : '') + (r || !sec ? r + 'ms' : ''); }
+    return String(v);
+  }
+  // Valeur tapée : TRUE/FALSE, 1/0, décimal, 16#…, 2#…
+  function parseW(t) {
+    const u = String(t || '').trim().toUpperCase().replace(/_/g, '');
+    if (u === 'TRUE') return 1; if (u === 'FALSE') return 0;
+    let v = NaN;
+    if (/^16#[0-9A-F]{1,4}$/.test(u)) v = parseInt(u.slice(3), 16);
+    else if (/^2#[01]{1,16}$/.test(u)) v = parseInt(u.slice(2), 2);
+    else if (/^-?\d{1,6}$/.test(u)) v = parseInt(u, 10);
+    return Number.isFinite(v) && v >= -32768 && v <= 65535 ? v : null;
+  }
+  function wWrite(name, v, hold) {
+    if (DET) { detPost({ t: 'var', n: name, v: String(v), h: hold ? 1 : 0 }); wMsg(name + ' : demande envoyée à l\'usine.', false); return; }
+    const [ok, msg] = send((n) => X.var_write(n, hold ? 1 : 0), name + '=' + v);
+    wMsg(msg, !ok);
+  }
+  function wRelease(name) {
+    if (DET) { detPost({ t: 'release', n: name }); return; }
+    send(X.var_release, name);
+  }
+  function wTable() { return watch.tables[watch.cur] || watch.tables[0]; }
+  let wRows = [];
+  function renderWatch() {
+    const sel = $('wTable'); sel.textContent = '';
+    watch.tables.forEach((t, k) => { const o = mk('option', null, t.n); o.value = String(k); sel.appendChild(o); });
+    sel.value = String(watch.cur);
+    $('wDel').disabled = watch.tables.length < 2;
+    const body = $('wBody'); body.textContent = ''; wRows = [];
+    const tb = wTable();
+    if (!tb.rows.length) { const tr = mk('tr'), td = mk('td', 'sub', 'Table vide : ajoutez des variables ci-dessous.'); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); }
+    tb.rows.forEach((r, k) => {
+      const tr = mk('tr'), nm = mk('td', 'wnm mono'), fm = mk('td'), val = mk('td', 'wval mono', '…'), inp = mk('td'), act = mk('td'), del = mk('td');
+      const lab = mk('span', null, r.v), badge = mk('span', 'wf', 'F'); badge.hidden = true; badge.title = 'Forcé ou maintenu';
+      nm.append(lab, badge); const cm = comments[r.v.split('.')[0]]; if (cm) nm.appendChild(mk('small', null, cm));
+      const fs = mk('select'); fs.setAttribute('aria-label', 'Format de ' + r.v);
+      W_FMT.forEach(([id, t]) => { const o = mk('option', null, t); o.value = id; fs.appendChild(o); });
+      fs.value = r.f; fs.addEventListener('change', () => { r.f = fs.value; saveWatch(); });
+      fm.appendChild(fs);
+      const iv = mk('input'); iv.type = 'text'; iv.className = 'mono'; iv.maxLength = 22; iv.placeholder = 'valeur'; iv.setAttribute('aria-label', 'Valeur à écrire dans ' + r.v); iv.autocomplete = 'off';
+      inp.appendChild(iv);
+      const acts = mk('div', 'wacts'); act.appendChild(acts);
+      const x = mk('button', null, '✕'); x.setAttribute('aria-label', 'Retirer ' + r.v + ' de la table');
+      x.addEventListener('click', () => { tb.rows.splice(k, 1); saveWatch(); renderWatch(); });
+      del.appendChild(x);
+      tr.append(nm, fm, val, inp, act, del); body.appendChild(tr);
+      wRows.push({ r, val, iv, acts, badge, kind: '' });
+    });
+    const st = state(); updateWatch(st);
+  }
+  // Boutons d'action selon ce qu'est la variable (connue seulement une fois le programme et la scène lus)
+  function wActions(w, x) {
+    const kind = !x ? 'none' : x.rw;
+    if (w.kind === kind) return;
+    w.kind = kind; w.acts.textContent = '';
+    const val = () => { const v = parseW(w.iv.value); if (v == null) { wMsg('Valeur attendue : TRUE, FALSE, un nombre, 16#… ou 2#…', true); w.iv.focus(); } return v; };
+    const btn = (t, f, cls) => { const b = mk('button', cls || null, t); b.addEventListener('click', f); w.acts.appendChild(b); };
+    if (kind === 'force') {
+      btn('Forcer', () => {
+        const v = val(); if (v == null) return;
+        const cur = watchValues(state())[w.r.v]; if (!cur) return;
+        if (cur.b) X.set_force(cur.io, v ? 2 : 1); else X.set_force_int(cur.io, 1, v);
+        wMsg(w.r.v + ' forcé à ' + v + '.', false);
+      });
+      btn('Arrêter', () => { const cur = watchValues(state())[w.r.v]; if (!cur) return; if (cur.b) X.set_force(cur.io, 0); else X.set_force_int(cur.io, 0, 0); wMsg('Forçage de ' + w.r.v + ' arrêté.', false); });
+    } else if (kind === 'var') {
+      btn('Modifier', () => { const v = val(); if (v != null) wWrite(w.r.v, v, false); });
+      btn('Maintenir', () => { const v = val(); if (v != null) wWrite(w.r.v, v, true); });
+      btn('Arrêter', () => { wRelease(w.r.v); wMsg(w.r.v + ' n\'est plus maintenu.', false); });
+    } else w.acts.appendChild(mk('span', 'sub', kind === 'ro' ? 'lecture seule' : 'inconnu'));
+    w.iv.disabled = kind !== 'force' && kind !== 'var';
+  }
+  function updateWatch(st) {
+    if (!wRows.length) return;
+    const V = watchValues(st);
+    for (const w of wRows) {
+      const x = V[w.r.v];
+      wActions(w, x);
+      const t = x ? fmtW(x, w.r.f) : '—';
+      if (w.val.textContent !== t) w.val.textContent = t;
+      w.val.classList.toggle('on', !!x && x.b && x.v === 1);
+      const f = !!x && (x.forced || watchHolds.has(w.r.v));
+      if (w.badge.hidden === f) w.badge.hidden = !f;
+    }
+  }
+  function wAdd(names) {
+    const tb = wTable(); let n = 0, bad = '';
+    for (const raw of names) {
+      const v = okWName(raw);
+      if (!v) { bad = String(raw).slice(0, 40); continue; }
+      if (tb.rows.some((r) => r.v === v)) continue;
+      if (tb.rows.length >= 40) { wMsg('Quarante lignes au plus par table.', true); break; }
+      tb.rows.push({ v, f: 'auto' }); n++;
+    }
+    saveWatch(); renderWatch();
+    if (bad) wMsg('« ' + bad + ' » n\'est pas un nom valable (lettres, chiffres, _ ; .Q, .ET ou .CV pour un bloc).', true);
+    else if (n) wMsg(n + (n > 1 ? ' lignes ajoutées.' : ' ligne ajoutée.'), false);
+  }
+  $('wAddBtn').addEventListener('click', () => { wAdd([$('wAdd').value]); $('wAdd').value = ''; });
+  $('wAdd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { wAdd([$('wAdd').value]); $('wAdd').value = ''; } });
+  $('wAll').addEventListener('click', () => wAdd(IO.map((d) => d.name)));
+  $('wTable').addEventListener('change', () => { const k = parseInt($('wTable').value, 10); if (k >= 0 && k < watch.tables.length) { watch.cur = k; saveWatch(); renderWatch(); } });
+  $('wNew').addEventListener('click', () => {
+    if (watch.tables.length >= 10) { wMsg('Dix tables au plus.', true); return; }
+    watch.tables.push({ n: 'Table ' + (watch.tables.length + 1), rows: [] }); watch.cur = watch.tables.length - 1; saveWatch(); renderWatch();
+  });
+  $('wRen').addEventListener('click', () => { $('wRenRow').hidden = false; $('wRenName').value = wTable().n; $('wRenName').focus(); });
+  const wRenDo = () => { const n = okName($('wRenName').value).slice(0, 30); if (n) { wTable().n = n; saveWatch(); renderWatch(); } $('wRenRow').hidden = true; };
+  $('wRenOk').addEventListener('click', wRenDo);
+  $('wRenName').addEventListener('keydown', (e) => { if (e.key === 'Enter') wRenDo(); });
+  twoStep($('wDel'), 'Supprimer', 'Sûr ? Toucher encore', () => { if (watch.tables.length < 2) return; watch.tables.splice(watch.cur, 1); watch.cur = 0; saveWatch(); renderWatch(); });
+  $('wStopAll').addEventListener('click', () => {
+    IO.forEach((d, i) => { if (d.int) X.set_force_int(i, 0, 0); else X.set_force(i, 0); });
+    wRelease('');
+    wMsg('Tous les forçages et les valeurs maintenues sont arrêtés.', false);
+  });
+  function watchNames() {
+    const names = IO.map((d) => d.name);
+    X.vars_dump();
+    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3) return; if (f[1] === 'BOOL' || f[1] === 'INT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
+    return names.concat(W_SPECIAL);
+  }
+
   // ---------- Démarrage ----------
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
@@ -2959,6 +3149,7 @@
     const m = { t: 'st', st: Array.from(st) };
     X.vars_dump(); m.vars = out();
     X.error_dump(); m.err = out();
+    X.holds_dump(); m.holds = out();
     if (detWantLad) { X.ladder_dump(); m.lad = out(); }
     if (loadedSrc !== detSentSrc) { m.src = loadedSrc; detSentSrc = loadedSrc; }
     const sc = toText(scene); if (sc !== detSentScene) { m.scene = sc; detSentScene = sc; }
@@ -2987,6 +3178,10 @@
       else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
       else if (m.t === 'btn' && okInt(m.i, 0, 63) && (m.v === 0 || m.v === 1)) { if (mode === 'sim') X.set_button(m.i, m.v); }
       else if (m.t === 'pot' && okInt(m.k, 0, 15) && okInt(m.v, 0, 27648)) X.set_analog(m.k, m.v);
+      else if (m.t === 'force' && okInt(m.i, 0, 63) && okInt(m.m, 0, 2)) X.set_force(m.i, m.m);
+      else if (m.t === 'forcei' && okInt(m.i, 0, 63) && (m.on === 0 || m.on === 1) && okInt(m.v, -32768, 65535)) X.set_force_int(m.i, m.on, m.v);
+      else if (m.t === 'var' && okStr(m.n, 40) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) send((n) => X.var_write(n, m.h), m.n + '=' + m.v);
+      else if (m.t === 'release' && okStr(m.n, 40)) send(X.var_release, m.n);
     };
   } else {
     // Fenêtre détachée : le programme en grand, un pupitre compact replié en bas.
@@ -3012,6 +3207,7 @@
       detRemote.st = a; detRemote.at = performance.now();
       detRemote.vars = okStr(m.vars, 200000) ? m.vars : '';
       detRemote.err = okStr(m.err, 2000) ? m.err : '';
+      detRemote.holds = okStr(m.holds, 4000) ? m.holds : '';
       if (okStr(m.lad, 400000)) detRemote.lad = m.lad;
       detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
       try {
@@ -3060,6 +3256,10 @@
       $('ledRun').classList.toggle('on', run);
       $('ledStop').classList.toggle('on', !run);
       $('ledErr').classList.toggle('on', error);
+      let fAny = false; for (let i = 0; i < IO.length; i++) if (st[ST.FORCE + i]) { fAny = true; break; }
+      X.holds_dump(); watchHolds = new Set(out().split('\n').filter(Boolean));
+      $('ledForce').classList.toggle('on', fAny || watchHolds.size > 0);
+      if (!$('tab-watch').hidden) updateWatch(st);
       $('bRun').setAttribute('aria-pressed', run);
       $('bStop').setAttribute('aria-pressed', !run);
       let forced = false; const active = [];

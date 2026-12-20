@@ -115,3 +115,19 @@ fn modeles_avec_leur_programme_tournent_longtemps() {
         shake(&mut w, &mut r, 30_000); // 5 minutes simulées avec des pressions et forçages au hasard
     }
 }
+
+#[test]
+fn scenarios_abimes_sans_plantage() {
+    let base = "durée 5 s\nà 0,5 s : appuie BP_MARCHE pendant 0,3 s\nattendre M1 = 1 avant 1 s\njamais V1 = 1 et M1 = 0\nà 2 s : maintenir MARCHE = 1\nà 3 s : forcer S2 = 1\nà 4 s : relâcher S2\nà 4 s : vérifier H1 >= 1\ntoujours perdues <= 3\nà la fin : triées >= 0";
+    const T: [&str; 24] = ["à", ":", "=", "<=", "avant", "pendant", "s", "ms", "min", "1,5", "-3", "99999999", "et", "jamais", "toujours", "attendre", "fin", "la", "appuie", "relâcher", "forcer", "maintenir", "M1.Q", "T#1s"];
+    let mut r = Rng(7);
+    let scene = SCENES[0];
+    let prog = PROGS[0];
+    for _ in 0..3000 {
+        let t = mutate(&mut r, base, &T);
+        if let Ok(s) = learnio_core::scenario::Scenario::parse(&t) {
+            let _ = s.run(scene, prog).map(|rep| rep.text());
+            let _ = learnio_core::scenario::compare(scene, prog, prog, &s);
+        }
+    }
+}

@@ -672,7 +672,13 @@ impl Layout {
                     let i = *y as usize * w + *x as usize;
                     let d = match lay.floor[i] {
                         Some(Floor::Belt { d, .. }) => d,
-                        _ => return err(*line, "un capteur se pose sur un convoyeur"),
+                        // Sur l'ascenseur ou la table : un capteur de présence fixé à la plate-forme.
+                        Some(Floor::Lift { idx }) if matches!(k, SensKind::Opt | SensKind::Ind) => lay.lifts[idx].d,
+                        Some(Floor::Turn { idx }) if matches!(k, SensKind::Opt | SensKind::Ind) => lay.turns[idx].d,
+                        Some(Floor::Lift { .. }) | Some(Floor::Turn { .. }) => {
+                            return err(*line, "sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif")
+                        }
+                        _ => return err(*line, "un capteur se pose sur un convoyeur, un ascenseur ou une table tournante"),
                     };
                     if sens_at[i] & (1 << *lvl) != 0 {
                         return err(*line, "il y a déjà un capteur à cette hauteur sur cette case");
@@ -1000,8 +1006,10 @@ impl Sim {
         let (dx, dy) = c.d.v();
         let (ex, ey) = (c.x as f32 + 0.5 + dx * 0.5, c.y as f32 + 0.5 + dy * 0.5);
         let mut best = LASER_RANGE;
+        let h = self.deck(lay, c.x, c.y).map(|d| d.0).unwrap_or(DECK0);
         for b in self.boxes.iter() {
-            if b.state != BoxState::On {
+            // Le faisceau passe à la hauteur de sa bande : les caisses d'un autre étage ne le coupent pas.
+            if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
                 continue;
             }
             let (rx, ry) = (ex - b.x, ey - b.y);
@@ -1027,8 +1035,9 @@ impl Sim {
         let (dx, dy) = c.d.v();
         let (cx, cy) = (c.x as f32 + 0.5, c.y as f32 + 0.5);
         let mut tot = 0i32;
+        let h = self.deck(lay, c.x, c.y).map(|d| d.0).unwrap_or(DECK0);
         for b in self.boxes.iter() {
-            if b.state != BoxState::On {
+            if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
                 continue;
             }
             let (rx, ry) = (b.x - cx, b.y - cy);
@@ -1064,15 +1073,21 @@ impl Sim {
         let lvl = lay.sens_lvl.get(k).copied().unwrap_or(0);
         let (dx, dy) = c.d.v();
         let (cx, cy) = (c.x as f32 + 0.5, c.y as f32 + 0.5);
+        let on_mach = matches!(lay.floor_at(c.x, c.y), Some(Floor::Lift { .. }) | Some(Floor::Turn { .. }));
+        let h = self.deck(lay, c.x, c.y).map(|d| d.0).unwrap_or(DECK0);
         self.boxes.iter().any(|b| {
             // Un capteur monté plus haut ne voit que les caisses assez grandes pour l'atteindre.
             if b.state != BoxState::On || b.size < lvl || (kind == SensKind::Ind && b.mat != Mat::Metal) {
                 return false;
             }
+            // Pas une caisse d'un autre étage
+            if (b.z - h).abs() > 0.5 {
+                return false;
+            }
             let (rx, ry) = (b.x - cx, b.y - cy);
             let a = rx * dx + ry * dy;
             let l = -rx * dy + ry * dx;
-            a > -0.02 && a < 1.0 && l.abs() < 0.6
+            if on_mach { a.abs() < 0.25 && l.abs() < 0.25 } else { a > -0.02 && a < 1.0 && l.abs() < 0.6 }
         })
     }
 
@@ -1129,6 +1144,43 @@ impl Sim {
         for (k, a) in self.turn_ang.iter_mut().enumerate() {
             let rot = self.cmd_turn.get(k).map(|c| c.1).unwrap_or(false);
             *a = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
+        }
+        // Ascenseur ou table en mouvement : une caisse bien posée dessus est tenue au centre de la plate-forme ;
+        // une caisse déjà plus qu'à moitié sur la case voisine, à la même hauteur, y est laissée.
+        let mut fix: Vec<(usize, f32, f32)> = Vec::new();
+        for (i, b) in self.boxes.iter().enumerate() {
+            if b.state != BoxState::On {
+                continue;
+            }
+            let (cx, cy) = (b.x.floor() as i32, b.y.floor() as i32);
+            let moving = match lay.floor_at(cx, cy) {
+                Some(Floor::Lift { idx }) => self.lift_pos.get(idx).map(|p| *p > 0.001 && *p < 0.999).unwrap_or(false),
+                Some(Floor::Turn { idx }) => self.turn_ang.get(idx).map(|a| *a > 0.001 && *a < 0.999).unwrap_or(false),
+                _ => false,
+            };
+            if !moving {
+                continue;
+            }
+            let (ox, oy) = (b.x - (cx as f32 + 0.5), b.y - (cy as f32 + 0.5));
+            let (centre_x, centre_y) = (cx as f32 + 0.5, cy as f32 + 0.5);
+            if ox.abs().max(oy.abs()) < 0.25 {
+                fix.push((i, centre_x, centre_y));
+                continue;
+            }
+            let (sx, sy) = if ox.abs() >= oy.abs() { (ox.signum() as i32, 0) } else { (0, oy.signum() as i32) };
+            let side = self.deck(lay, cx + sx, cy + sy).map(|(h, _)| (h - b.z).abs() < 0.3).unwrap_or(false);
+            if side {
+                // Juste de l'autre côté de la limite, sur la case voisine
+                let nx = if sx != 0 { centre_x + sx as f32 * 0.52 } else { b.x };
+                let ny = if sy != 0 { centre_y + sy as f32 * 0.52 } else { b.y };
+                fix.push((i, nx, ny));
+            } else {
+                fix.push((i, centre_x, centre_y));
+            }
+        }
+        for (i, x, y) in fix {
+            self.boxes[i].x = x;
+            self.boxes[i].y = y;
         }
         for k in 0..self.pals.len() {
             let ev = self.cmd_pal.get(k).copied().unwrap_or(false);
@@ -1309,7 +1361,7 @@ impl Sim {
             let (tx, ty) = (c.x + sx, c.y + sy);
             let ok = self.deck(lay, tx, ty).map(|(h, ready)| ready && (h - DECK0).abs() < 0.05).unwrap_or(false);
             let (fx, fy) = (tx as f32 + 0.5, ty as f32 + 0.5);
-            let free = !self.boxes.iter().any(|b| b.state == BoxState::On && (b.x - fx).abs() < 1.2 && (b.y - fy).abs() < 1.2);
+            let free = !self.boxes.iter().any(|b| b.state == BoxState::On && (b.z - DECK0).abs() < 0.5 && (b.x - fx).abs() < 1.2 && (b.y - fy).abs() < 1.2);
             let manual = self.drop_req[k];
             let allowed = (!def.named || self.src_on.get(k).copied().unwrap_or(false)) && (def.max == 0 || self.src_count[k] < def.max);
             if ok && free && self.boxes.len() < MAX_BOXES && (allowed || manual) {
