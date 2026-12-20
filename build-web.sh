@@ -7,3 +7,4 @@ cargo test
 cargo build --release --target wasm32-unknown-unknown ${LEARNIO_CARGO_FLAGS:-}
 cp target/wasm32-unknown-unknown/release/learnio_core.wasm ../docs/learnio_core.wasm
 echo "docs/learnio_core.wasm mis à jour"
+cd .. && ./assemble-site.sh

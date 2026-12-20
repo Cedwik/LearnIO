@@ -58,7 +58,9 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |
 | `core/src/lib.rs` | Fonctions exportées vers WebAssembly (le seul `unsafe` du projet) |
 | `core/tests/scenarios.rs` | Tests du cœur, dont des tests au hasard (fuzz) |
-| `docs/index.html`, `docs/app.js` | Le site : affichage 2D, éditeurs, pupitre. HTML + JavaScript sans bibliothèque |
+| `docs/index.html` | La page du site (structure, styles, aide) |
+| `site/app/*.js` | Le code du site, en morceaux numérotés par thème (dessin, éditeurs, table de forçage…). HTML + JavaScript sans bibliothèque |
+| `docs/app.js` | Le code du site **assemblé** par `./assemble-site.sh` à partir de `site/app/` : ne jamais le modifier directement |
 | `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
 | `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |
 | `docs/modeles3d/` | Modèles 3D (.glb). `fabrique/fabrique.py` fabrique convoyeur, vérin et citerne : modifier le script puis le relancer, jamais le .glb à la main |
@@ -70,6 +72,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 ```sh
 rustup target add wasm32-unknown-unknown   # une seule fois
 ./build-web.sh                             # lance les tests, compile le cœur, copie le .wasm dans docs/
+./assemble-site.sh                         # rassemble site/app/*.js dans docs/app.js (suffit si le cœur n'a pas changé)
 python3 -m http.server --directory docs    # puis ouvrir http://localhost:8000
 ```
 Une version n'est livrable que si `cargo test` passe entièrement.
@@ -110,7 +113,7 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 - Tout changement d'un format enregistré (scène, ladder, GRAFCET) doit relire les anciennes données sans perte.
 
 ### À chaque nouvelle version
-1. Monter `VERSION` et mettre la date et l'heure de Bruxelles dans `BUILD` (début de `docs/app.js`), et le même numéro dans `app.js?v=…` de `docs/index.html` (sinon le navigateur garde l'ancien fichier).
+1. Monter `VERSION` et mettre la date et l'heure de Bruxelles dans `BUILD` (début de `site/app/00-debut-et-coeur.js`), puis `./assemble-site.sh`, et le même numéro dans `VERSION` de `docs/sw.js` (sinon les navigateurs gardent l'ancienne copie hors connexion), et le même numéro dans `app.js?v=…` de `docs/index.html` (sinon le navigateur garde l'ancien fichier).
 2. `./build-web.sh` : tous les tests passent.
 3. Essayer dans le navigateur, en largeur ordinateur et en largeur téléphone (environ 412 px).
 4. Relecture sécurité, avec la liste des points vérifiés.

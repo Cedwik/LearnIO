@@ -1,9 +1,10 @@
 // Learn I/O : interface web. Toute la logique (automate simulé, physique de la
+// Ce fichier docs/app.js est assemblé depuis site/app/ par ./assemble-site.sh : modifier les morceaux, pas ce fichier.
 // scène, vérification des textes) est dans le cœur Rust compilé en WebAssembly ;
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.14.3', BUILD = '20/12/2026 13:33'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.14.4', BUILD = '20/12/2026 23:57'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -213,7 +214,7 @@
     const m = $('loadMsg');
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
-    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); }
+    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
     return [ok, msg];
@@ -243,7 +244,7 @@
   let started = false;
   function undoBtns() { $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length; }
   // Une entrée d'historique : le texte de la scène, et pour un renommage le programme et les schémas d'avant.
-  const snapAll = (sceneText) => ({ s: sceneText, p: src.value, l: JSON.stringify(lad), g: JSON.stringify(graf) });
+  const snapAll = (sceneText) => ({ s: sceneText, p: src.value, l: JSON.stringify(lad), g: JSON.stringify(graf), w: JSON.stringify(watch) });
   function pushUndo(text) {
     const e = typeof text === 'string' ? { s: text } : text, top = undo[undo.length - 1];
     if (!top || top.s !== e.s || e.p != null) { undo.push(e); if (undo.length > 80) undo.shift(); }
@@ -1536,6 +1537,7 @@
     if (!from.length) return;
     const t = from.pop(), cur = t.p != null ? snapAll(toText(scene)) : { s: toText(scene) };
     if (t.p != null) { src.value = t.p; try { lad = cleanLad(JSON.parse(t.l)); graf = cleanGraf(JSON.parse(t.g)); } catch (x) { /* schémas laissés tels quels */ } saveLad(); saveGraf(); }
+    if (t.w) { try { watch = cleanWatch(JSON.parse(t.w)); saveWatch(); renderWatch(); } catch (x) { /* tables laissées telles quelles */ } }
     const e = setScene(t.s);
     if (e) { setScene(cur.s); edMsg(e, true); } else { to.push(cur); edMsg(word, false); }
     if (t.p != null && mode === 'sim' && progOk && wantRun) X.set_run(1);
@@ -1885,7 +1887,31 @@
       g2.stroke();
     });
     if (!IO.length) { g2.fillStyle = '#9aa4b2'; g2.textAlign = 'left'; g2.fillText("Cette scène n'a encore aucune entrée ni sortie.", 8, 12); }
+    // Curseurs de mesure A et B (numéros de cycle : ils défilent avec les courbes)
+    const now = Math.round(state()[2]);
+    chGeo = { LBL, pw, n, now, W };
+    [['A', chCur.a, '#5aa9ff'], ['B', chCur.b, '#f2b53a']].forEach(([lb, cyc, col]) => {
+      if (cyc == null) return;
+      const x = LBL + (n - (now - cyc)) * pw;
+      if (x < LBL || x > W) return;
+      g2.strokeStyle = col; g2.lineWidth = 1.5; g2.setLineDash([4, 3]);
+      g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H - 18); g2.stroke(); g2.setLineDash([]);
+      g2.fillStyle = col; g2.textAlign = 'center'; g2.fillText(lb, x, H - 9);
+    });
+    const t = chCur.a != null && chCur.b != null ? 'A → B : ' + Math.abs(chCur.b - chCur.a) * 10 + ' ms (' + Math.abs(chCur.b - chCur.a) + ' cycles)' : chCur.a != null ? 'Touchez le chronogramme pour placer le curseur B.' : 'Touchez le chronogramme pour placer le curseur A, puis le curseur B : l\'écart s\'affiche ici.';
+    if ($('chCurTxt').textContent !== t) $('chCurTxt').textContent = t;
   }
+  // Curseurs : un toucher place A, le suivant B, le suivant recommence avec A.
+  let chCur = { a: null, b: null }, chGeo = null;
+  $('chrono').addEventListener('click', (e) => {
+    if (!chGeo) return;
+    const r = $('chrono').getBoundingClientRect(), x = (e.clientX - r.left) * (chGeo.W / (r.width || 1));
+    if (x < chGeo.LBL) return;
+    const cyc = Math.round(chGeo.now - (chGeo.n - (x - chGeo.LBL) / chGeo.pw));
+    if (chCur.a == null || chCur.b != null) chCur = { a: cyc, b: null }; else chCur.b = cyc;
+    renderChrono();
+  });
+  $('chClear').addEventListener('click', () => { chCur = { a: null, b: null }; renderChrono(); });
 
 
   // ---------- Éditeurs ladder et GRAFCET ----------
@@ -3094,7 +3120,8 @@
     if (!tb.rows.length) { const tr = mk('tr'), td = mk('td', 'sub', 'Table vide : ajoutez des variables ci-dessous.'); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); }
     tb.rows.forEach((r, k) => {
       const tr = mk('tr'), nm = mk('td', 'wnm mono'), fm = mk('td'), val = mk('td', 'wval mono', '…'), inp = mk('td'), act = mk('td'), del = mk('td');
-      const lab = mk('span', null, r.v), badge = mk('span', 'wf', 'F'); badge.hidden = true; badge.title = 'Forcé ou maintenu';
+      const lab = mk('button', 'xrlink', r.v), badge = mk('span', 'wf', 'F'); badge.hidden = true; badge.title = 'Forcé ou maintenu';
+      lab.title = 'Où ' + r.v + ' est lu et écrit'; lab.addEventListener('click', () => openRefs(r.v));
       nm.append(lab, badge); const cm = comments[r.v.split('.')[0]]; if (cm) nm.appendChild(mk('small', null, cm));
       const fs = mk('select'); fs.setAttribute('aria-label', 'Format de ' + r.v);
       W_FMT.forEach(([id, t]) => { const o = mk('option', null, t); o.value = id; fs.appendChild(o); });
@@ -3197,6 +3224,177 @@
     out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3) return; if (f[1] === 'BOOL' || f[1] === 'INT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
     return names.concat(W_SPECIAL);
   }
+
+  // ---------- Raccourcis clavier ----------
+  // F2 RUN, F3 STOP, Ctrl+Entrée charge le programme, Ctrl+S enregistre la création,
+  // Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z) annulent et rétablissent en mode Édition (hors des champs de saisie).
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey) return;
+    const k = e.key, mod = e.ctrlKey || e.metaKey, tg = e.target;
+    const typing = !!tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || '') || tg.isContentEditable);
+    if (k === 'F2') { e.preventDefault(); $(DET ? 'dRun' : 'bRun').click(); return; }
+    if (k === 'F3') { e.preventDefault(); $(DET ? 'dStop' : 'bStop').click(); return; }
+    if (mod && k === 'Enter') { e.preventDefault(); $('bLoad').click(); return; }
+    if (mod && (k === 's' || k === 'S')) {
+      e.preventDefault();
+      if (DET) return;
+      if (!$('saveName').value.trim()) { $('saveName').focus(); $('saveName').scrollIntoView({ block: 'center' }); return; }
+      $('saveBtn').click(); return;
+    }
+    if (!mod || typing || mode !== 'edit') return;
+    const z = k === 'z' || k === 'Z', y = k === 'y' || k === 'Y';
+    if (z && !e.shiftKey) { e.preventDefault(); if (!$('bUndo').disabled) $('bUndo').click(); }
+    else if (y || (z && e.shiftKey)) { e.preventDefault(); if (!$('bRedo').disabled) $('bRedo').click(); }
+  });
+
+  // ---------- Hors connexion et nouvelles versions ----------
+  // Un « service worker » garde une copie des fichiers du site dans ce navigateur : Learn I/O s'ouvre aussi sans internet.
+  // Quand une nouvelle version est en ligne, un bandeau propose de la prendre (rien ne change sans votre accord).
+  if ('serviceWorker' in navigator && !DET && /^https?:$/.test(location.protocol)) {
+    let wantReload = false;
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      const offer = (w) => {
+        if (!w || !navigator.serviceWorker.controller) return; // première visite : rien à proposer
+        $('upBar').hidden = false;
+        $('upGo').onclick = () => { wantReload = true; w.postMessage('activer'); };
+      };
+      offer(reg.waiting);
+      reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
+      setInterval(() => { reg.update().catch(() => {}); }, 30 * 60 * 1000);
+    }).catch(() => { /* navigateur sans service worker : le site marche comme avant */ });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (wantReload) { wantReload = false; location.reload(); } });
+    $('upLater').addEventListener('click', () => { $('upBar').hidden = true; });
+  }
+  // Installer le site comme une application (Chrome, Edge, Android) : le bouton n'apparaît que si le navigateur le propose.
+  let installEv = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; if (!DET) $('bInstall').hidden = false; });
+  $('bInstall').addEventListener('click', () => { if (!installEv) return; installEv.prompt(); installEv = null; $('bInstall').hidden = true; });
+  window.addEventListener('appinstalled', () => { $('bInstall').hidden = true; });
+
+  // ---------- Références croisées : où une variable est lue et écrite ----------
+  // Dans le programme texte (ligne par ligne), dans le schéma ladder et dans le GRAFCET.
+  const XR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+  function crossRefs(name) {
+    const N = name.toUpperCase(), res = [];
+    const word = new RegExp('(^|[^A-Za-z0-9_])' + N + '(?![A-Za-z0-9_])', 'i');
+    // Programme texte : sans les commentaires ni les chaînes
+    let inCmt = false;
+    src.value.split('\n').forEach((raw, k) => {
+      let l = raw, out2 = '';
+      for (let i = 0; i < l.length; i++) {
+        if (inCmt) { if (l[i] === '*' && l[i + 1] === ')') { inCmt = false; i++; } continue; }
+        if (l[i] === '(' && l[i + 1] === '*') { inCmt = true; i++; continue; }
+        if (l[i] === '/' && l[i + 1] === '/') break;
+        out2 += l[i];
+      }
+      l = out2;
+      if (!word.test(l)) return;
+      const t = l.trim(), up = t.toUpperCase();
+      let how = 'lu';
+      if (new RegExp('^' + N + '\\s*:=').test(up) || new RegExp('(THEN|ELSE|DO|;)\\s*' + N + '\\s*:=').test(up)) how = 'écrit';
+      else if (new RegExp('(^|[^A-Z0-9_])' + N + '\\s*\\(').test(up)) how = 'bloc appelé';
+      else if (new RegExp('^\\s*' + N + '\\s*:').test(up)) how = 'déclaré';
+      res.push({ where: 'Programme, ligne ' + (k + 1), how, txt: t.slice(0, 90) });
+    });
+    // Ladder
+    lad.rungs.forEach((g, k) => {
+      const reads = [];
+      const scan = (c) => { if (c.cmp) { if (c.cmp.a === N || c.cmp.b === N) reads.push('comparaison'); } else if (c.n === N || (c.n || '').split('.')[0] === N) reads.push(c.neg ? 'contact inversé' : c.e ? 'front' : 'contact'); };
+      g.br.forEach((row) => row.forEach((x) => { if (isGrp(x)) x.par.forEach((pb) => pb.forEach(scan)); else scan(x); }));
+      reads.forEach((r) => res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'lu', txt: r }));
+      if (g.coil && g.coil.n === N) res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'écrit', txt: 'bobine ' + (g.coil.t || '( )') });
+      if (g.coil && (g.coil.pv === N || g.coil.r === N)) res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'lu', txt: 'paramètre du bloc ' + g.coil.n });
+    });
+    // GRAFCET
+    graf.steps.forEach((s2, i) => {
+      if (s2.acts.indexOf(N) >= 0) res.push({ where: 'GRAFCET, étape ' + i, how: 'écrit', txt: 'action de l\'étape' + (s2.nm ? ' « ' + s2.nm + ' »' : '') });
+      s2.tr.forEach((t, j) => { if (word.test(t.c || '')) res.push({ where: 'GRAFCET, étape ' + i + ', transition ' + (j + 1), how: 'lu', txt: t.c }); });
+    });
+    return res;
+  }
+  function showRefs(name) {
+    const box = $('xrBody'); box.textContent = '';
+    const n = String(name || '').trim().split('.')[0];
+    if (!XR_NAME.test(n)) { $('xrMsg').textContent = 'Nom attendu : lettres, chiffres et _.'; $('xrMsg').className = 'err'; return; }
+    const r = crossRefs(n);
+    $('xrMsg').className = 'sub';
+    const io = IO.find((d) => d.name === n.toUpperCase());
+    $('xrMsg').textContent = (io ? n.toUpperCase() + ' : ' + (io.input ? 'entrée' : 'sortie') + ' de la scène. ' : '') + (r.length ? r.length + ' référence' + (r.length > 1 ? 's' : '') + '.' : 'Aucune référence dans le programme, le ladder ni le GRAFCET.');
+    r.forEach((x) => {
+      const tr = mk('tr');
+      tr.append(mk('td', null, x.where), mk('td', 'xrhow' + (x.how === 'écrit' ? ' w' : ''), x.how), mk('td', 'mono', x.txt));
+      box.appendChild(tr);
+    });
+  }
+  $('xrGo').addEventListener('click', () => showRefs($('xrName').value));
+  $('xrName').addEventListener('keydown', (e) => { if (e.key === 'Enter') showRefs($('xrName').value); });
+  // Depuis la table de forçage : le nom d'une ligne ouvre ses références
+  function openRefs(name) {
+    if (DET) { showRefs(name); return; }
+    const b = document.querySelector('.tabs button[data-tab=vars]'); if (b) b.click();
+    $('xrName').value = name; showRefs(name); $('xrName').scrollIntoView({ block: 'center' });
+  }
+
+  // ---------- Historique du programme : les 20 derniers programmes chargés ----------
+  const K_HIST = 'learnio.historique.v1', HIST_MAX = 20;
+  var progHist = (() => { // « var » : compile() peut l'appeler avant que ce morceau soit lu
+    try {
+      const a = JSON.parse(store.get(K_HIST) || '[]');
+      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 16000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
+    } catch (e) { return []; }
+  })();
+  // Appelé après chaque chargement réussi
+  function histPush(text) {
+    if (!progHist) return;
+    if (progHist.length && progHist[0].t === text) return;
+    progHist.unshift({ t: text, d: new Date().toISOString() });
+    if (progHist.length > HIST_MAX) progHist.length = HIST_MAX;
+    // Si le navigateur manque de place, on garde moins de versions plutôt que rien
+    while (progHist.length) { try { localStorage.setItem(K_HIST, JSON.stringify(progHist)); break; } catch (e) { progHist.pop(); } }
+    if (!$('histBox').hidden) renderHist();
+  }
+  // Différences ligne par ligne (plus longue sous-suite commune), bornée pour rester rapide
+  function lineDiff(a, b) {
+    const A = a.split('\n').slice(0, 600), B = b.split('\n').slice(0, 600), n = A.length, m = B.length;
+    const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out2 = []; let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { out2.push([' ', A[i]]); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) out2.push(['-', A[i++]]);
+      else out2.push(['+', B[j++]]);
+    }
+    while (i < n) out2.push(['-', A[i++]]);
+    while (j < m) out2.push(['+', B[j++]]);
+    return out2;
+  }
+  function renderHist() {
+    const ul = $('histList'); ul.textContent = '';
+    if (!progHist.length) { ul.appendChild(mk('li', 'sub', 'Aucun programme chargé pour l\'instant.')); return; }
+    progHist.forEach((h, k) => {
+      const li = mk('li'), first = (h.t.split('\n').find((l) => l.trim()) || '').trim().slice(0, 60);
+      const head = mk('div', 'histhead');
+      head.append(mk('b', null, fmtDate(h.d) + (k === 0 ? ' · en cours' : '')), mk('span', 'sub mono', first));
+      const acts = mk('div', 'row');
+      const see = mk('button', null, 'Différences avec le programme affiché');
+      const box = mk('pre', 'diff mono'); box.hidden = true;
+      see.addEventListener('click', () => {
+        if (!box.hidden) { box.hidden = true; return; }
+        box.textContent = ''; let changed = 0;
+        lineDiff(h.t, src.value).forEach(([s, l]) => { if (s !== ' ') changed++; const sp = mk('span', s === '+' ? 'add' : s === '-' ? 'del' : null, s + ' ' + l + '\n'); box.appendChild(sp); });
+        if (!changed) box.textContent = 'Identique au programme affiché.';
+        box.hidden = false;
+      });
+      acts.appendChild(see);
+      if (k > 0) {
+        const back = mk('button', null, 'Revenir à cette version');
+        twoStep(back, 'Revenir à cette version', 'Confirmer : remplacer le programme', () => { src.value = h.t; compile(true); $('loadMsg').scrollIntoView({ block: 'center' }); });
+        acts.appendChild(back);
+      }
+      li.append(head, acts, box); ul.appendChild(li);
+    });
+  }
+  $('histBtn').addEventListener('click', () => { const b = $('histBox'); b.hidden = !b.hidden; $('histBtn').setAttribute('aria-expanded', String(!b.hidden)); if (!b.hidden) renderHist(); });
 
   // ---------- Démarrage ----------
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes

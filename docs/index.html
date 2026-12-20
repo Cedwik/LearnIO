@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14181d">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -98,6 +100,16 @@ body.fs-panel .under,body.detache .under{display:none}
 .wtab tr.drag td{opacity:.4}.wtab tr.over td{box-shadow:inset 0 2px 0 var(--amber)}
 .wtab .wmove{display:flex;gap:2px}.wtab .wmove button{min-width:36px;padding:0 6px}
 .wtab .wgrip{cursor:grab;color:var(--mut);padding:0 4px;user-select:none}
+.upbar{position:sticky;top:0;z-index:40;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#2b2718;border-bottom:1px solid var(--amber);color:var(--amber)}
+.upbar[hidden]{display:none}
+.xr{border-collapse:collapse;width:100%}.xr td{padding:4px 6px;vertical-align:top}.xr tr:nth-child(even) td{background:rgba(255,255,255,.04)}
+.xrhow{white-space:nowrap;color:var(--mut)}.xrhow.w{color:var(--amber);font-weight:700}
+.xrlink{background:none;border:0;padding:0;min-height:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline dotted;cursor:pointer}
+.hist{list-style:none;margin:6px 0 0;padding:0}.hist li{padding:8px;border-radius:8px}.hist li:nth-child(even){background:rgba(255,255,255,.04)}
+.histhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.diff{white-space:pre-wrap;max-height:320px;overflow:auto;background:#0c0f12;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px}
+.diff .add{color:#4ccb7f}.diff .del{color:#ff6b5e}
+#chrono{cursor:crosshair}
 .wtab{border-collapse:collapse;width:100%;min-width:560px}
 #ladWatchSlot>.card{margin:8px 0 0;border:1px solid var(--line)}
 #ladWatchSlot>.card::before{content:"Table de forçage";display:block;font-weight:700;margin-bottom:6px}
@@ -294,10 +306,12 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </style>
 </head>
 <body>
+<div class="upbar" id="upBar" role="status" hidden>Une nouvelle version de Learn I/O est disponible. <button id="upGo" class="primary">Mettre à jour</button><button id="upLater">Plus tard</button></div>
 <header>
 <div class="logo"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="6" fill="#f2b53a"/><path d="M8 8v12h6M18 8v12" stroke="#14181d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Learn I/O</div>
 <span class="sub mono" id="ver"></span>
 <div class="sp"></div>
+<button id="bInstall" hidden title="Installer Learn I/O comme une application, utilisable sans internet">Installer</button>
 <div class="seg" role="group" aria-label="Mode">
 <button id="mSim" aria-pressed="true">Simulation</button>
 <button id="mEdit" aria-pressed="false">Édition</button>
@@ -437,7 +451,8 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="card" id="tab-prog">
 <label for="src" class="sub">Programme de l'automate (modifiable)</label>
 <textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="16000"></textarea>
-<div class="row"><button class="primary" id="bLoad">Charger dans l'automate</button><button id="bTia">Exporter pour TIA Portal</button></div>
+<div class="row"><button class="primary" id="bLoad" title="Ctrl+Entrée">Charger dans l'automate</button><button id="bTia">Exporter pour TIA Portal</button><button id="histBtn" aria-expanded="false">Historique</button></div>
+<div id="histBox" hidden><p class="sub">Les 20 derniers programmes chargés dans l'automate, gardés dans ce navigateur.</p><ul class="hist" id="histList"></ul></div>
 <p id="loadMsg" role="status"></p>
 <p id="tiaMsg" role="status"></p>
 <div id="tiaBox" hidden>
@@ -527,6 +542,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="card" id="tab-chrono" hidden>
 <div class="row"><label for="chWin" class="sub">Durée affichée</label><select id="chWin"><option value="500">5 secondes</option><option value="1000" selected>10 secondes</option><option value="3000">30 secondes</option></select></div>
 <div class="scroll"><canvas id="chrono" role="img" aria-label="Chronogramme des entrées et sorties"></canvas></div>
+<div class="row"><span class="sub" id="chCurTxt"></span><button id="chClear">Effacer les curseurs</button></div>
 <p class="sub">Chaque ligne est une entrée (bleu) ou une sortie (orange), enregistrée à chaque cycle. Le présent est à droite. Mettez en Pause pour lire tranquillement.</p>
 </div>
 
@@ -544,6 +560,10 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="card" id="tab-vars" hidden>
+<h2>Références croisées</h2>
+<div class="row"><input type="text" id="xrName" class="mono" list="dlWatch" maxlength="40" placeholder="Nom d'une variable" aria-label="Variable à chercher" autocomplete="off" spellcheck="false"><button id="xrGo">Où est-elle utilisée ?</button></div>
+<p class="sub" id="xrMsg" role="status"></p>
+<div class="scroll"><table class="xr"><tbody id="xrBody"></tbody></table></div>
 <p class="sub">Touchez <b>✎</b> pour renommer : le nouveau nom est reporté partout, dans la scène, le programme, le ladder et le GRAFCET.</p>
 <p id="varMsg" role="status"></p>
 <h2>Entrées (la scène vers l'automate)</h2>
@@ -599,10 +619,18 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li><b>Forcer</b> (entrées et sorties) : la valeur reste imposée jusqu'à « Arrêter ». Un F rouge sur la ligne et la LED FORCE de l'automate le rappellent.</li>
 <li>Variable interne : <b>Modifier</b> l'écrit une seule fois (le programme reprend la main au cycle suivant), <b>Maintenir</b> la réécrit au début de chaque cycle. C'est la grande différence avec le forçage.</li>
 <li>Plusieurs tables, gardées dans ce navigateur et avec vos créations. « Arrêter tous les forçages » remet tout en ordre.</li>
-<li>Les lignes se déplacent avec ↑ et ↓, ou en glissant la poignée ⋮⋮ à la souris.</li>
+<li>Les lignes se déplacent avec ↑ et ↓, ou en glissant la poignée ⋮⋮ à la souris. Toucher un nom montre ses références croisées.</li>
 <li>Dans l'onglet Ladder, « Table de forçage dessous » affiche la table sous le schéma : on force ou on modifie, et on voit le ladder réagir au-dessus.</li>
 </ul>
 <p>Un capteur optique ou inductif peut aussi se poser sur un <b>ascenseur</b> ou une <b>table tournante</b> : il voit une caisse posée sur la plate-forme. Les capteurs, le laser et la balance ne voient que les caisses de leur étage.</p>
+<h3>Raccourcis et confort</h3>
+<ul>
+<li>Clavier : <b>F2</b> RUN, <b>F3</b> STOP, <b>Ctrl+Entrée</b> charge le programme, <b>Ctrl+S</b> enregistre la création, <b>Ctrl+Z</b> et <b>Ctrl+Y</b> annulent et rétablissent en mode Édition.</li>
+<li><b>Références croisées</b> (onglet Variables) : où une variable est lue et écrite, dans le texte, le ladder et le GRAFCET.</li>
+<li><b>Chronogramme</b> : touchez-le pour placer le curseur A, puis le curseur B ; l'écart s'affiche en millisecondes.</li>
+<li><b>Historique</b> (onglet Programme) : les 20 derniers programmes chargés, avec les différences et le retour à une version.</li>
+<li>Learn I/O s'installe comme une application (bouton « Installer » quand le navigateur le propose) et marche sans internet. Quand une nouvelle version est en ligne, un bandeau propose de la prendre.</li>
+</ul>
 <h3>Sous l'usine</h3>
 <p>Sous le pupitre, « Sous l'usine » affiche jusqu'à deux panneaux au choix : ladder, table de forçage, GRAFCET, chronogramme ou variables. Pratique sur un grand écran : l'usine, le schéma et les forçages se voient ensemble. L'onglet d'un panneau placé sous l'usine propose de le ramener à droite.</p>
 <h3>Programmer sur un deuxième écran</h3>
@@ -683,6 +711,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.14.3"></script>
+<script src="app.js?v=0.14.4"></script>
 </body>
 </html>
