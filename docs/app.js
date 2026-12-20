@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.14.1', BUILD = '20/12/2026 13:14'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.14.2', BUILD = '20/12/2026 13:18'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -30,12 +30,15 @@
   // Même page, lancée avec ?fenetre=programme. Les deux fenêtres se parlent par un canal du navigateur
   // (même site seulement, rien ne sort de l'ordinateur). Tout message reçu est revérifié.
   const DET = new URLSearchParams(location.search).get('fenetre') === 'programme';
+  // Identifiant du lien : une fenêtre détachée ne parle qu'à la fenêtre qui l'a ouverte (deux onglets ne se mélangent pas).
+  const linkRaw = new URLSearchParams(location.search).get('lien') || '';
+  let detLink = DET && /^[a-z0-9]{12}$/.test(linkRaw) ? linkRaw : '';
   const STATE_N = 388;
   let detOut = null, detQuiet = false, detReady = false;
   const detRemote = { st: new Float32Array(STATE_N), vars: '', lad: '[]', err: '', holds: '', at: -1e9 };
   let detChan = null;
   try { detChan = new BroadcastChannel('learnio-fenetres'); } catch (e) { detChan = null; }
-  function detPost(m) { if (detChan && (!DET || (detReady && !detQuiet))) { try { detChan.postMessage(m); } catch (e) { /* fenêtre fermée */ } } }
+  function detPost(m) { if (detChan && detLink && (!DET || (detReady && !detQuiet))) { m.l = detLink; try { detChan.postMessage(m); } catch (e) { /* fenêtre fermée */ } } }
   const okStr = (v, max) => typeof v === 'string' && v.length <= max;
   const okInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
@@ -60,6 +63,7 @@
       X.set_force_int = (i, on, v) => { detPost({ t: 'forcei', i, on: on ? 1 : 0, v }); return 0; };
       X.holds_dump = () => { detOut = detRemote.holds; return 0; };
       X.ladder_dump = () => { detOut = detRemote.lad; return 0; };
+      X.ladder_dump_local = E.ladder_dump; // pour reprendre le programme en ladder : le même programme, compilé ici
       X.vars_dump = () => { detOut = detRemote.vars; return 0; };
       X.error_dump = () => { detOut = detRemote.err; return 0; };
     }
@@ -1571,7 +1575,7 @@
     if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 8000 || p.length > 16000) return null;
     if (!/^\s*learnio-scene 1\b/.test(s)) return null;
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
-    return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables != null ? cleanWatch(o.tables) : null };
+    return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables && typeof o.tables === 'object' && Array.isArray(o.tables.tables) ? cleanWatch(o.tables) : null };
   }
   function readSaves() {
     try { const a = JSON.parse(store.get(K_SAVES) || '[]'); return Array.isArray(a) ? a.map(cleanSave).filter(Boolean).slice(0, MAX_SAVES) : []; } catch (e) { return []; }
@@ -1584,13 +1588,13 @@
     const before = snapAll(toText(scene));
     if (exo) quitExo('Une création a été ouverte : exercice arrêté.');
     src.value = c.programme; lad = c.ladder; graf = c.grafcet;
-    if (c.tables) { watch = c.tables; saveWatch(); renderWatch(); }
     const e = setScene(c.scene);
     if (e) {
       src.value = before.p; lad = cleanLad(JSON.parse(before.l)); graf = cleanGraf(JSON.parse(before.g)); setScene(before.s);
       saveLad(); saveGraf(); return e;
     }
     saveLad(); saveGraf(); pushUndo(before); undoBtns();
+    if (c.tables) { watch = c.tables; saveWatch(); renderWatch(); } // seulement une fois la création acceptée
     if (!$('tab-lad').hidden) renderLadEd();
     if (!$('tab-graf').hidden) renderGraf();
     if (mode === 'sim') { X.reset(); if (progOk && wantRun) X.set_run(1); }
@@ -1730,6 +1734,7 @@
     ladLast = raw;
     let rungs;
     try { rungs = JSON.parse(raw); } catch (e) { return; }
+    if (!Array.isArray(rungs)) return;
     const svg = $('lad');
     svg.textContent = '';
     const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
@@ -2714,7 +2719,7 @@
   function ladImportNow() {
     const m = $('ladMsg');
     let rungs0;
-    X.ladder_dump();
+    (X.ladder_dump_local || X.ladder_dump)();
     try { rungs0 = JSON.parse(out()); } catch (e) { rungs0 = null; }
     if (!progOk || !Array.isArray(rungs0)) { m.textContent = "Aucun programme valide n'est chargé."; m.className = 'err'; return; }
     const res = [], skipped = [];
@@ -3040,6 +3045,7 @@
     return Number.isFinite(v) && v >= -32768 && v <= 65535 ? v : null;
   }
   function wWrite(name, v, hold) {
+    if (v > 32767) v -= 65536; // 16#FFFF = -1 pour un INT
     if (DET) { detPost({ t: 'var', n: name, v: String(v), h: hold ? 1 : 0 }); wMsg(name + ' : demande envoyée à l\'usine.', false); return; }
     const [ok, msg] = send((n) => X.var_write(n, hold ? 1 : 0), name + '=' + v);
     wMsg(msg, !ok);
@@ -3162,7 +3168,7 @@
   placeWatch();
 
   // ---------- Fenêtre détachée : échanges ----------
-  let detSeen = -1e9, detWantLad = false, detSentSrc = null, detSentScene = null;
+  let detWMsg = null, detSeen = -1e9, detWantLad = false, detSentSrc = null, detSentScene = null;
   // Fenêtre principale : état envoyé 10 fois par seconde, seulement tant qu'une fenêtre détachée répond.
   function detSend(st) {
     const m = { t: 'st', st: Array.from(st) };
@@ -3170,6 +3176,7 @@
     X.error_dump(); m.err = out();
     X.holds_dump(); m.holds = out();
     if (detWantLad) { X.ladder_dump(); m.lad = out(); }
+    if (detWMsg) { m.wmsg = detWMsg.t; m.wbad = detWMsg.bad ? 1 : 0; detWMsg = null; }
     if (loadedSrc !== detSentSrc) { m.src = loadedSrc; detSentSrc = loadedSrc; }
     const sc = toText(scene); if (sc !== detSentScene) { m.scene = sc; detSentScene = sc; }
     detPost(m);
@@ -3183,11 +3190,13 @@
     $('detOpen').addEventListener('click', () => {
       if (performance.now() - detSeen < 2500) { detPost({ t: 'close' }); detSeen = -1e9; detUi(); return; }
       if (!detChan) { $('detInfo').hidden = false; $('detInfo').textContent = 'Ce navigateur ne sait pas relier deux fenêtres.'; return; }
-      window.open(location.pathname + '?fenetre=programme', 'learnio-programme', 'popup,width=1280,height=900');
+      const a = new Uint8Array(12); crypto.getRandomValues(a);
+      detLink = Array.from(a, (x) => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
+      window.open(location.pathname + '?fenetre=programme&lien=' + detLink, 'learnio-programme-' + detLink, 'popup,width=1280,height=900');
     });
     if (detChan) detChan.onmessage = (e) => {
       const m = e.data;
-      if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+      if (!m || typeof m !== 'object' || typeof m.t !== 'string' || !detLink || m.l !== detLink) return;
       const now = performance.now();
       if (m.t === 'hi') { if (now - detSeen > 2500 || m.first === true) { detSentSrc = null; detSentScene = null; } detSeen = now; detWantLad = m.lad === true; return; }
       if (m.t === 'bye') { detSeen = -1e9; return; }
@@ -3199,7 +3208,7 @@
       else if (m.t === 'pot' && okInt(m.k, 0, 15) && okInt(m.v, 0, 27648)) X.set_analog(m.k, m.v);
       else if (m.t === 'force' && okInt(m.i, 0, 63) && okInt(m.m, 0, 2)) X.set_force(m.i, m.m);
       else if (m.t === 'forcei' && okInt(m.i, 0, 63) && (m.on === 0 || m.on === 1) && okInt(m.v, -32768, 65535)) X.set_force_int(m.i, m.on, m.v);
-      else if (m.t === 'var' && okStr(m.n, 40) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) send((n) => X.var_write(n, m.h), m.n + '=' + m.v);
+      else if (m.t === 'var' && okStr(m.n, 40) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) { const [ok2, msg2] = send((n) => X.var_write(n, m.h), m.n + '=' + m.v); detWMsg = { t: msg2.slice(0, 300), bad: !ok2 }; }
       else if (m.t === 'release' && okStr(m.n, 40)) send(X.var_release, m.n);
     };
   } else {
@@ -3218,7 +3227,7 @@
     $('dDesk').addEventListener('click', () => deskOpen(!b.classList.contains('detdesk')));
     if (detChan) detChan.onmessage = (e) => {
       const m = e.data;
-      if (!m || typeof m !== 'object') return;
+      if (!m || typeof m !== 'object' || !detLink || m.l !== detLink) return;
       if (m.t === 'close') { window.close(); return; }
       if (m.t !== 'st' || !Array.isArray(m.st) || m.st.length !== STATE_N) return;
       const a = new Float32Array(STATE_N);
@@ -3227,7 +3236,8 @@
       detRemote.vars = okStr(m.vars, 200000) ? m.vars : '';
       detRemote.err = okStr(m.err, 2000) ? m.err : '';
       detRemote.holds = okStr(m.holds, 4000) ? m.holds : '';
-      if (okStr(m.lad, 400000)) detRemote.lad = m.lad;
+      if (okStr(m.lad, 400000)) { let a2 = null; try { a2 = JSON.parse(m.lad); } catch (e) { a2 = null; } if (Array.isArray(a2)) detRemote.lad = m.lad; }
+      if (okStr(m.wmsg, 300) && m.wmsg) wMsg(m.wmsg, m.wbad === 1);
       detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
       try {
         if (okStr(m.scene, 8000) && m.scene !== toText(scene)) replaceScene(m.scene);
@@ -3245,7 +3255,12 @@
 
   // ---------- Boucle d'affichage ----------
   let last = performance.now(), slow = 0, fast = 0, lastErr = null;
+  // Une erreur pendant une image ne doit jamais arrêter l'affichage : l'image suivante est toujours demandée.
   function frame(now) {
+    try { frameBody(now); } catch (e) { /* image suivante */ }
+    requestAnimationFrame(frame);
+  }
+  function frameBody(now) {
     const dt = Math.min(100, now - last); last = now;
     if (mode === 'sim' && !paused) X.step(dt * speed);
     const st = state();
@@ -3323,7 +3338,6 @@
       if ($('story').textContent !== s) $('story').textContent = s;
       $('dot').style.background = c;
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 })();

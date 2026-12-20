@@ -136,6 +136,8 @@ function build() {
   root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2c333d })));
   // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
   const dirAt = {}, vfdAt = {}, upAt = {};
+  const liftAt = {}, machAt = {}; let nl = 0;
+  sc.parts.forEach((p) => { if (p.t === 'lift') liftAt[p.x + ',' + p.y] = nl++; if (p.t === 'lift' || p.t === 'turn') machAt[p.x + ',' + p.y] = true; });
   sc.parts.forEach((p) => { if (p.t === 'conv' || p.t === 'lift' || p.t === 'turn') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'conv' && p.up) upAt[p.x + ',' + p.y] = true; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
   const UP = 1.2 * BELT; // un étage
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
@@ -151,6 +153,11 @@ function build() {
     const lift0 = p.t !== 'conv' && upAt[p.x + ',' + p.y] ? UP : 0, n0 = root.children.length, t0 = tags.length;
     part3d(p, i);
     for (let j = n0; j < root.children.length; j++) root.children[j].userData.part = i;
+    // Capteur fixé à la plate-forme d'un ascenseur : il monte et descend avec elle
+    if (p.t === 'sens' && liftAt[p.x + ',' + p.y] != null) {
+      const objs = root.children.slice(n0), tg = tags.slice(t0);
+      live.push({ t: 'liftsens', k: liftAt[p.x + ',' + p.y], objs, base: objs.map((o) => o.position.y), tg, tbase: tg.map((t) => t.p.y) });
+    }
     if (lift0) { for (let j = n0; j < root.children.length; j++) root.children[j].position.y += lift0; for (let j = t0; j < tags.length; j++) tags[j].p.y += lift0; }
   });
   function part3d(p, i) {
@@ -225,7 +232,8 @@ function build() {
       live.push({ t: 'meas', io, name: p.name, bal: p.kind === 'bal', tg: tag(p.name, cx + q[0] * 0.48, p.kind === 'bal' ? 0.75 : 1.35, cz + q[1] * 0.48) });
     } else if (p.t === 'sens') {
       const ex = cx, ez = cz, y = p.kind === 'las' ? 0.85 : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
-      const side = (s) => [ex + q[0] * 0.38 * s, ez + q[1] * 0.38 * s];
+      const off = machAt[p.x + ',' + p.y] ? 0.47 : 0.38; // sur une plate-forme : les montants passent à côté du plateau
+      const side = (s) => [ex + q[0] * off * s, ez + q[1] * off * s];
       if (p.kind === 'opt') {
         for (const s of [-1, 1]) { const [x, z] = side(s); root.add(mesh(geoBox(0.04, y + 0.08, 0.04), M.post, x, (y + 0.08) / 2, z)); }
         const bm = new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, opacity: 0.8 });
@@ -310,6 +318,10 @@ function update() {
       setTag(it.tg, it.name + ' ' + Math.round(v), v < 27648 ? 'on' : '');
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
+    } else if (it.t === 'liftsens') {
+      const dy = Math.max(0, Math.min(1, st[ST.LIFTS + it.k] || 0)) * 1.2 * BELT;
+      it.objs.forEach((o, j) => { o.position.y = it.base[j] + dy; });
+      it.tg.forEach((t, j) => { t.p.y = it.tbase[j] + dy; });
     } else if (it.t === 'lift') {
       const pos = Math.max(0, Math.min(1, st[ST.LIFTS + it.k] || 0));
       it.plat.position.y = BELT - 0.04 + pos * 1.2 * BELT;

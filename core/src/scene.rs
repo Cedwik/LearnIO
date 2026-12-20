@@ -1145,8 +1145,9 @@ impl Sim {
             let rot = self.cmd_turn.get(k).map(|c| c.1).unwrap_or(false);
             *a = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
         }
-        // Ascenseur ou table en mouvement : une caisse bien posée dessus est tenue au centre de la plate-forme ;
-        // une caisse déjà plus qu'à moitié sur la case voisine, à la même hauteur, y est laissée.
+        // Ascenseur ou table en mouvement : une caisse à moins de 0,25 du centre est tenue au centre de la plate-forme ;
+        // une caisse plus décalée (en train d'entrer ou de sortir) est posée juste de l'autre côté de la limite,
+        // sur la case voisine si elle est à la même hauteur (saut de 0,27 case au plus), sinon tenue au centre.
         let mut fix: Vec<(usize, f32, f32)> = Vec::new();
         for (i, b) in self.boxes.iter().enumerate() {
             if b.state != BoxState::On {
