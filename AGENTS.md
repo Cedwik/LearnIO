@@ -64,6 +64,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
 | `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |
 | `docs/modeles3d/` | Modèles 3D (.glb). `fabrique/fabrique.py` fabrique convoyeur, vérin et citerne : modifier le script puis le relancer, jamais le .glb à la main |
+| `docs/textures/` | Textures de la vue 3D, reprises d'Open Industry Project (MIT) : voir `THIRD_PARTY_NOTICES.md` |
 | `docs/learnio_core.wasm` | Le cœur compilé (ne pas modifier à la main) |
 | `docs/modeles/`, `docs/exemples/`, `docs/exercices/` | Scènes, programmes et exercices en texte ; plusieurs sont lus par les tests Rust |
 | `docs/cadrage.md` | Document de cadrage et feuille de route : **à mettre à jour à chaque version** |
@@ -106,7 +107,7 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 ### Modèles 3D
 - Une case = 1 × 1 m, origine au centre de la case au sol, axe Y vers le haut, la pièce regarde vers +X.
 - Dessus de la bande des convoyeurs à y = 0,60 ; passage des caisses de z = -0,30 à 0,30 ; rien d'autre que la bande et les rouleaux au-dessus de y = 0,56 dans ce passage.
-- Modèles originaux uniquement ; vérifier chaque fichier (dimensions, validateur glTF) avant de le livrer.
+- Modèles et textures originaux, ou repris d'un projet libre sous licence compatible (MIT) avec mention dans `THIRD_PARTY_NOTICES.md` (cas des textures d'Open Industry Project, sans leur nom ni leur logo) ; vérifier chaque fichier (dimensions, validateur glTF) avant de le livrer.
 
 ### Interface
 - Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.

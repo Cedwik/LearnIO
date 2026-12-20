@@ -13,13 +13,13 @@ const BOX_W = 0.52;
 const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 };
 const LV = { bas: 0, milieu: 1, haut: 2 }; // hauteur des faisceaux : entre les hauts de caisses
 const MAX_BOXES = 24;
-const SLATS = 4;               // lattes par case de convoyeur
 const nameOf = (n) => THREE.PropertyBinding.sanitizeNodeName(n);
 
 let api = null, host = null, renderer = null, scene3 = null, camera = null, controls = null;
 let root = null, models = null, key = '', live = [], boxes = [], running = false, raf = 0, ro = null;
 let layer = null, tags = [];  // étiquettes (noms des pièces), en HTML par-dessus la 3D
 let card = null, picked = -1, pickAt = 0; // fiche de la pièce touchée
+let keyL = null, TX = null, MAT = null; // lumière principale (ombres), textures et matières
 const ray = new THREE.Raycaster(), P2 = new THREE.Vector2();
 const V3 = new THREE.Vector3();
 const shared = {};
@@ -27,6 +27,38 @@ const shared = {};
 function mat(color, opts) { return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.7, metalness: 0.1 }, opts || {})); }
 function geoBox(w, h, d) { const k = 'b' + w + ',' + h + ',' + d; return shared[k] || (shared[k] = new THREE.BoxGeometry(w, h, d)); }
 function mesh(g, m, x, y, z) { const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); return o; }
+
+// Textures reprises d'Open Industry Project (licence MIT, voir THIRD_PARTY_NOTICES.md)
+async function loadTextures(v) {
+  const ld = new THREE.TextureLoader(), q = '?v=' + encodeURIComponent(v);
+  const names = ['BeltFabric', 'BoxCardboard', 'BoxCardboardNormal', 'BoxCardboardRoughness', 'BuildingFloor', 'Metal', 'TreadPlate', 'TreadPlateNormal', 'PalletWood', 'PalletWoodNormal'];
+  const list = await Promise.all(names.map((n) => ld.loadAsync('textures/' + n + '.webp' + q)));
+  const t = {};
+  names.forEach((n, k) => {
+    const x = list[k]; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4;
+    if (!/Normal|Roughness/.test(n)) x.colorSpace = THREE.SRGBColorSpace;
+    t[n] = x;
+  });
+  return t;
+}
+function makeMaterials() {
+  return {
+    belt: new THREE.MeshStandardMaterial({ map: TX.BeltFabric, roughness: 0.85 }),
+    frame: new THREE.MeshStandardMaterial({ color: 0x3f7fc4, metalness: 0.35, roughness: 0.45 }),
+    steel: new THREE.MeshStandardMaterial({ map: TX.Metal, color: 0xc9ced4, metalness: 0.85, roughness: 0.35 }),
+    roller: new THREE.MeshStandardMaterial({ color: 0xd6dadf, metalness: 0.9, roughness: 0.28 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.4, roughness: 0.6 }),
+    tread: new THREE.MeshStandardMaterial({ map: TX.TreadPlate, normalMap: TX.TreadPlateNormal, metalness: 0.75, roughness: 0.4 }),
+    wood: new THREE.MeshStandardMaterial({ map: TX.PalletWood, normalMap: TX.PalletWoodNormal, roughness: 0.85 }),
+    card: new THREE.MeshStandardMaterial({ map: TX.BoxCardboard, normalMap: TX.BoxCardboardNormal, roughnessMap: TX.BoxCardboardRoughness }),
+    metalBox: new THREE.MeshStandardMaterial({ map: TX.Metal, color: 0xb8c2cc, metalness: 0.8, roughness: 0.3 }),
+  };
+}
+// Les modèles gardent leurs formes ; leurs matières passent au nouveau style
+function restyle(o, map) {
+  const byName = {}; Object.keys(map).forEach((k) => { byName[nameOf(k)] = map[k]; });
+  o.traverse((m) => { if (m.isMesh && byName[m.name]) m.material = byName[m.name]; });
+}
 
 async function loadModels(v) {
   const ld = new GLTFLoader(), q = '?v=' + encodeURIComponent(v);
@@ -37,14 +69,25 @@ async function loadModels(v) {
 function setup() {
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.setClearColor(0x14181d);
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   host.appendChild(renderer.domElement);
   layer = document.createElement('div'); layer.className = 'l3d'; layer.setAttribute('aria-hidden', 'true'); host.appendChild(layer);
   renderer.domElement.setAttribute('aria-label', "Vue 3D de l'usine");
   renderer.domElement.setAttribute('role', 'img');
   scene3 = new THREE.Scene();
-  scene3.add(new THREE.HemisphereLight(0xdfe8f2, 0x1a1f26, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(6, 10, 4); scene3.add(sun);
+  scene3.background = new THREE.Color(0x9fb1c4);
+  // Ciel en dégradé (clair en haut, sol chaud en bas) : les métaux le reflètent
+  const ew = 64, eh = 32, px = new Uint8Array(ew * eh * 4);
+  for (let y = 0; y < eh; y++) for (let x = 0; x < ew; x++) { const c = y < eh / 2 ? [196, 207, 220] : [154, 148, 138], k = (y * ew + x) * 4; px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 255; }
+  const eq = new THREE.DataTexture(px, ew, eh); eq.mapping = THREE.EquirectangularReflectionMapping; eq.colorSpace = THREE.SRGBColorSpace; eq.needsUpdate = true;
+  const pm = new THREE.PMREMGenerator(renderer); scene3.environment = pm.fromEquirectangular(eq).texture; scene3.environmentIntensity = 0.6; pm.dispose(); eq.dispose();
+  scene3.add(new THREE.HemisphereLight(0xc4cfdc, 0x9a948a, 0.8));
+  keyL = new THREE.DirectionalLight(0xfff3e0, 2.1); keyL.castShadow = true;
+  const small = Math.min(window.innerWidth, window.innerHeight) < 700;
+  keyL.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048); keyL.shadow.bias = -0.0005; keyL.shadow.normalBias = 0.02;
+  scene3.add(keyL); scene3.add(keyL.target);
+  const fill = new THREE.DirectionalLight(0xdde6f2, 1.0); fill.position.set(8, 6, -6); scene3.add(fill);
   camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.12;
@@ -127,13 +170,18 @@ function build() {
   const tag = (text, x, y, z, up) => { const el = document.createElement('span'); el.textContent = text; layer.appendChild(el); const t = { el, p: new THREE.Vector3(x, y, z), up: up || 0, text, cls: '' }; tags.push(t); return t; };
   const world = (o, x, y, z) => { o.updateMatrixWorld(true); return o.localToWorld(new THREE.Vector3(x, y, z)); };
   // Sol et quadrillage
-  const floor = mesh(geoBox(sc.w, 0.02, sc.h), mat(0x1c2128, { roughness: 0.95 }), 0, -0.011, 0);
-  root.add(floor);
+  const ft = TX.BuildingFloor.clone(); ft.repeat.set(sc.w / 3, sc.h / 3); ft.needsUpdate = true;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(sc.w + 6, sc.h + 6), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.92 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; floor.userData.floor = true; root.add(floor);
+  // Lumière principale : son ombre couvre toute l'usine
+  const S = Math.max(sc.w, sc.h) / 2 + 2;
+  keyL.position.set(-S * 0.7, S * 1.4, S * 0.9); keyL.target.position.set(0, 0, 0);
+  Object.assign(keyL.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 0.5, far: S * 5 }); keyL.shadow.camera.updateProjectionMatrix();
   const pts = [];
   for (let i = 0; i <= sc.w; i++) pts.push(i - sc.w / 2, 0.001, -sc.h / 2, i - sc.w / 2, 0.001, sc.h / 2);
   for (let j = 0; j <= sc.h; j++) pts.push(-sc.w / 2, 0.001, j - sc.h / 2, sc.w / 2, 0.001, j - sc.h / 2);
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2c333d })));
+  root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d646d, transparent: true, opacity: 0.35 })));
   // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
   const dirAt = {}, vfdAt = {}, upAt = {};
   const liftAt = {}, machAt = {}; let nl = 0;
@@ -142,9 +190,8 @@ function build() {
   const UP = 1.2 * BELT; // un étage
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
   let kPush = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
-  const slatMat = mat(0x8a95a3, { roughness: 0.6 });
-  const M = {
-    src: mat(0x2b3f57), srcDark: mat(0x0f1216), bin: mat(0x2b3a48, { side: THREE.DoubleSide }), post: mat(0x9aa4b2, { metalness: 0.5, roughness: 0.4 }),
+    const M = {
+    src: MAT.frame, srcDark: MAT.dark, bin: MAT.tread, post: MAT.steel,
     stop: mat(0xf2b53a), vfd: mat(0xd9a43a), ind: mat(0x5aa9ff), red: mat(0xff6b5e),
   };
   sc.parts.forEach((p, i) => {
@@ -165,8 +212,8 @@ function build() {
     const d = p.d || dirAt[p.x + ',' + p.y] || 'E', rot = ROT[d] || 0, dv = DV[d] || [1, 0], q = [-dv[1], dv[0]];
     if (p.t === 'conv') {
       const o = models.conv.clone(true); o.position.set(cx, p.up ? UP : 0, cz); o.rotation.y = rot; root.add(o);
-      if (p.up) for (const [a2, b2] of [[-0.42, -0.36], [0.42, -0.36], [-0.42, 0.36], [0.42, 0.36]]) o.add(mesh(geoBox(0.05, UP, 0.05), M.post, a2, -UP / 2, b2)); // pieds
-      if (p.rol) { for (let k = 0; k < 4; k++) { const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 12), M.post); r2.rotation.x = Math.PI / 2; r2.position.set(-0.375 + k * 0.25, BELT + 0.02, 0); o.add(r2); } }
+      if (p.up) for (const [a2, b2] of [[-0.42, -0.36], [0.42, -0.36], [-0.42, 0.36], [0.42, 0.36]]) o.add(mesh(geoBox(0.05, UP, 0.05), MAT.steel, a2, -UP / 2, b2)); // pieds
+      if (p.rol) { for (let k = 0; k < 4; k++) { const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 16), MAT.roller); r2.rotation.x = Math.PI / 2; r2.position.set(-0.375 + k * 0.25, BELT - 0.015, 0); o.add(r2); } }
       // Un seul moteur par tronçon : sur la case de tête (celle qui porte le nom du moteur), ou sous un variateur.
       const mot = o.getObjectByName(nameOf('Moteur'));
       if (mot) mot.visible = !!p.name || vfdAt[p.x + ',' + p.y] === true;
@@ -178,27 +225,29 @@ function build() {
         const tg = p.name ? tag(p.name, ...world(o, 0.33, 0.75, 0.40).toArray()) : null;
         live.push({ t: 'motor', m: mot.material, c0, im, iv, tg });
       }
-      // Lattes claires qui défilent sur la bande : 4 par case, au rythme réel du tapis.
-      const slats = [];
-      for (let k = 0; k < SLATS; k++) { const sl = mesh(geoBox(0.035, 0.004, 0.58), slatMat, 0, BELT + 0.002, 0); o.add(sl); slats.push(sl); }
-      if (p.rol) slats.forEach((sl) => { sl.visible = false; });
-      live.push({ t: 'belt', x: p.x, y: p.y, slats: p.rol ? [] : slats });
+      // Bande en toile qui défile au rythme réel du tapis (texture décalée), ou rouleaux nus
+      if (!p.rol) {
+        const bt = TX.BeltFabric.clone(); bt.repeat.set(1, 0.6); bt.needsUpdate = true;
+        const bm = MAT.belt.clone(); bm.map = bt;
+        o.add(mesh(geoBox(1.0, 0.04, 0.6), bm, 0, BELT - 0.02, 0));
+        live.push({ t: 'belt', x: p.x, y: p.y, tex: bt });
+      }
     } else if (p.t === 'lift') {
       // Ascenseur : quatre montants et un plateau à bande qui monte d'un étage
       const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; root.add(g);
       for (const [a2, b2] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) g.add(mesh(geoBox(0.06, BELT + UP + 0.25, 0.06), M.post, a2, (BELT + UP + 0.25) / 2, b2));
-      const plat = mesh(geoBox(0.8, 0.08, 0.8), mat(0x2f3742), 0, BELT - 0.04, 0); g.add(plat);
+      const plat = mesh(geoBox(0.8, 0.08, 0.8), MAT.tread.clone(), 0, BELT - 0.04, 0); g.add(plat);
       live.push({ t: 'lift', k: kLift++, plat, im: ioOf(i, 'lm'), name: p.name, tg: tag(p.name, cx, BELT + UP + 0.55, cz) });
     } else if (p.t === 'turn') {
       // Table tournante : un socle et un plateau carré qui tourne d'un quart de tour
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, BELT - 0.06, 24), mat(0x3d4754)); base.position.set(cx, (BELT - 0.06) / 2, cz); root.add(base);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, BELT - 0.06, 32), MAT.dark); base.position.set(cx, (BELT - 0.06) / 2, cz); root.add(base);
       const top = new THREE.Group(); top.position.set(cx, BELT - 0.04, cz); root.add(top);
-      top.add(mesh(geoBox(0.9, 0.06, 0.9), mat(0x2f3742), 0, 0, 0));
+      top.add(mesh(geoBox(0.9, 0.06, 0.9), MAT.tread, 0, 0, 0));
       top.add(mesh(geoBox(0.3, 0.02, 0.08), mat(0xe6e9ed), 0.2, 0.04, 0)); // flèche du sens de la bande
       live.push({ t: 'turn', k: kTurn++, top, rot, im: ioOf(i, 'tm'), name: p.name, tg: tag(p.name, cx, BELT + 0.6, cz) });
     } else if (p.t === 'pal') {
       const g = new THREE.Group(); g.position.set(cx, 0, cz); root.add(g);
-      const wood = mat(0xb88a4a, { roughness: 0.9 });
+      const wood = MAT.wood;
       g.add(mesh(geoBox(0.9, 0.03, 0.9), wood, 0, 0.13, 0));
       for (const b2 of [-0.38, 0, 0.38]) g.add(mesh(geoBox(0.9, 0.1, 0.1), wood, 0, 0.06, b2));
       live.push({ t: 'pal', k: kPal++, g, name: p.name, tg: tag(p.name, cx, 0.9, cz) });
@@ -210,12 +259,14 @@ function build() {
       live.push({ t: 'push', k: kPush++, et, tige, fr, fs, ir: ioOf(i, 'rentre'), is: ioOf(i, 'sorti'), iv: ioOf(i, 'push'), tg: tag(p.name, ...world(o, -0.12, 1.02, 0).toArray()) });
     } else if (p.t === 'src') {
       const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
-      g.add(mesh(geoBox(0.8, 1.2, 0.8), M.src, 0, 0.6, 0));
+      g.add(mesh(geoBox(0.8, 0.75, 0.8), M.src, 0, 0.83, 0));
+      for (const [a2, b2] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]]) g.add(mesh(geoBox(0.06, 0.46, 0.06), MAT.steel, a2, 0.23, b2));
+      g.add(mesh(geoBox(0.7, 0.04, 0.7), MAT.steel, 0, 0.47, 0));
       g.add(mesh(geoBox(0.04, 0.42, 0.56), M.srcDark, 0.40, 0.84, 0)); // ouverture de sortie, vers le convoyeur
       root.add(g);
     } else if (p.t === 'bin') {
       const g = new THREE.Group(); g.position.set(cx, 0, cz);
-      g.add(mesh(geoBox(0.9, 0.03, 0.9), M.bin, 0, 0.015, 0));
+      g.add(mesh(geoBox(0.9, 0.03, 0.9), MAT.tread, 0, 0.015, 0));
       for (const [x, z, w, dd] of [[0, -0.435, 0.9, 0.03], [0, 0.435, 0.9, 0.03], [-0.435, 0, 0.03, 0.9], [0.435, 0, 0.03, 0.9]]) g.add(mesh(geoBox(w, 0.36, dd), M.bin, x, 0.18, z));
       root.add(g);
     } else if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
@@ -276,11 +327,16 @@ function build() {
   }
   // Caisses : une réserve de 24, réutilisées à chaque image
   boxes = [];
-  const cm = [mat(0xd9a442, { roughness: 0.85 }), mat(0x8e9aa6, { metalness: 0.7, roughness: 0.35 })];
   for (let b = 0; b < MAX_BOXES; b++) {
-    const ms = [mat(cm[0].color.getHex(), { roughness: 0.85, transparent: true }), mat(cm[1].color.getHex(), { metalness: 0.7, roughness: 0.35, transparent: true })];
+    const ms = [MAT.card.clone(), MAT.metalBox.clone()]; ms.forEach((m) => { m.transparent = true; });
     const o = new THREE.Mesh(geoBox(BOX_W, 1, BOX_W), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
   }
+  // Ombres : tout projette et reçoit, sauf les faisceaux, le verre et le sol (qui reçoit seulement)
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const see = o.material && !o.material.isMeshBasicMaterial && !(o.material.transparent && o.material.opacity < 0.9 && !boxes.includes(o));
+    o.castShadow = see && !o.userData.floor; o.receiveShadow = !!(o.material && !o.material.isMeshBasicMaterial);
+  });
   scene3.add(root);
 }
 
@@ -297,10 +353,7 @@ function update() {
     if (it.tg && (it.t === 'opt' || it.t === 'ind' || it.t === 'stop')) setTag(it.tg, it.tg.text, on(it.io) ? 'on' : '');
     if (it.t === 'belt') {
       const ph = api.beltPhase(it.x, it.y);
-      if (it.slats && it.slats.length === SLATS) for (let k = 0; k < SLATS; k++) {
-        const p = ((k / SLATS + ph) % 1) - 0.5, sl = it.slats[k];
-        sl.position.x = p; sl.visible = Math.abs(p) < 0.43; // pas de latte sur les rouleaux
-      }
+      if (it.tex) it.tex.offset.x = -ph;
     } else if (it.t === 'push') {
       const r = Math.max(0, Math.min(1, st[ST.RODS + it.k] || 0));
       if (it.et) it.et.position.x = r * 0.575;
@@ -325,7 +378,7 @@ function update() {
     } else if (it.t === 'lift') {
       const pos = Math.max(0, Math.min(1, st[ST.LIFTS + it.k] || 0));
       it.plat.position.y = BELT - 0.04 + pos * 1.2 * BELT;
-      const m = on(it.im); it.plat.material.color.setHex(m ? 0xb98a2c : 0x2f3742);
+      const m = on(it.im); it.plat.material.color.setHex(m ? 0xf2c46a : 0xffffff);
       setTag(it.tg, it.name + (pos <= 0.001 ? ' bas' : pos >= 0.999 ? ' haut' : ' …'), pos > 0.001 && pos < 0.999 ? 'on' : '');
     } else if (it.t === 'turn') {
       const a = Math.max(0, Math.min(1, st[ST.TURNS + it.k] || 0));
@@ -402,7 +455,13 @@ export async function start(a, el) {
     const probe = document.createElement('canvas');
     if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) throw new Error("Ce navigateur n'affiche pas la 3D (WebGL indisponible).");
     setup();
+    TX = await loadTextures(api.ver);
+    MAT = makeMaterials();
     models = await loadModels(api.ver);
+    restyle(models.conv, { 'Châssis': MAT.frame, 'Pieds': MAT.steel, 'Rouleaux': MAT.roller });
+    const bande = models.conv.getObjectByName(nameOf('Bande transporteuse')); if (bande) bande.visible = false; // remplacée par la toile
+    restyle(models.verin, { 'Corps': MAT.steel, 'Support': MAT.dark, 'Etage 1': MAT.roller, 'Tige': MAT.roller });
+    restyle(models.citerne, { 'Pieds': MAT.steel, 'Cerclage': MAT.steel });
     key = ''; resize(); resetCamera();
   } else resize();
   running = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
