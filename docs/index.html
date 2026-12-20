@@ -38,6 +38,14 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .l3d span{position:absolute;left:0;top:0;padding:2px 7px;border-radius:7px;font:700 12px/1.3 ui-monospace,Menlo,Consolas,monospace;background:rgba(35,42,51,.9);color:#e6e9ed;border:1px solid #0c0f12;white-space:nowrap}
 .l3d span.on{background:#4ccb7f;color:#0c0f12}
 .l3d span.bad{background:#ff6b5e;color:#0c0f12}
+.pick3d{position:absolute;left:8px;top:8px;z-index:5;max-width:min(340px,calc(100% - 16px));max-height:calc(100% - 16px);overflow:auto;background:rgba(20,24,29,.95);border:1px solid var(--amber);border-radius:10px;padding:8px 10px;font-size:13px}
+.pick3d[hidden]{display:none}
+.pkhead{display:flex;align-items:center;gap:8px}.pkhead b{flex:1}
+.pkhead button{min-height:36px;min-width:36px;padding:0}
+.pkwhere{margin:2px 0 6px;color:var(--mut)}
+.pick3d table{border-collapse:collapse;width:100%}
+.pick3d td{padding:4px 6px}.pick3d tr:nth-child(even) td{background:rgba(255,255,255,.05)}
+.pick3d td.val{text-align:center;font-weight:700;min-width:44px}.pick3d td.val.on{color:#0c0f12;background:#4ccb7f;border-radius:6px}
 #scene3d canvas{display:block}
 #v3d[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 #split{display:none}
@@ -63,7 +71,25 @@ body.fs-panel .right{display:grid;grid-template-columns:330px minmax(0,1fr);alig
 body.fs-panel .right>*{grid-column:1}
 body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:calc(100vh - 110px)}
 }
-#fsScene[aria-pressed=true],#fsPanel[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
+/* Boutons pour agrandir : bien visibles */
+.big{border:2px solid var(--amber);color:var(--amber);font-weight:700;background:#221f16}
+.big:hover{background:#2b2718}
+#fsScene{border:2px solid var(--amber);color:var(--amber);font-weight:700}
+.bigacts{gap:8px;flex-wrap:wrap}
+/* Fenêtre de programmation détachée */
+body.detache header .seg,body.detache .left,body.detache #split,body.detache footer,body.detache .fs-hide,body.detache #plcCard,body.detache #fsRow,body.detache #detInfo,body.detache #srcPanel,
+body.detache [data-tab=exo],body.detache [data-tab=vars],body.detache [data-tab=wire],body.detache [data-tab=chrono],body.detache [data-tab=fault]{display:none!important}
+body.detache .right{display:block!important;flex:1 1 100%}
+body.detache{padding-bottom:64px}
+body.detache #src{height:calc(100vh - 210px)}
+body.detache #fsDeskSlot{display:none;position:fixed;left:8px;right:8px;bottom:60px;max-height:55vh;overflow:auto;z-index:30;margin:0;box-shadow:0 -6px 24px rgba(0,0,0,.5)}
+body.detache.detdesk #fsDeskSlot{display:block}
+.detbar{position:fixed;left:0;right:0;bottom:0;z-index:31;display:flex;align-items:center;gap:8px;padding:6px 8px;background:#14181d;border-top:1px solid var(--line)}
+.detbar[hidden]{display:none}
+.detbar .detst{flex:1 1 auto;min-width:0}
+.detbar .story{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dRun{border-color:#4ccb7f;color:#4ccb7f;font-weight:700}#dStop{border-color:var(--red);color:var(--red);font-weight:700}
+#fsScene[aria-pressed=true],#fsPanel[aria-pressed=true],#detOpen[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
 .fsdesk{padding:0;overflow:hidden}
 .fsdesk .desk{border-top:0}
 .story{padding:10px 14px;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:500}
@@ -278,7 +304,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <button id="vFlat" aria-pressed="false">Vue de dessus</button>
 <button id="v3d" aria-pressed="false">Vue 3D</button>
 <button id="vReset">Recentrer</button>
-<button id="fsScene" aria-pressed="false">Plein écran</button>
+<button id="fsScene" aria-pressed="false">⛶ Plein écran</button>
 <span class="sub" id="viewInfo"></span>
 <span class="sub" id="viewHint">Comme en 3D : un doigt (ou clic gauche) pour tourner autour et incliner, deux doigts (ou clic droit) pour déplacer, pincer (ou molette) pour zoomer.</span>
 </div>
@@ -342,7 +368,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="sub" id="saveMsg" role="status"></p>
 </div>
 
-<div class="card" aria-label="Automate simulé">
+<div class="card" id="plcCard" aria-label="Automate simulé">
 <h2>Automate simulé</h2>
 <div class="plc">
 <div class="leds">
@@ -364,7 +390,8 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="err" id="plcErr" role="alert" hidden></p>
 </div>
 
-<div class="row"><button id="fsPanel" aria-pressed="false">Agrandir le programme en plein écran</button></div>
+<div class="row bigacts" id="fsRow"><button id="fsPanel" class="big" aria-pressed="false">⛶ Agrandir le programme</button><button id="detOpen" class="big" aria-pressed="false"><span aria-hidden="true">⧉ </span><span>Détacher dans une fenêtre</span></button></div>
+<p class="sub" id="detInfo" hidden>Le programme est aussi ouvert dans une autre fenêtre : ce que vous y chargez arrive ici.</p>
 <div class="tabs" role="group" aria-label="Panneaux">
 <button data-tab="prog" aria-pressed="true">Programme</button>
 <button data-tab="lad" aria-pressed="false">Ladder</button>
@@ -516,6 +543,15 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
+<h3>Programmer sur un deuxième écran</h3>
+<ul>
+<li><b>⧉ Détacher dans une fenêtre</b> (au-dessus des onglets) ouvre le programme seul dans une autre fenêtre, à mettre en grand ou sur un deuxième écran. L'usine continue de tourner dans la fenêtre principale.</li>
+<li>Dans cette fenêtre : texte, ladder et GRAFCET. « Charger » ou « Appliquer » envoie le programme à l'usine, et le ladder s'allume en vert comme ici.</li>
+<li>En bas : RUN, STOP et l'état de l'usine. « Pupitre » déplie les boutons et les voyants.</li>
+<li>« Ramener le programme » ferme la fenêtre détachée. Les deux fenêtres se parlent dans le navigateur, rien ne passe par internet.</li>
+</ul>
+<h3>Vue 3D : l'état d'une pièce</h3>
+<p>En vue 3D, touchez une pièce sans glisser : une fiche montre ses signaux (entrées et sorties) et leur valeur en direct. Glisser fait toujours tourner la vue.</p>
 <h3>Machines et arrivées de caisses</h3>
 <ul>
 <li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) ou « En hauteur » (un étage plus haut, sur pieds). Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas à la même hauteur.</li>
@@ -583,7 +619,8 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 </section>
 </div>
+<div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.12.2"></script>
+<script src="app.js?v=0.13.0"></script>
 </body>
 </html>

@@ -19,6 +19,8 @@ const nameOf = (n) => THREE.PropertyBinding.sanitizeNodeName(n);
 let api = null, host = null, renderer = null, scene3 = null, camera = null, controls = null;
 let root = null, models = null, key = '', live = [], boxes = [], running = false, raf = 0, ro = null;
 let layer = null, tags = [];  // étiquettes (noms des pièces), en HTML par-dessus la 3D
+let card = null, picked = -1, pickAt = 0; // fiche de la pièce touchée
+const ray = new THREE.Raycaster(), P2 = new THREE.Vector2();
 const V3 = new THREE.Vector3();
 const shared = {};
 
@@ -48,6 +50,57 @@ function setup() {
   controls.enableDamping = true; controls.dampingFactor = 0.12;
   controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.minDistance = 1.5; controls.maxDistance = 60;
   ro = new ResizeObserver(resize); ro.observe(host);
+  // Un clic (ou un toucher) sans glisser sur une pièce ouvre sa fiche ; glisser fait tourner la vue.
+  card = document.createElement('div'); card.className = 'pick3d'; card.hidden = true; host.appendChild(card);
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), long = performance.now() - down.t;
+    down = null;
+    if (moved < 8 && long < 500) pick(e.clientX, e.clientY);
+  });
+}
+
+// Pièce sous le doigt : la première pièce touchée par le rayon (les caisses n'en sont pas).
+function pick(cx, cy) {
+  const r = renderer.domElement.getBoundingClientRect();
+  P2.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(P2, camera);
+  for (const h of ray.intersectObjects(root.children, true)) {
+    let o = h.object;
+    while (o && o !== root && o.userData.part == null) o = o.parent;
+    if (o && o !== root && o.userData.part != null) { showCard(o.userData.part); return; }
+  }
+  showCard(-1);
+}
+function showCard(i) { picked = i; pickAt = 0; card.hidden = i < 0; card.dataset.k = ''; if (i >= 0) fillCard(); }
+// La fiche est construite élément par élément (jamais de HTML venu d'ailleurs). Ensuite, 5 fois par seconde,
+// seules les valeurs changent : le bouton ✕ reste le même sous le doigt.
+function fillCard() {
+  const d = api.describe(picked);
+  if (!d) { showCard(-1); return; }
+  const k = picked + '|' + d.title + '|' + d.where + '|' + d.rows.map((r) => r.name).join(',');
+  if (card.dataset.k === k) {
+    card.querySelectorAll('td.val').forEach((td, j) => { const r = d.rows[j]; if (!r) return; if (td.textContent !== r.val) td.textContent = r.val; td.classList.toggle('on', !!r.on); });
+    return;
+  }
+  card.dataset.k = k; card.textContent = '';
+  const head = document.createElement('div'); head.className = 'pkhead';
+  const b = document.createElement('b'); b.textContent = d.title;
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Fermer la fiche');
+  x.addEventListener('click', () => showCard(-1));
+  head.append(b, x); card.appendChild(head);
+  const w = document.createElement('p'); w.className = 'pkwhere'; w.textContent = d.where; card.appendChild(w);
+  if (!d.rows.length) { const n = document.createElement('p'); n.className = 'pkwhere'; n.textContent = d.none; card.appendChild(n); return; }
+  const t = document.createElement('table');
+  for (const r of d.rows) {
+    const tr = document.createElement('tr');
+    for (const [txt, cls] of [[r.name, 'mono'], [r.dir, ''], [r.val, 'mono val' + (r.on ? ' on' : '')]]) { const td = document.createElement('td'); td.textContent = txt; if (cls) td.className = cls; tr.appendChild(td); }
+    if (r.txt) tr.title = r.txt;
+    t.appendChild(tr);
+  }
+  card.appendChild(t);
 }
 
 function resize() {
@@ -97,6 +150,7 @@ function build() {
     // Pièce posée sur un convoyeur en hauteur (capteur, butée...) : tout ce qu'elle ajoute monte d'un étage
     const lift0 = p.t !== 'conv' && upAt[p.x + ',' + p.y] ? UP : 0, n0 = root.children.length, t0 = tags.length;
     part3d(p, i);
+    for (let j = n0; j < root.children.length; j++) root.children[j].userData.part = i;
     if (lift0) { for (let j = n0; j < root.children.length; j++) root.children[j].position.y += lift0; for (let j = t0; j < tags.length; j++) tags[j].p.y += lift0; }
   });
   function part3d(p, i) {
@@ -323,8 +377,9 @@ function placeTags() {
 function loop() {
   if (!running) return;
   const k = api.sceneKey();
-  if (k !== key) { key = k; build(); }
+  if (k !== key) { key = k; build(); if (picked >= 0) fillCard(); }
   update(); controls.update(); renderer.render(scene3, camera); placeTags();
+  if (picked >= 0) { const now = performance.now(); if (now - pickAt > 200) { pickAt = now; fillCard(); } }
   raf = requestAnimationFrame(loop);
 }
 

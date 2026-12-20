@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.12.2', BUILD = '20/12/2026 01:08'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.13.0', BUILD = '20/12/2026 12:20'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -26,6 +26,19 @@
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
+  // ---------- Fenêtre de programmation détachée ----------
+  // Même page, lancée avec ?fenetre=programme. Les deux fenêtres se parlent par un canal du navigateur
+  // (même site seulement, rien ne sort de l'ordinateur). Tout message reçu est revérifié.
+  const DET = new URLSearchParams(location.search).get('fenetre') === 'programme';
+  const STATE_N = 388;
+  let detOut = null, detQuiet = false, detReady = false;
+  const detRemote = { st: new Float32Array(STATE_N), vars: '', lad: '[]', err: '', at: -1e9 };
+  let detChan = null;
+  try { detChan = new BroadcastChannel('learnio-fenetres'); } catch (e) { detChan = null; }
+  function detPost(m) { if (detChan && (!DET || (detReady && !detQuiet))) { try { detChan.postMessage(m); } catch (e) { /* fenêtre fermée */ } } }
+  const okStr = (v, max) => typeof v === 'string' && v.length <= max;
+  const okInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
   // ---------- Chargement du cœur ----------
   let X;
   try {
@@ -33,6 +46,21 @@
     if (!res.ok) throw new Error('fichier introuvable');
     const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
     X = instance.exports;
+    if (DET) {
+      // Fenêtre détachée : son cœur sert à vérifier le programme et à lire la scène.
+      // L'usine tourne dans la fenêtre principale : les commandes y partent, l'état en revient.
+      const E = instance.exports;
+      X = Object.assign({}, E);
+      X.step = () => 0;
+      X.set_run = () => 0;
+      X.reset = () => { detPost({ t: 'reset' }); return 0; };
+      X.set_button = (i, v) => { detPost({ t: 'btn', i, v: v ? 1 : 0 }); return 0; };
+      X.set_analog = (k, v) => { detPost({ t: 'pot', k, v }); return 0; };
+      X.set_force = () => 0; X.set_force_int = () => 0;
+      X.ladder_dump = () => { detOut = detRemote.lad; return 0; };
+      X.vars_dump = () => { detOut = detRemote.vars; return 0; };
+      X.error_dump = () => { detOut = detRemote.err; return 0; };
+    }
   } catch (e) {
     $('story').textContent = "Le simulateur n'a pas pu démarrer dans ce navigateur.";
     return;
@@ -40,7 +68,7 @@
   const dec = new TextDecoder(), enc = new TextEncoder();
   // Les adresses sont demandées AVANT de lire memory.buffer : un appel au cœur
   // peut agrandir sa mémoire, ce qui invalide l'ancien tampon.
-  const out = () => { const p = X.out_ptr(), n = X.out_len(); return dec.decode(new Uint8Array(X.memory.buffer, p, n)); };
+  const out = () => { if (detOut !== null) { const t = detOut; detOut = null; return t; } const p = X.out_ptr(), n = X.out_len(); return dec.decode(new Uint8Array(X.memory.buffer, p, n)); };
   function send(fn, text) {
     const bytes = enc.encode(text);
     if (bytes.length > X.in_cap()) return [false, 'Texte trop long.'];
@@ -50,7 +78,7 @@
     return [ok, out()];
   }
   // Copie de l'état : un appel au cœur peut agrandir la mémoire et détacher une vue directe.
-  const state = () => { const p = X.state_ptr(), n = X.state_len(); return new Float32Array(X.memory.buffer, p, n).slice(); };
+  const state = () => { if (DET) return detRemote.st.slice(); const p = X.state_ptr(), n = X.state_len(); return new Float32Array(X.memory.buffer, p, n).slice(); };
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage indisponible */ } },
@@ -179,7 +207,7 @@
     const m = $('loadMsg');
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
-    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; }
+    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
     return [ok, msg];
@@ -1206,7 +1234,21 @@
   // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
   const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
     // Avancée de la bande d'une case, en cases (0 à 1), la même que la vue 2D : elle suit le moteur ou le variateur.
-    beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; } };
+    beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
+    // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
+    describe: (i) => {
+      const p = scene.parts[i];
+      if (!p || p.x == null) return null;
+      const st = state(), rows = [];
+      IO.forEach((d, k) => {
+        if (d.part !== i) return;
+        const v = st[ST.IO + k];
+        rows.push({ name: d.name, dir: d.input ? 'entrée' : 'sortie', val: d.int ? String(Math.round(v)) : (v > 0.5 ? '1' : '0'), on: !d.int && v > 0.5, txt: KIND_TXT[d.kind] || '' });
+      });
+      const nm = p.name || (rows[0] && p.t !== 'conv' ? rows[0].name.replace(/_.*$/, '') : '');
+      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'Case ' + (p.x + 1) + ', ' + (p.y + 1) + (p.up ? ', en hauteur' : ''), rows,
+        none: p.t === 'conv' ? 'Pas de signal : cette case est entraînée par le moteur du début du tronçon.' : 'Pas de signal pour l\'automate.' };
+    } };
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
   async function set3d(on) {
     if (v3dBusy || on === v3dOn) return;
@@ -2875,8 +2917,8 @@
     const b = document.body, cur = b.classList.contains('fs-scene') ? 'scene' : b.classList.contains('fs-panel') ? 'panel' : '';
     const next = cur === which ? '' : which;
     b.classList.toggle('fs-scene', next === 'scene'); b.classList.toggle('fs-panel', next === 'panel');
-    $('fsScene').setAttribute('aria-pressed', next === 'scene'); $('fsScene').textContent = next === 'scene' ? 'Quitter le plein écran' : 'Plein écran';
-    $('fsPanel').setAttribute('aria-pressed', next === 'panel'); $('fsPanel').textContent = next === 'panel' ? 'Quitter le plein écran' : 'Agrandir le programme en plein écran';
+    $('fsScene').setAttribute('aria-pressed', next === 'scene'); $('fsScene').textContent = next === 'scene' ? '✕ Quitter le plein écran' : '⛶ Plein écran';
+    $('fsPanel').setAttribute('aria-pressed', next === 'panel'); $('fsPanel').textContent = next === 'panel' ? '✕ Quitter le plein écran' : '⛶ Agrandir le programme';
     const el = document.documentElement;
     try {
       if (next && !document.fullscreenElement && el.requestFullscreen) { const pr = el.requestFullscreen(); fsReal = true; if (pr && pr.catch) pr.catch(() => { fsReal = false; }); }
@@ -2898,7 +2940,7 @@
     if (!document.fullscreenElement && fsReal) { fsReal = false; const b = document.body; if (b.classList.contains('fs-scene')) setFull('scene'); else if (b.classList.contains('fs-panel')) setFull('panel'); }
     layout();
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const b = document.body; if (b.classList.contains('fs-scene')) setFull('scene'); else if (b.classList.contains('fs-panel')) setFull('panel'); } });
+  document.addEventListener('keydown', (e) => { if (DET) return; if (e.key === 'Escape') { const b = document.body; if (b.classList.contains('fs-scene')) setFull('scene'); else if (b.classList.contains('fs-panel')) setFull('panel'); } });
 
   // ---------- Démarrage ----------
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes
@@ -2910,6 +2952,82 @@
   started = true;
   setMode('sim');
 
+  // ---------- Fenêtre détachée : échanges ----------
+  let detSeen = -1e9, detWantLad = false, detSentSrc = null, detSentScene = null;
+  // Fenêtre principale : état envoyé 10 fois par seconde, seulement tant qu'une fenêtre détachée répond.
+  function detSend(st) {
+    const m = { t: 'st', st: Array.from(st) };
+    X.vars_dump(); m.vars = out();
+    X.error_dump(); m.err = out();
+    if (detWantLad) { X.ladder_dump(); m.lad = out(); }
+    if (loadedSrc !== detSentSrc) { m.src = loadedSrc; detSentSrc = loadedSrc; }
+    const sc = toText(scene); if (sc !== detSentScene) { m.scene = sc; detSentScene = sc; }
+    detPost(m);
+  }
+  function detUi() {
+    const alive = performance.now() - detSeen < 2500, b = $('detOpen');
+    const t = alive ? 'Ramener le programme' : 'Détacher dans une fenêtre';
+    if (b.dataset.t !== t) { b.dataset.t = t; b.lastChild.textContent = t; b.setAttribute('aria-pressed', String(alive)); $('detInfo').hidden = !alive; }
+  }
+  if (!DET) {
+    $('detOpen').addEventListener('click', () => {
+      if (performance.now() - detSeen < 2500) { detPost({ t: 'close' }); detSeen = -1e9; detUi(); return; }
+      if (!detChan) { $('detInfo').hidden = false; $('detInfo').textContent = 'Ce navigateur ne sait pas relier deux fenêtres.'; return; }
+      window.open(location.pathname + '?fenetre=programme', 'learnio-programme', 'popup,width=1280,height=900');
+    });
+    if (detChan) detChan.onmessage = (e) => {
+      const m = e.data;
+      if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+      const now = performance.now();
+      if (m.t === 'hi') { if (now - detSeen > 2500 || m.first === true) { detSentSrc = null; detSentScene = null; } detSeen = now; detWantLad = m.lad === true; return; }
+      if (m.t === 'bye') { detSeen = -1e9; return; }
+      if (now - detSeen > 2500) return; // seulement d'une fenêtre détachée qui répond
+      if (m.t === 'prog' && okStr(m.text, 16000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
+      else if (m.t === 'reset') { X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1); }
+      else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
+      else if (m.t === 'btn' && okInt(m.i, 0, 63) && (m.v === 0 || m.v === 1)) { if (mode === 'sim') X.set_button(m.i, m.v); }
+      else if (m.t === 'pot' && okInt(m.k, 0, 15) && okInt(m.v, 0, 27648)) X.set_analog(m.k, m.v);
+    };
+  } else {
+    // Fenêtre détachée : le programme en grand, un pupitre compact replié en bas.
+    const b = document.body;
+    b.classList.add('detache', 'fs-panel');
+    document.title = 'Learn I/O · Programme';
+    const slot = $('fsDeskSlot'); slot.appendChild($('desk')); slot.hidden = false;
+    $('detSt').appendChild($('dot').parentNode);
+    $('detBar').hidden = false;
+    $('dRun').addEventListener('click', () => { detPost({ t: 'run', v: 1 }); });
+    $('dStop').addEventListener('click', () => { detPost({ t: 'run', v: 0 }); });
+    const K_DESK = 'learnio.fenetre.pupitre';
+    const deskOpen = (on) => { b.classList.toggle('detdesk', on); $('dDesk').setAttribute('aria-expanded', String(on)); $('dDesk').textContent = on ? 'Pupitre ▾' : 'Pupitre ▴'; store.set(K_DESK, on ? '1' : '0'); };
+    deskOpen(store.get(K_DESK) === '1');
+    $('dDesk').addEventListener('click', () => deskOpen(!b.classList.contains('detdesk')));
+    if (detChan) detChan.onmessage = (e) => {
+      const m = e.data;
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'close') { window.close(); return; }
+      if (m.t !== 'st' || !Array.isArray(m.st) || m.st.length !== STATE_N) return;
+      const a = new Float32Array(STATE_N);
+      for (let i = 0; i < STATE_N; i++) { const v = m.st[i]; if (typeof v !== 'number' || !Number.isFinite(v)) return; a[i] = v; }
+      detRemote.st = a; detRemote.at = performance.now();
+      detRemote.vars = okStr(m.vars, 200000) ? m.vars : '';
+      detRemote.err = okStr(m.err, 2000) ? m.err : '';
+      if (okStr(m.lad, 400000)) detRemote.lad = m.lad;
+      detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
+      try {
+        if (okStr(m.scene, 8000) && m.scene !== toText(scene)) replaceScene(m.scene);
+        if (okStr(m.src, 16000) && m.src !== loadedSrc) {
+          if (src.value === loadedSrc || !src.value) { src.value = m.src; compile(false); }
+          else { const lm = $('loadMsg'); lm.textContent = 'Le programme a changé dans la fenêtre principale. Vos modifications ici ne sont pas appliquées : « Charger » les enverra.'; lm.className = 'err'; }
+        }
+      } finally { detQuiet = false; }
+    };
+    detReady = true;
+    detPost({ t: 'hi', first: true, lad: false });
+    setInterval(() => detPost({ t: 'hi', lad: !$('tab-lad').hidden && $('ladEdit').hidden }), 500);
+    window.addEventListener('pagehide', () => detPost({ t: 'bye' }));
+  }
+
   // ---------- Boucle d'affichage ----------
   let last = performance.now(), slow = 0, fast = 0, lastErr = null;
   function frame(now) {
@@ -2920,8 +3038,8 @@
     const run = st[0] > 0.5, error = st[1] > 0.5;
     // Défilement des bandes
     runIo.forEach((d, r) => { if (!d) return; const sp = d.drive ? Math.max(0, Math.min(1, st[ST.IO + d.i] / 16384)) : (io(d.i) ? 1 : 0); if (sp > 0 && !(paused && mode === 'sim')) phase[r] = (phase[r] + 1.2 * sp * dt * (mode === 'sim' ? speed : 0) / 1000) % 1; });
-    if (!v3dOn) render(st);
-    for (const l of lamps) l.el.classList.toggle('on', io(l.i));
+    if (!v3dOn && !DET) render(st);
+    if (!DET || document.body.classList.contains('detdesk')) for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
@@ -2931,6 +3049,7 @@
       if (!$('tab-exo').hidden) exoLive();
       if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();
+      if (!DET && detChan && now - detSeen < 2500) detSend(st);
     }
     if (now - slow > 200) { // les panneaux : 5 fois par seconde suffisent
       srcCounts.forEach((el, k) => { const n = Math.round(st[ST.SRCS + k] || 0), t = n + (n > 1 ? ' sorties' : ' sortie'); if (el.textContent !== t) el.textContent = t; });
@@ -2980,6 +3099,8 @@
       else if (!run) { s = forced ? 'Automate en STOP : vous pilotez à la main avec les forçages.' : 'Automate en STOP : toutes les sorties sont à 0. Touchez RUN.'; c = '#f2b53a'; }
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
       else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";
+      if (DET && performance.now() - detRemote.at > 2000) { s = "Pas de nouvelles de la fenêtre principale de Learn I/O : est-elle fermée ou réduite ?"; c = '#f2b53a'; }
+      if (!DET) detUi();
       if ($('story').textContent !== s) $('story').textContent = s;
       $('dot').style.background = c;
     }
