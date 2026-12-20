@@ -90,6 +90,8 @@ body.detache.detdesk #fsDeskSlot{display:block}
 .detbar .story{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #dRun{border-color:#4ccb7f;color:#4ccb7f;font-weight:700}#dStop{border-color:var(--red);color:var(--red);font-weight:700}
 .wtab{border-collapse:collapse;width:100%;min-width:560px}
+#ladWatchSlot>.card{margin:8px 0 0;border:1px solid var(--line)}
+#ladWatchSlot>.card::before{content:"Table de forçage";display:block;font-weight:700;margin-bottom:6px}
 .wtab th{font-size:12px;color:var(--mut);text-align:left;padding:4px 6px;font-weight:600}
 .wtab td{padding:4px 6px;vertical-align:middle}
 .wtab tbody tr:nth-child(even) td{background:rgba(255,255,255,.04)}
@@ -450,6 +452,8 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p class="sub">« Appliquer » remplace le texte de l'onglet Programme par celui de ce schéma. Un nom qui n'existe pas dans la scène devient une mémoire interne.</p>
 </div>
 <datalist id="dlContacts"></datalist><datalist id="dlCoils"></datalist><datalist id="dlConds"></datalist><datalist id="dlInts"></datalist>
+<div class="row"><button id="ladWatchBtn" aria-pressed="false">Table de forçage dessous</button></div>
+<div id="ladWatchSlot"></div>
 </div>
 
 <div class="card" id="tab-graf" hidden>
@@ -575,6 +579,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li><b>Forcer</b> (entrées et sorties) : la valeur reste imposée jusqu'à « Arrêter ». Un F rouge sur la ligne et la LED FORCE de l'automate le rappellent.</li>
 <li>Variable interne : <b>Modifier</b> l'écrit une seule fois (le programme reprend la main au cycle suivant), <b>Maintenir</b> la réécrit au début de chaque cycle. C'est la grande différence avec le forçage.</li>
 <li>Plusieurs tables, gardées dans ce navigateur et avec vos créations. « Arrêter tous les forçages » remet tout en ordre.</li>
+<li>Dans l'onglet Ladder, « Table de forçage dessous » affiche la table sous le schéma : on force ou on modifie, et on voit le ladder réagir au-dessus.</li>
 </ul>
 <p>Un capteur optique ou inductif peut aussi se poser sur un <b>ascenseur</b> ou une <b>table tournante</b> : il voit une caisse posée sur la plate-forme. Les capteurs, le laser et la balance ne voient que les caisses de leur étage.</p>
 <h3>Programmer sur un deuxième écran</h3>
@@ -655,6 +660,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.14.0"></script>
+<script src="app.js?v=0.14.1"></script>
 </body>
 </html>

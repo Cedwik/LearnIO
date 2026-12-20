@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.14.0', BUILD = '20/12/2026 12:53'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.14.1', BUILD = '20/12/2026 13:14'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -2879,12 +2879,30 @@
   $('bLoad').addEventListener('click', () => { const [ok] = compile(true); if (!ok) $('loadMsg').textContent += " L'automate est arrêté en attendant la correction."; });
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
+    curTab = b.dataset.tab;
     TABS.forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
+    placeWatch();
     if (b.dataset.tab === 'graf') renderGraf();
     if (b.dataset.tab === 'watch') { fillList('dlWatch', watchNames()); renderWatch(); }
     if (b.dataset.tab === 'wire') drawWire();
     if (b.dataset.tab === 'lad' && !$('ladEdit').hidden) renderLadEd();
   }));
+  // La table de forçage peut se loger sous le ladder : on force une variable et on voit le schéma réagir au-dessus.
+  let curTab = 'prog', watchHome = null;
+  const K_LADWATCH = 'learnio.ladder.table';
+  function placeWatch() {
+    const card = $('tab-watch'), slot = $('ladWatchSlot'), under = store.get(K_LADWATCH) === '1';
+    if (!watchHome) watchHome = { parent: card.parentNode, next: card.nextSibling };
+    $('ladWatchBtn').setAttribute('aria-pressed', String(under));
+    if (under && curTab === 'lad') {
+      if (card.parentNode !== slot) slot.appendChild(card);
+      card.hidden = false; fillList('dlWatch', watchNames()); renderWatch();
+    } else {
+      if (card.parentNode === slot) watchHome.parent.insertBefore(card, watchHome.next);
+      card.hidden = curTab !== 'watch';
+    }
+  }
+  $('ladWatchBtn').addEventListener('click', () => { store.set(K_LADWATCH, store.get(K_LADWATCH) === '1' ? '0' : '1'); placeWatch(); });
   function setMode(m) {
     ghost = null;
     mode = m;
@@ -3141,6 +3159,7 @@
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
   started = true;
   setMode('sim');
+  placeWatch();
 
   // ---------- Fenêtre détachée : échanges ----------
   let detSeen = -1e9, detWantLad = false, detSentSrc = null, detSentScene = null;
