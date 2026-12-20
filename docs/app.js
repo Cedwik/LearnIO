@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.14.2', BUILD = '20/12/2026 13:18'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.14.3', BUILD = '20/12/2026 13:33'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -2886,28 +2886,56 @@
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
     curTab = b.dataset.tab;
     TABS.forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
-    placeWatch();
+    placeCards();
     if (b.dataset.tab === 'graf') renderGraf();
     if (b.dataset.tab === 'watch') { fillList('dlWatch', watchNames()); renderWatch(); }
     if (b.dataset.tab === 'wire') drawWire();
     if (b.dataset.tab === 'lad' && !$('ladEdit').hidden) renderLadEd();
   }));
-  // La table de forçage peut se loger sous le ladder : on force une variable et on voit le schéma réagir au-dessus.
-  let curTab = 'prog', watchHome = null;
-  const K_LADWATCH = 'learnio.ladder.table';
-  function placeWatch() {
-    const card = $('tab-watch'), slot = $('ladWatchSlot'), under = store.get(K_LADWATCH) === '1';
-    if (!watchHome) watchHome = { parent: card.parentNode, next: card.nextSibling };
-    $('ladWatchBtn').setAttribute('aria-pressed', String(under));
-    if (under && curTab === 'lad') {
-      if (card.parentNode !== slot) slot.appendChild(card);
-      card.hidden = false; fillList('dlWatch', watchNames()); renderWatch();
-    } else {
-      if (card.parentNode === slot) watchHome.parent.insertBefore(card, watchHome.next);
-      card.hidden = curTab !== 'watch';
-    }
+  // Panneaux déplaçables : sous l'usine (deux au plus, au choix) et table de forçage sous le ladder.
+  // Un panneau n'est qu'à un endroit : son onglet à droite propose alors de le ramener.
+  let curTab = 'prog';
+  const K_LADWATCH = 'learnio.ladder.table', K_UNDER = 'learnio.sous.usine';
+  const UNDER_T = { lad: 'Ladder', watch: 'Table de forçage', graf: 'GRAFCET', chrono: 'Chronogramme', vars: 'Variables' };
+  let under = (() => { try { const a2 = JSON.parse(store.get(K_UNDER) || '[]'); return Array.isArray(a2) ? [0, 1].map((k) => (Object.prototype.hasOwnProperty.call(UNDER_T, a2[k]) ? a2[k] : '')) : ['', '']; } catch (e) { return ['', '']; } })();
+  if (under[1] === under[0]) under[1] = '';
+  const anchors = {};
+  Object.keys(UNDER_T).forEach((id) => { const c = $('tab-' + id), a3 = document.createComment(id); c.parentNode.insertBefore(a3, c); anchors[id] = a3; });
+  const goHome = (c, id) => { const a3 = anchors[id]; if (c.previousSibling !== a3) a3.parentNode.insertBefore(c, a3.nextSibling); };
+  function fillUnder() {
+    ['under1', 'under2'].forEach((sid, k) => {
+      const sl = $(sid); sl.textContent = '';
+      [['', k ? '— rien —' : '— rien —']].concat(Object.keys(UNDER_T).map((id) => [id, UNDER_T[id]])).forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; sl.appendChild(o); });
+      sl.value = under[k];
+    });
   }
-  $('ladWatchBtn').addEventListener('click', () => { store.set(K_LADWATCH, store.get(K_LADWATCH) === '1' ? '0' : '1'); placeWatch(); });
+  function placeCards() {
+    const b = document.body, act = DET || b.classList.contains('fs-panel') ? ['', ''] : under;
+    const ladShown = curTab === 'lad' || act.indexOf('lad') >= 0;
+    const watchInLad = store.get(K_LADWATCH) === '1' && act.indexOf('watch') < 0 && ladShown;
+    Object.keys(UNDER_T).forEach((id) => {
+      const c = $('tab-' + id), k = act.indexOf(id);
+      if (k >= 0) { const slot = $('underSlot' + (k + 1)); if (c.parentNode !== slot) slot.appendChild(c); c.dataset.titre = UNDER_T[id]; c.hidden = false; return; }
+      delete c.dataset.titre;
+      if (id === 'watch' && watchInLad) { const slot = $('ladWatchSlot'); if (c.parentNode !== slot) slot.appendChild(c); c.hidden = false; return; }
+      goHome(c, id); c.hidden = curTab !== id;
+    });
+    const away = act.indexOf(curTab) >= 0;
+    $('tab-away').hidden = !away;
+    if (away) $('awayTxt').textContent = 'Le panneau « ' + UNDER_T[curTab] + ' » est affiché sous l\'usine.';
+    $('ladWatchBtn').setAttribute('aria-pressed', String(store.get(K_LADWATCH) === '1'));
+    if (act.indexOf('graf') >= 0 || curTab === 'graf') renderGraf();
+    if (act.indexOf('watch') >= 0 || watchInLad || curTab === 'watch') { fillList('dlWatch', watchNames()); renderWatch(); }
+    if (ladShown && !$('ladEdit').hidden) renderLadEd();
+  }
+  const saveUnder = () => store.set(K_UNDER, JSON.stringify(under));
+  ['under1', 'under2'].forEach((sid, k) => $(sid).addEventListener('change', () => {
+    under[k] = Object.prototype.hasOwnProperty.call(UNDER_T, $(sid).value) ? $(sid).value : '';
+    if (under[0] && under[0] === under[1]) under[1 - k] = '';
+    saveUnder(); fillUnder(); placeCards();
+  }));
+  $('awayBack').addEventListener('click', () => { const k = under.indexOf(curTab); if (k >= 0) { under[k] = ''; saveUnder(); fillUnder(); placeCards(); } });
+  $('ladWatchBtn').addEventListener('click', () => { store.set(K_LADWATCH, store.get(K_LADWATCH) === '1' ? '0' : '1'); placeCards(); });
   function setMode(m) {
     ghost = null;
     mode = m;
@@ -2969,7 +2997,7 @@
     if (next === 'panel' && desk.parentNode !== slot) slot.appendChild(desk);
     else if (next !== 'panel' && desk.parentNode === slot) deskHome.parent.insertBefore(desk, deskHome.next);
     slot.hidden = next !== 'panel';
-    layout(); wireKey = ''; window.scrollTo(0, 0);
+    placeCards(); layout(); wireKey = ''; window.scrollTo(0, 0);
   }
   let deskHome = null;
   $('fsScene').addEventListener('click', () => setFull('scene'));
@@ -3055,7 +3083,7 @@
     send(X.var_release, name);
   }
   function wTable() { return watch.tables[watch.cur] || watch.tables[0]; }
-  let wRows = [];
+  let wRows = [], wDrag = -1;
   function renderWatch() {
     const sel = $('wTable'); sel.textContent = '';
     watch.tables.forEach((t, k) => { const o = mk('option', null, t.n); o.value = String(k); sel.appendChild(o); });
@@ -3077,7 +3105,21 @@
       const acts = mk('div', 'wacts'); act.appendChild(acts);
       const x = mk('button', null, '✕'); x.setAttribute('aria-label', 'Retirer ' + r.v + ' de la table');
       x.addEventListener('click', () => { tb.rows.splice(k, 1); saveWatch(); renderWatch(); });
-      del.appendChild(x);
+      const move = (to) => { if (to < 0 || to >= tb.rows.length) return; tb.rows.splice(to, 0, tb.rows.splice(k, 1)[0]); saveWatch(); renderWatch(); };
+      const up = mk('button', null, '↑'), dn = mk('button', null, '↓');
+      up.setAttribute('aria-label', 'Monter ' + r.v); dn.setAttribute('aria-label', 'Descendre ' + r.v);
+      up.disabled = k === 0; dn.disabled = k === tb.rows.length - 1;
+      up.addEventListener('click', () => move(k - 1)); dn.addEventListener('click', () => move(k + 1));
+      const mv = mk('div', 'wmove'); mv.append(up, dn, x); del.appendChild(mv);
+      // À la souris : glisser la ligne par sa poignée ⋮⋮
+      const grip = mk('span', 'wgrip', '⋮⋮'); grip.title = 'Glisser pour déplacer'; grip.setAttribute('aria-hidden', 'true');
+      nm.insertBefore(grip, nm.firstChild);
+      grip.addEventListener('mousedown', () => { tr.draggable = true; });
+      tr.addEventListener('dragstart', (e) => { wDrag = k; tr.classList.add('drag'); try { e.dataTransfer.setData('text/plain', String(k)); e.dataTransfer.effectAllowed = 'move'; } catch (e2) { /* rien */ } });
+      tr.addEventListener('dragend', () => { tr.draggable = false; tr.classList.remove('drag'); wDrag = -1; });
+      tr.addEventListener('dragover', (e) => { if (wDrag < 0) return; e.preventDefault(); tr.classList.add('over'); });
+      tr.addEventListener('dragleave', () => tr.classList.remove('over'));
+      tr.addEventListener('drop', (e) => { e.preventDefault(); tr.classList.remove('over'); const from = wDrag; wDrag = -1; if (from >= 0 && from !== k && from < tb.rows.length) { tb.rows.splice(k, 0, tb.rows.splice(from, 1)[0]); saveWatch(); renderWatch(); } });
       tr.append(nm, fm, val, inp, act, del); body.appendChild(tr);
       wRows.push({ r, val, iv, acts, badge, kind: '' });
     });
@@ -3165,7 +3207,7 @@
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
   started = true;
   setMode('sim');
-  placeWatch();
+  fillUnder(); placeCards();
 
   // ---------- Fenêtre détachée : échanges ----------
   let detWMsg = null, detSeen = -1e9, detWantLad = false, detSentSrc = null, detSentScene = null;

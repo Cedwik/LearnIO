@@ -89,6 +89,15 @@ body.detache.detdesk #fsDeskSlot{display:block}
 .detbar .detst{flex:1 1 auto;min-width:0}
 .detbar .story{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #dRun{border-color:#4ccb7f;color:#4ccb7f;font-weight:700}#dStop{border-color:var(--red);color:var(--red);font-weight:700}
+.under{padding:8px 12px 12px}
+.underbar{gap:8px;align-items:center}
+.under select{min-width:150px}
+#underSlot1>.card,#underSlot2>.card{margin:10px 0 0;border:1px solid var(--line)}
+#underSlot1>.card::before,#underSlot2>.card::before{content:attr(data-titre);display:block;font-weight:700;margin-bottom:6px}
+body.fs-panel .under,body.detache .under{display:none}
+.wtab tr.drag td{opacity:.4}.wtab tr.over td{box-shadow:inset 0 2px 0 var(--amber)}
+.wtab .wmove{display:flex;gap:2px}.wtab .wmove button{min-width:36px;padding:0 6px}
+.wtab .wgrip{cursor:grab;color:var(--mut);padding:0 4px;user-select:none}
 .wtab{border-collapse:collapse;width:100%;min-width:560px}
 #ladWatchSlot>.card{margin:8px 0 0;border:1px solid var(--line)}
 #ladWatchSlot>.card::before{content:"Table de forçage";display:block;font-weight:700;margin-bottom:6px}
@@ -358,6 +367,12 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="row"><button id="applyText">Appliquer ce texte</button><button id="clearAll" class="danger">Tout effacer</button></div>
 </div>
 </div>
+<div class="under" id="under" aria-label="Panneaux sous l'usine">
+<div class="row underbar"><span class="sub">Sous l'usine :</span>
+<select id="under1" aria-label="Premier panneau sous l'usine"></select>
+<select id="under2" aria-label="Deuxième panneau sous l'usine"></select></div>
+<div id="underSlot1"></div><div id="underSlot2"></div>
+</div>
 </section>
 
 <div id="split" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau de droite : glisser, ou flèches gauche et droite" tabindex="0"></div>
@@ -485,6 +500,11 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 </div>
 
+<div class="card" id="tab-away" hidden>
+<p class="sub" id="awayTxt"></p>
+<div class="row"><button id="awayBack">Le ramener ici</button></div>
+</div>
+
 <div class="card" id="tab-watch" hidden>
 <div class="row"><select id="wTable" aria-label="Table affichée"></select><button id="wNew">+ Nouvelle table</button><button id="wRen">Renommer</button><button id="wDel" class="danger">Supprimer</button></div>
 <div class="row" id="wRenRow" hidden><input type="text" id="wRenName" maxlength="30" aria-label="Nom de la table" autocomplete="off"><button id="wRenOk">OK</button></div>
@@ -579,9 +599,12 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li><b>Forcer</b> (entrées et sorties) : la valeur reste imposée jusqu'à « Arrêter ». Un F rouge sur la ligne et la LED FORCE de l'automate le rappellent.</li>
 <li>Variable interne : <b>Modifier</b> l'écrit une seule fois (le programme reprend la main au cycle suivant), <b>Maintenir</b> la réécrit au début de chaque cycle. C'est la grande différence avec le forçage.</li>
 <li>Plusieurs tables, gardées dans ce navigateur et avec vos créations. « Arrêter tous les forçages » remet tout en ordre.</li>
+<li>Les lignes se déplacent avec ↑ et ↓, ou en glissant la poignée ⋮⋮ à la souris.</li>
 <li>Dans l'onglet Ladder, « Table de forçage dessous » affiche la table sous le schéma : on force ou on modifie, et on voit le ladder réagir au-dessus.</li>
 </ul>
 <p>Un capteur optique ou inductif peut aussi se poser sur un <b>ascenseur</b> ou une <b>table tournante</b> : il voit une caisse posée sur la plate-forme. Les capteurs, le laser et la balance ne voient que les caisses de leur étage.</p>
+<h3>Sous l'usine</h3>
+<p>Sous le pupitre, « Sous l'usine » affiche jusqu'à deux panneaux au choix : ladder, table de forçage, GRAFCET, chronogramme ou variables. Pratique sur un grand écran : l'usine, le schéma et les forçages se voient ensemble. L'onglet d'un panneau placé sous l'usine propose de le ramener à droite.</p>
 <h3>Programmer sur un deuxième écran</h3>
 <ul>
 <li><b>⧉ Détacher dans une fenêtre</b> (au-dessus des onglets) ouvre le programme seul dans une autre fenêtre, à mettre en grand ou sur un deuxième écran. L'usine continue de tourner dans la fenêtre principale.</li>
@@ -660,6 +683,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.14.2"></script>
+<script src="app.js?v=0.14.3"></script>
 </body>
 </html>
