@@ -3,7 +3,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.12.1', BUILD = '20/12/2026 00:35'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.12.2', BUILD = '20/12/2026 01:08'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -2063,7 +2063,7 @@
   const SW = '#e6e9ed', LMONO = 'ui-monospace,Menlo,Consolas,monospace';
   function symContact(neg, mark) {
     const g = svg('svg', { width: 84, height: 26, viewBox: '0 0 84 26', 'aria-hidden': 'true' });
-    [[0, 13, 32, 13, 2], [52, 13, 84, 13, 2], [32, 3, 32, 23, 3], [52, 3, 52, 23, 3]].forEach((l) => g.appendChild(svg('line', { x1: l[0], y1: l[1], x2: l[2], y2: l[3], stroke: SW, 'stroke-width': l[4] })));
+    [[0, 13, 32, 13, 2], [52, 13, 84, 13, 2], [32, 3, 32, 23, 3], [52, 3, 52, 23, 3]].forEach((l, j) => g.appendChild(svg('line', { x1: l[0], y1: l[1], x2: l[2], y2: l[3], stroke: SW, 'stroke-width': l[4], class: j ? '' : 'in' })));
     if (neg) g.appendChild(svg('line', { x1: 36, y1: 22, x2: 48, y2: 4, stroke: SW, 'stroke-width': 2 }));
     // Front (P, N) ou comparaison (>, = ...) : la marque au milieu du contact
     if (mark) g.appendChild(svg('text', { x: 42, y: 18, 'text-anchor': 'middle', fill: '#f2b53a', 'font-size': mark.length > 1 ? 11 : 13, 'font-weight': 700, 'font-family': LMONO }, mark));
@@ -2072,11 +2072,11 @@
   function symCoil(t) {
     const g = svg('svg', { width: 110, height: 26, viewBox: '0 0 110 26', 'aria-hidden': 'true' });
     if (BLOCKS.indexOf(t) >= 0) {
-      g.appendChild(svg('line', { x1: 0, y1: 13, x2: 28, y2: 13, stroke: SW, 'stroke-width': 2 })); g.appendChild(svg('line', { x1: 82, y1: 13, x2: 110, y2: 13, stroke: SW, 'stroke-width': 2 }));
+      g.appendChild(svg('line', { x1: 0, y1: 13, x2: 28, y2: 13, stroke: SW, 'stroke-width': 2, class: 'in' })); g.appendChild(svg('line', { x1: 82, y1: 13, x2: 110, y2: 13, stroke: SW, 'stroke-width': 2 }));
       g.appendChild(svg('rect', { x: 28, y: 1.5, width: 54, height: 23, fill: 'none', stroke: SW, 'stroke-width': 2, rx: 3 }));
       g.appendChild(svg('text', { x: 55, y: 18, 'text-anchor': 'middle', fill: SW, 'font-size': 12, 'font-weight': 700, 'font-family': LMONO }, t));
     } else {
-      g.appendChild(svg('line', { x1: 0, y1: 13, x2: 39, y2: 13, stroke: SW, 'stroke-width': 2 })); g.appendChild(svg('line', { x1: 71, y1: 13, x2: 110, y2: 13, stroke: SW, 'stroke-width': 2 }));
+      g.appendChild(svg('line', { x1: 0, y1: 13, x2: 39, y2: 13, stroke: SW, 'stroke-width': 2, class: 'in' })); g.appendChild(svg('line', { x1: 71, y1: 13, x2: 110, y2: 13, stroke: SW, 'stroke-width': 2 }));
       g.appendChild(svg('path', { d: 'M46 3 Q34 13 46 23', fill: 'none', stroke: SW, 'stroke-width': 2.5 })); g.appendChild(svg('path', { d: 'M64 3 Q76 13 64 23', fill: 'none', stroke: SW, 'stroke-width': 2.5 }));
       if (t !== '=') g.appendChild(svg('text', { x: 55, y: 18, 'text-anchor': 'middle', fill: SW, 'font-size': 13, 'font-weight': 700, 'font-family': LMONO }, t));
     }
@@ -2224,7 +2224,7 @@
           r.appendChild(slotEl({ k, b: bi }, ci, false, 'Poser ici : réseau ' + (k + 1) + ', ligne ' + (bi + 1) + ', position ' + (ci + 1)));
           if (!isGrp(x)) { r.appendChild(ctEl(x, { k, b: bi, c: ci })); return; }
           // Groupe de contacts en parallèle au milieu de la ligne
-          const gp = mk('div', 'lgrp');
+          const gp = mk('div', 'lgrp'); gp.dataset.k = k; gp.dataset.b = bi; gp.dataset.c = ci;
           x.par.forEach((pb, gb) => {
             const gr = mk('div', 'lrow lgrow');
             pb.forEach((c, gc) => { gr.appendChild(slotEl({ k, b: bi, c: ci, gb }, gc, false, 'Poser ici, dans le groupe en parallèle')); gr.appendChild(ctEl(c, { k, b: bi, c: ci, gb, gc })); });
@@ -2253,7 +2253,8 @@
       coil.dataset.lk = k;
       coil.append(mk('span', 'mono lnm', (g.coil.n || '?') + (g.coil.t === 'TON' ? ' ' + g.coil.ms + ' ms' : '')), symCoil(g.coil.t));
       coil.addEventListener('click', () => { if (ladSkip) return; if (ladTool && !isCT(ladTool)) ladPut(ladTool, { d: 'coil', k }); else { ladSel = { k, coil: true }; renderLadEd(); } });
-      lr.append(lbr, mk('i', 'lwire'), coil);
+      const lw = mk('i', 'lwire'); lw.dataset.lk = k;
+      lr.append(lbr, lw, coil);
       const sc = mk('div', 'lscroll'); sc.appendChild(lr); card.appendChild(sc);
       if (ladSel && ladSel.k === k) { const ins = ladInspector(k, names); if (ins) card.appendChild(ins); }
       box.appendChild(card);
@@ -2272,7 +2273,7 @@
     if (key !== ladLiveKey) { ladLiveKey = key; const r = ladToScl(); ladLiveOk = mode === 'sim' && !!r.text && r.text === loadedSrc; }
     const live = ladLiveOk && mode === 'sim';
     $('ladLiveNote').hidden = !live;
-    if (!live) { box.querySelectorAll('.lc.on,.lcoil.on').forEach((e) => e.classList.remove('on')); return; }
+    if (!live) { box.querySelectorAll('.on,.pw,.pin').forEach((e) => e.classList.remove('on', 'pw', 'pin')); return; }
     // Valeurs : entrées/sorties de la scène, puis variables internes du programme
     const B2 = {}, N2 = {};
     IO.forEach((d, i) => { if (d.int) N2[d.name] = st[ST.IO + i]; else B2[d.name] = st[ST.IO + i] > 0.5; });
@@ -2285,22 +2286,42 @@
     });
     const num = (v) => (/^-?[0-9]+$/.test(v) ? parseInt(v, 10) : N2[v] || 0);
     const cmpOk = (c) => { const a = num(c.a), b = num(c.b); return c.op === '=' ? a === b : c.op === '<>' ? a !== b : c.op === '<' ? a < b : c.op === '>' ? a > b : c.op === '<=' ? a <= b : a >= b; };
-    box.querySelectorAll('.lc').forEach((el) => {
-      const L = { k: +el.dataset.k, b: +el.dataset.b, c: +el.dataset.c };
-      if (el.dataset.gb != null) { L.gb = +el.dataset.gb; L.gc = +el.dataset.gc; }
-      let c = null; try { c = ladList(L)[ladIdx(L)]; } catch (e) { c = null; }
-      if (!c) return;
-      const pass = c.cmp ? cmpOk(c.cmp) : c.e ? false : (!!B2[c.n]) !== !!c.neg;
-      el.classList.toggle('on', pass);
-    });
-    box.querySelectorAll('.lcoil').forEach((el) => {
-      const g = lad.rungs[+el.dataset.lk]; if (!g) return;
-      el.classList.toggle('on', BLOCKS.indexOf(g.coil.t) >= 0 ? !!B2[g.coil.n + '.Q'] : !!B2[g.coil.n]);
+    // Le courant part du rail de gauche : un fil est vert jusqu'où il arrive (comme en ligne dans TIA Portal).
+    // Nom du contact en vert : sa variable le laisse passer. Symbole en vert : le courant le traverse.
+    const M = new Map(), lkey = (t, d) => [t, d.k, d.b, d.c, d.gb, d.gc, d.i].join('|');
+    box.querySelectorAll('.lslot,.lc,.lgrp').forEach((el) => M.set(lkey(el.classList.contains('lslot') ? 's' : el.classList.contains('lc') ? 'c' : 'g', el.dataset), el));
+    const at = (t, k, b, c, gb, gc, i) => M.get(lkey(t, { k, b, c, gb, gc, i }));
+    const put = (el, cls, v) => { if (el) el.classList.toggle(cls, !!v); };
+    const passOf = (c) => (c.cmp ? cmpOk(c.cmp) : c.e ? false : (!!B2[c.n]) !== !!c.neg);
+    const contact = (el, c, p) => { const ok = passOf(c); put(el, 'on', ok); put(el, 'pin', p); put(el, 'pw', p && ok); return p && ok; };
+    lad.rungs.forEach((g, k) => {
+      let rp = false;
+      g.br.forEach((row, bi) => {
+        let p = true;
+        row.forEach((x, ci) => {
+          put(at('s', k, bi, undefined, undefined, undefined, ci), 'pw', p);
+          if (!isGrp(x)) { p = contact(at('c', k, bi, ci), x, p); return; }
+          const gp = at('g', k, bi, ci); let o = false;
+          x.par.forEach((pb, gb) => {
+            let q = p;
+            pb.forEach((c, gc) => { put(at('s', k, bi, ci, gb, undefined, gc), 'pw', q); q = contact(at('c', k, bi, ci, gb, gc), c, q); });
+            put(at('s', k, bi, ci, gb, undefined, pb.length), 'pw', q); o = o || q;
+          });
+          if (gp) { put(gp.querySelector(':scope > .lvj.l'), 'pw', p); put(gp.querySelector(':scope > .lvj.r'), 'pw', o); }
+          p = o;
+        });
+        put(at('s', k, bi, undefined, undefined, undefined, row.length), 'pw', p);
+        rp = rp || p;
+      });
+      const lw = box.querySelector('.lwire[data-lk="' + k + '"]');
+      if (lw) { put(lw, 'pw', rp); put(lw.parentNode.querySelector('.lbr > .ljoin'), 'pw', rp); }
+      const coil = box.querySelector('.lcoil[data-lk="' + k + '"]');
+      if (coil) { put(coil, 'pin', rp); put(coil, 'on', BLOCKS.indexOf(g.coil.t) >= 0 ? !!B2[g.coil.n + '.Q'] : !!B2[g.coil.n]); }
     });
   }
-  // Les traits verticaux relient le fil de la première ligne à celui de la dernière (fil à 52 px du haut d'une ligne).
+  // Les traits verticaux relient le fil de la première ligne à celui de la dernière (fil de 50 à 52 px du haut d'une ligne).
   function ladJoins(card) {
-    const span = (el, rows) => { if (rows.length < 2) { el.style.display = 'none'; return; } const t = rows[0].offsetTop + 51; el.style.top = t + 'px'; el.style.height = (rows[rows.length - 1].offsetTop + 53 - t) + 'px'; el.style.bottom = 'auto'; };
+    const span = (el, rows) => { if (rows.length < 2) { el.style.display = 'none'; return; } const t = rows[0].offsetTop + 50; el.style.top = t + 'px'; el.style.height = (rows[rows.length - 1].offsetTop + 52 - t) + 'px'; el.style.bottom = 'auto'; };
     card.querySelectorAll('.lbr').forEach((lb) => { const j = lb.querySelector(':scope > .ljoin'); if (j) span(j, [...lb.querySelectorAll(':scope > .lrow')]); });
     card.querySelectorAll('.lgrp').forEach((gp) => { const rows = [...gp.querySelectorAll(':scope > .lgrow')]; gp.querySelectorAll(':scope > .lvj').forEach((v) => span(v, rows)); });
   }

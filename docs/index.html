@@ -201,11 +201,13 @@ input.ltitle:focus{background:#0f1216;border-color:var(--line);border-radius:8px
 .lcoil{width:110px}
 .lnm{font-size:12px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 4px}
 .lc.bad .lnm,.lcoil.bad .lnm{color:var(--red)}
-.lc.on svg line,.lc.on svg path,.lcoil.on svg line,.lcoil.on svg path,.lcoil.on svg rect{stroke:#4ccb7f}
+.lc.pw svg line,.lc.pw svg path,.lc.pin svg line.in,.lcoil.on svg line,.lcoil.on svg path,.lcoil.on svg rect,.lcoil.pin svg line.in{stroke:#4ccb7f}
+.lslot.pw{background-image:linear-gradient(#4ccb7f,#4ccb7f)}
+.lwire.pw,.ljoin.pw,.lvj.pw{background:#4ccb7f}
 .lc.on .lnm,.lcoil.on .lnm{color:#4ccb7f}
 .lc.sel,.lcoil.sel{outline:2px solid var(--amber);outline-offset:-2px;background:#2b2718}
-.lwire{flex:1 1 20px;min-width:20px;height:2px;margin-top:51px;background:var(--txt)}
-.ljoin{position:absolute;right:0;top:51px;width:2px;background:var(--txt)}
+.lwire{flex:1 1 20px;min-width:20px;height:2px;margin-top:50px;background:var(--txt)}
+.ljoin{position:absolute;right:0;top:50px;width:2px;background:var(--txt)}
 .lnewbr{height:44px;min-height:0;margin:4px 8px 4px 16px;border-style:dashed;color:var(--mut);font-size:12px;align-self:flex-start}
 .lnew{border-style:dashed;color:var(--mut);min-height:56px}
 /* Les cibles s'élargissent par-dessus leurs voisins sans rien déplacer : ce qu'on vise ne bouge pas quand on commence à glisser. */
@@ -582,6 +584,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </section>
 </div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.12.1"></script>
+<script src="app.js?v=0.12.2"></script>
 </body>
 </html>
