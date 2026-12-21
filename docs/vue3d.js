@@ -70,7 +70,7 @@ function setup() {
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft n'existe plus dans cette version de three.js
   host.appendChild(renderer.domElement);
   layer = document.createElement('div'); layer.className = 'l3d'; layer.setAttribute('aria-hidden', 'true'); host.appendChild(layer);
   renderer.domElement.setAttribute('aria-label', "Vue 3D de l'usine");
@@ -96,13 +96,117 @@ function setup() {
   // Un clic (ou un toucher) sans glisser sur une pièce ouvre sa fiche ; glisser fait tourner la vue.
   card = document.createElement('div'); card.className = 'pick3d'; card.hidden = true; host.appendChild(card);
   let down = null;
-  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; if (editing()) edDown(e); });
+  renderer.domElement.addEventListener('pointermove', (e) => { if (editing()) edMove(e); });
   renderer.domElement.addEventListener('pointerup', (e) => {
+    if (editing()) { edUp(e); down = null; return; }
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), long = performance.now() - down.t;
     down = null;
     if (moved < 8 && long < 500) pick(e.clientX, e.clientY);
   });
+  renderer.domElement.addEventListener('pointercancel', () => { ed = null; touches.clear(); });
+  renderer.domElement.addEventListener('pointerleave', () => { if (!ed) showMarks([]); });
+  renderer.domElement.addEventListener('contextmenu', (e) => { if (editing()) e.preventDefault(); });
+  marks = new THREE.Group(); scene3.add(marks);
+  // Position à l'écran du centre d'une case, à la hauteur y (sert aux essais automatiques)
+  host.learnioPos3d = (x, y, h) => {
+    const sc = api.scene, r = renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector3(x + 0.5 - sc.w / 2, h || 0, y + 0.5 - sc.h / 2).project(camera);
+    return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
+  };
+}
+
+// ---------- Modifier l'usine en 3D ----------
+// Mêmes outils et mêmes règles qu'en 2D : la vue 3D trouve la case visée et demande au site de faire le reste
+// (le cœur revérifie chaque modification). Clic gauche ou un doigt : l'outil ; clic droit ou deux doigts : la vue.
+let marks = null, ed = null, camMode = '';
+const touches = new Map();
+const editing = () => !!(api && api.editing && api.editing());
+const PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+// Case visée : la pièce touchée par le rayon (convoyeur en hauteur, rayonnage...), sinon la case du sol.
+function cellAt(e) {
+  const r = renderer.domElement.getBoundingClientRect(), sc = api.scene;
+  P2.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(P2, camera);
+  for (const h of ray.intersectObjects(root.children, true)) {
+    let o = h.object;
+    while (o && o !== root && o.userData.part == null) o = o.parent;
+    if (o && o !== root && o.userData.part != null) { const p = sc.parts[o.userData.part]; if (p && p.x != null) return { x: p.x, y: p.y }; }
+  }
+  const pt = ray.ray.intersectPlane(PLANE, V3);
+  if (!pt) return null;
+  const x = Math.floor(pt.x + sc.w / 2), y = Math.floor(pt.z + sc.h / 2);
+  return x < 0 || y < 0 || x >= sc.w || y >= sc.h ? null : { x, y };
+}
+// Repères posés sur les cases : aperçu (vert : possible, rouge : refusé) et sélection (jaune).
+const MK = {};
+function markMat(c) { return MK[c] || (MK[c] = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, depthWrite: false })); }
+function showMarks(list) {
+  marks.clear();
+  const sc = api.scene;
+  for (const m of list) {
+    const o = new THREE.Mesh(geoBox(0.96, m.h || 0.06, 0.96), markMat(m.c)); o.position.set(m.x + 0.5 - sc.w / 2, (m.h || 0.06) / 2 + 0.01, m.y + 0.5 - sc.h / 2); marks.add(o);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(geoBox(0.98, m.h || 0.06, 0.98)), new THREE.LineBasicMaterial({ color: m.c })); e.position.copy(o.position); marks.add(e);
+  }
+}
+const same = (a, b) => a && b && a.x === b.x && a.y === b.y;
+function hoverMarks(c) {
+  const sel = api.selected().map((i) => api.scene.parts[i]).filter((p) => p && p.x != null).map((p) => ({ x: p.x, y: p.y, c: 0xf2c200, h: 0.08 }));
+  const t = api.tool();
+  if (c && t !== 'sel' && t !== 'move') { const pv = api.preview(c); sel.push({ x: c.x, y: c.y, c: pv && pv.ok ? 0x4ccb7f : 0xff6b5e, h: t === 'erase' ? 0.06 : 0.7 }); }
+  showMarks(sel);
+}
+function edDown(e) {
+  touches.set(e.pointerId, true);
+  if (touches.size > 1 || (e.pointerType === 'mouse' && e.button !== 0)) { ed = null; hoverMarks(null); return; } // deux doigts ou clic droit : la vue
+  const c = cellAt(e);
+  if (!c) { ed = null; return; }
+  const t = api.tool();
+  ed = { c, last: c, x: e.clientX, y: e.clientY, moved: false, painted: false, grab: null, dx: 0, dy: 0, touch: e.pointerType !== 'mouse' };
+  if (t === 'sel') { const before = api.selected().join(','); ed.grab = api.grabAt(c); ed.fresh = api.selected().join(',') !== before; } // pièce prise : déjà choisie
+  else if (!ed.touch) { api.tap(c, false, null); ed.painted = true; } // à la souris, l'outil agit tout de suite (comme en 2D)
+  hoverMarks(c);
+}
+function edMove(e) {
+  if (!ed) { if (e.pointerType === 'mouse' && e.buttons === 0) hoverMarks(cellAt(e)); return; }
+  if (touches.size > 1) { ed = null; return; }
+  if (Math.hypot(e.clientX - ed.x, e.clientY - ed.y) > 8) ed.moved = true;
+  const c = cellAt(e);
+  if (!c || same(c, ed.last)) return;
+  if (ed.grab) { // déplacer la sélection : aperçu des cases d'arrivée
+    ed.dx = c.x - ed.c.x; ed.dy = c.y - ed.c.y; ed.last = c;
+    const pl = api.movePlan(ed.grab, ed.dx, ed.dy);
+    showMarks(pl.cells.map(([x, y]) => ({ x, y, c: pl.ok ? 0x4ccb7f : 0xff6b5e, h: 0.5 })));
+    return;
+  }
+  if (api.paints()) { // convoyeur ou gomme : on trace en glissant
+    if (!ed.painted) { api.tap(ed.c, false, null); ed.painted = true; }
+    api.tap(c, true, ed.last); ed.last = c; hoverMarks(c);
+  }
+}
+function edUp(e) {
+  touches.delete(e.pointerId);
+  const g = ed; ed = null;
+  if (!g) return;
+  if (g.grab && (g.dx || g.dy)) api.move(g.grab, g.dx, g.dy);
+  else if (!g.moved && !g.painted && !g.fresh) api.tap(g.c, false, null); // un toucher : l'outil, ou la pièce suivante de la case
+  hoverMarks(e.pointerType === 'mouse' ? cellAt(e) : null);
+}
+// Boutons de la souris et gestes selon le mode : en Édition, le clic gauche et un doigt servent aux outils.
+function syncControls() {
+  const m = editing() ? 'edit' : 'view';
+  if (m === camMode) return;
+  camMode = m;
+  if (m === 'edit') {
+    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+    controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    showCard(-1);
+  } else {
+    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+    showMarks([]);
+  }
 }
 
 // Pièce sous le doigt : la première pièce touchée par le rayon (les caisses n'en sont pas).
@@ -585,7 +689,8 @@ function placeTags() {
 function loop() {
   if (!running) return;
   const k = api.sceneKey();
-  if (k !== key) { key = k; build(); if (picked >= 0) fillCard(); }
+  if (k !== key) { key = k; build(); if (picked >= 0) fillCard(); if (camMode === 'edit' && !ed) hoverMarks(null); }
+  syncControls();
   update(); controls.update(); renderer.render(scene3, camera); placeTags();
   if (picked >= 0) { const now = performance.now(); if (now - pickAt > 200) { pickAt = now; fillCard(); } }
   raf = requestAnimationFrame(loop);

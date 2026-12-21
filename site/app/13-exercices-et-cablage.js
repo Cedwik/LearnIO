@@ -194,9 +194,8 @@
   function setMode(m) {
     ghost = null;
     mode = m;
-    if (m === 'edit') set3d(false);
-    setFlat(flatPref(m));
-    $('v3d').disabled = m === 'edit';
+    if (!v3dOn) setFlat(flatPref(m)); // la vue 3D reste ouverte : on peut aussi modifier l'usine en 3D
+    if (v3dOn) $('viewHint').textContent = m === 'edit' ? HINT_3D_EDIT : HINT_3D;
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
     $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
     if (started) layout();

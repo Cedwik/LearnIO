@@ -5,6 +5,19 @@
     beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
     // Virage : +1 ou -1 (côté d'où arrivent les caisses), 0 pour une case droite. Même règle que le cœur.
     curve: (x, y) => curveAt[y * scene.w + x] || 0,
+    // Modifier en 3D : la vue 3D vise une case, le site applique l'outil avec les mêmes règles qu'en 2D.
+    editing: () => mode === 'edit', tool: () => tool, paints: () => paints(), preview: (c) => preview(c), selected: () => selection(),
+    tap: (c, dragging, from) => { applyTool(c, dragging, from); return true; },
+    // Glisser avec « Sélection » : la sélection si la case en fait partie, sinon la pièce de la case (elle devient la sélection).
+    grabAt: (c) => {
+      const cur = selection();
+      if (cur.some((i) => scene.parts[i].x === c.x && scene.parts[i].y === c.y)) return withRiders(cur);
+      const g = c.y * scene.w + c.x, i = grid[g] >= 0 ? grid[g] : [stopAt[g], vfdAt[g], markAt[g]].concat(sensAt[g]).find((k) => k >= 0);
+      if (i == null || i < 0) return null;
+      setSelection([i]); return withRiders([i]);
+    },
+    movePlan: (list, dx, dy) => { const pl = movePlan(list, dx, dy); return { ok: pl.ok, cells: pl.specs.map((sp) => [sp.x, sp.y]) }; },
+    move: (list, dx, dy) => doMove(list, dx, dy),
     // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
     describe: (i) => {
       const p = scene.parts[i];
@@ -36,15 +49,17 @@
       v3dOn = true; cv.hidden = true; $('scene3d').hidden = false; size3d();
       await v3d.start(api3d, $('scene3d'));
       for (const id of ['zOut', 'zIn', 'rotL', 'rotR']) $(id).hidden = true;
-      $('viewHint').textContent = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Les modifications de l\'usine se font en vue 2D.';
+      $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
       b.setAttribute('aria-pressed', 'true'); b.textContent = 'Vue 2D';
     } catch (e) {
       v3dOn = false; $('scene3d').hidden = true; cv.hidden = false;
       $('viewInfo').textContent = 'La vue 3D n\'a pas pu s\'ouvrir : ' + (e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue');
       b.textContent = 'Vue 3D';
-    } finally { v3dBusy = false; b.disabled = mode === 'edit'; }
+    } finally { v3dBusy = false; b.disabled = false; }
   }
   const HINT_2D = $('viewHint').textContent;
+  const HINT_3D = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Touchez une pièce pour voir ses signaux.';
+  const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi ; avec « Sélection », glissez une pièce pour la déplacer. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
   $('v3d').addEventListener('click', () => set3d(!v3dOn));
   cv.addEventListener('wheel', (ev) => { ev.preventDefault(); const l = local(ev); zoomAt(l[0], l[1], cam.zoom * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)); }, { passive: false });
 
