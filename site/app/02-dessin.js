@@ -131,6 +131,58 @@
     valve(cx + 0.62, cy, 0.25, v.vout);
     if (v.hasPump) box3(cx + 0.66, cy - 0.32, cx + 0.92, cy - 0.12, 0, 0.36, v.pump ? ['#4ccb7f', '#2f9c5e', '#237a48'] : ['#66727f', '#4a5564', '#3d4754']);
   }
+  // Colonne lumineuse : v = { r, o, g, s } (allumés) ou null pour l'aperçu.
+  function drawLight(x, y, v, bad) {
+    const cx = x + 0.5, cy = y + 0.5, e = 0.09;
+    box3(cx - 0.18, cy - 0.18, cx + 0.18, cy + 0.18, 0, 0.12, bad ? ['#ff6b5e', '#c0443a', '#99352d'] : ['#3d4754', '#2f3742', '#262d36']);
+    seg([cx, cy, 0.1], [cx, cy, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3);
+    const segs = [['g', 1.5, ['#4ccb7f', '#2f9c5e', '#237a48'], ['#24412f', '#1c3324', '#16281d']], ['o', 1.8, ['#f2a23a', '#c27e22', '#9c651a'], ['#4a3a20', '#3a2e19', '#2e2414']], ['r', 2.1, ['#ff6b5e', '#c0443a', '#99352d'], ['#4a2522', '#3a1d1a', '#2e1715']]];
+    for (const [k, z, on, off] of segs) box3(cx - e, cy - e, cx + e, cy + e, z, z + 0.28, (v ? v[k] : true) ? on : off);
+    box3(cx - e, cy - e, cx + e, cy + e, 2.4, 2.55, v && v.s ? ['#e6e9ed', '#aab4c0', '#8f9aa7'] : ['#2b3138', '#22272d', '#1b1f24']); // sonnerie
+  }
+  // Décor : barrière, rayonnage, armoire, cône. Le marquage au sol est dessiné avec le sol (drawMark).
+  function drawDeco(p, bad) {
+    const x = p.x, y = p.y, cx = x + 0.5, cy = y + 0.5, d = DV[p.d] || DV.E, q = [-d[1], d[0]];
+    const tint = (c) => (bad ? ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'] : c);
+    const k = p.kind;
+    if (k === 'barriere') { // le long du bord de la case, du côté de la direction
+      const ex = cx + d[0] * 0.45, ey = cy + d[1] * 0.45, A = [ex - q[0] * 0.5, ey - q[1] * 0.5], B = [ex + q[0] * 0.5, ey + q[1] * 0.5];
+      for (const t of [0, 0.5, 1]) { const px = A[0] + (B[0] - A[0]) * t, py = A[1] + (B[1] - A[1]) * t; seg([px, py, 0], [px, py, 1.15], bad ? '#ff6b5e' : '#3d4754', 3); }
+      for (const z of [0.55, 1.1]) seg([A[0], A[1], z], [B[0], B[1], z], bad ? '#ff6b5e' : '#f2c200', 3);
+    } else if (k === 'rayonnage') { // étagères le long du côté opposé à la direction
+      const bx = cx - d[0] * 0.2, by = cy - d[1] * 0.2, hx = Math.abs(q[0]) * 0.46 + Math.abs(d[0]) * 0.25, hy = Math.abs(q[1]) * 0.46 + Math.abs(d[1]) * 0.25;
+      for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) seg([bx + sa * hx, by + sb * hy, 0], [bx + sa * hx, by + sb * hy, 2.6], bad ? '#ff6b5e' : '#3f7fc4', 3);
+      for (const z of [0.25, 1.2, 1.9, 2.55]) {
+        quad([[bx - hx, by - hy, z], [bx + hx, by - hy, z], [bx + hx, by + hy, z], [bx - hx, by + hy, z]], bad ? 'rgba(255,107,94,.3)' : '#8a6634', bad ? '#ff6b5e' : '#f2a23a');
+        if (z < 2.5) box3(bx - hx * 0.5, by - hy * 0.5, bx + hx * 0.2, by + hy * 0.2, z, z + 0.4, tint(C_BOX[0]));
+      }
+    } else if (k === 'armoire') {
+      const bx = cx - d[0] * 0.25, by = cy - d[1] * 0.25, hx = Math.abs(q[0]) * 0.35 + Math.abs(d[0]) * 0.18, hy = Math.abs(q[1]) * 0.35 + Math.abs(d[1]) * 0.18;
+      box3(bx - hx, by - hy, bx + hx, by + hy, 0, 2.0, tint(['#b9c2cc', '#8f9aa7', '#7d8793', '#5f6873']));
+      const fx = bx + d[0] * (Math.abs(d[0]) * 0.18 + Math.abs(d[1]) * 0.18) + d[0] * 0.01, fy = by + d[1] * 0.19;
+      seg([fx + q[0] * 0.2, fy + q[1] * 0.2, 1.0], [fx + q[0] * 0.2, fy + q[1] * 0.2, 1.3], '#2b3138', 3); // poignée
+    } else { // cône de signalisation
+      box3(cx - 0.16, cy - 0.16, cx + 0.16, cy + 0.16, 0, 0.05, tint(['#2b3138', '#22272d', '#1b1f24']));
+      seg([cx, cy, 0.05], [cx, cy, 0.85], bad ? '#ff6b5e' : '#ff7a1a', 9);
+      seg([cx, cy, 0.45], [cx, cy, 0.58], '#e6e9ed', 9);
+    }
+  }
+  // Marquage au sol : bandes jaunes en biais, dans le sens de la direction.
+  function drawMark(p) {
+    const x = p.x, y = p.y, flip = p.d === 'S' || p.d === 'N';
+    quad([[x + 0.03, y + 0.03, 0], [x + 0.97, y + 0.03, 0], [x + 0.97, y + 0.97, 0], [x + 0.03, y + 0.97, 0]], '#2a2716', '#f2c200');
+    for (let t = 0.3; t < 2; t += 0.35) {
+      const a0 = Math.max(0, t - 1), a1 = Math.min(1, t);
+      const A = [a0, t - a0], B = [a1, t - a1];
+      const m = (u) => [x + 0.06 + 0.88 * (flip ? 1 - u[0] : u[0]), y + 0.06 + 0.88 * u[1], 0]; // à l'intérieur du cadre
+      seg(m(A), m(B), '#f2c200', 3);
+    }
+  }
+  // Convoyeur en virage : bord intérieur et extérieur en quart de cercle, lattes qui suivent le virage.
+  function curvePt(p, cvs, r, th, z) {
+    const d = DV[p.d], a = 0.5 - r * Math.cos(th), l = cvs * (0.5 - r * Math.sin(th));
+    return [p.x + 0.5 + a * d[0] - l * d[1], p.y + 0.5 + a * d[1] + l * d[0], z];
+  }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
   const C_BODY = ['#66727f', '#4a5564', '#3d4754'];
@@ -153,8 +205,10 @@
     for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
 
     const labels = [], B = [];
+    // Marquages au sol, sous tout le reste
+    parts.forEach((p) => { if (isMark(p)) drawMark(p); });
     // Couche du sol : dans l'ordre de profondeur
-    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd');
+    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd' && !isMark(parts[i]));
     floorParts.sort((a, b) => dk(parts[a].x + 0.5, parts[a].y + 0.5) - dk(parts[b].x + 0.5, parts[b].y + 0.5));
     let kPush = 0, kBin = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
     const pushIdx = {}, binIdx = {}, tankIdx = {}, liftIdx = {}, turnIdx = {}, palIdx = {};
@@ -164,28 +218,42 @@
       if (p.t === 'conv') {
         const d = DV[p.d], q = [-d[1], d[0]], run = runOf[y * w + x];
         const mi = ioIndex(parts[headOf[y * w + x]] ? parts[headOf[y * w + x]].name : '');
-        if (p.up) { // en hauteur : quatre pieds, puis la bande un étage plus haut
-          for (const [a2, b2] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + UPZ - 0.3], '#5f6873', 3);
-          ZOFF = UPZ;
+        const lv = lvlOf(p), cvs = curveAt[y * w + x];
+        if (lv) { // en hauteur : quatre pieds, puis la bande un, deux ou trois étages plus haut
+          for (const [a2, b2] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + lv * UPZ - 0.3], '#5f6873', 3);
+          ZOFF = lv * UPZ;
         }
-        box3(x, y, x + 1, y + 1, p.up ? 0.7 : 0, 1, C_CONV);
+        box3(x, y, x + 1, y + 1, lv ? 0.7 : 0, 1, C_CONV);
         const col = runSpeed(run) > 0.01 ? '#b98a2c' : '#465160';
-        if (p.rol) { // rouleaux : 4 rouleaux fixes qui s'allument quand le tronçon tourne
+        if (cvs) { // virage : quart de cercle autour du coin intérieur
+          const N = 8, arc = (r) => { for (let k = 0; k < N; k++) seg(curvePt(p, cvs, r, k / N * Math.PI / 2, 1), curvePt(p, cvs, r, (k + 1) / N * Math.PI / 2, 1), '#8f9aa7', 1.5); };
+          arc(0.2); arc(0.8);
+          for (let s = 0; s < 2; s++) { const th = (((phase[run] || 0) + s * 0.5) % 1) * Math.PI / 2; seg(curvePt(p, cvs, 0.24, th, 1), curvePt(p, cvs, 0.76, th, 1), col, 2.5); }
+          if (edit) { const m = curvePt(p, cvs, 0.5, Math.PI / 4, 1), t = [Math.SQRT1_2 * d[0] - (-cvs * Math.SQRT1_2) * d[1], Math.SQRT1_2 * d[1] + (-cvs * Math.SQRT1_2) * d[0]]; chevron(m[0], m[1], 1, t, '#e6e9ed'); }
+        } else if (p.rol) { // rouleaux : 4 rouleaux fixes qui s'allument quand le tronçon tourne
           for (let s = 0; s < 4; s++) { const a = -0.375 + s * 0.25, px = cx + d[0] * a, py = cy + d[1] * a; seg([px - q[0] * 0.44, py - q[1] * 0.44, 1], [px + q[0] * 0.44, py + q[1] * 0.44, 1], col === '#465160' ? '#8f9aa7' : col, 4); }
         } else for (let s = 0; s < 2; s++) {
           const a = (((phase[run] || 0) + s * 0.5) % 1) - 0.5;
           const px = cx + d[0] * a, py = cy + d[1] * a;
           seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
         }
-        if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
+        if (edit && !cvs) chevron(cx, cy, 1, d, '#e6e9ed');
         if (headOf[y * w + x] === i && p.name) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi), flat: true }); }
         ZOFF = 0;
       } else if (p.t === 'lift') {
-        const k = liftIdx[i], pos = st[ST.LIFTS + k] || 0, d = DV[p.d], deck = 1 + pos * UPZ;
-        for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + UPZ + 0.25], '#7d8793', 3);
+        const k = liftIdx[i], pos = st[ST.LIFTS + k] || 0, d = DV[p.d], deck = 1 + pos * UPZ, top = (p.floors || 2) - 1;
+        for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + top * UPZ + 0.25], '#7d8793', 3);
         const on = ioOn(ioIndex(p.name + '_M'));
         B.push({ k: dk(cx, cy) - 0.3, f: () => { box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, deck - 0.12, deck, on ? ['#b98a2c', '#8a6a24', '#6d541d', '#e6e9ed'] : C_CONV); chevron(cx, cy, deck, d, '#e6e9ed'); } });
-        labels.push({ t: p.name + (pos <= 0.001 ? ' bas' : pos >= 0.999 ? ' haut' : ' …'), p: P(cx, cy, 1 + UPZ + 0.5), on: pos > 0.001 && pos < 0.999 });
+        const atLvl = Math.abs(pos - Math.round(pos)) <= 0.02;
+        labels.push({ t: p.name + (!atLvl ? ' …' : top === 1 ? (pos < 0.5 ? ' bas' : ' haut') : ' étage ' + Math.round(pos)), p: P(cx, cy, 1 + top * UPZ + 0.5), on: !atLvl });
+      } else if (p.t === 'light') {
+        const on = (s2) => ioOn(ioIndex(p.name + s2));
+        const v = { r: on('_R'), o: on('_O'), g: on('_V'), s: on('_S') };
+        B.push({ k: dk(cx, cy) + 0.1, f: () => drawLight(x, y, v, false) });
+        labels.push({ t: p.name + (v.s ? ' ♪' : ''), p: P(cx, cy, 2.95), on: v.r || v.o || v.g || v.s, bad: v.r });
+      } else if (p.t === 'deco') {
+        B.push({ k: dk(cx, cy) + 0.1, f: () => drawDeco(p, false) });
       } else if (p.t === 'turn') {
         const k = turnIdx[i], a = st[ST.TURNS + k] || 0, ang = a * Math.PI / 2, d0 = DV[p.d];
         const d = [d0[0] * Math.cos(ang) - d0[1] * Math.sin(ang), d0[0] * Math.sin(ang) + d0[1] * Math.cos(ang)];
@@ -251,7 +319,7 @@
       const hi = grid[p.y * w + p.x], host = parts[hi];
       const mach = !!host && p.t === 'sens' && (host.t === 'lift' || host.t === 'turn');
       if (!host || (host.t !== 'conv' && !mach)) return;
-      const dz = host.t === 'lift' ? (st[ST.LIFTS + liftIdx[hi]] || 0) * UPZ : host.up ? UPZ : 0, B0 = B.length, L0 = labels.length;
+      const dz = host.t === 'lift' ? (st[ST.LIFTS + liftIdx[hi]] || 0) * UPZ : lvlOf(host) * UPZ, B0 = B.length, L0 = labels.length;
       ZOFF = dz;
       overlay(p, host);
       ZOFF = 0;
@@ -388,7 +456,8 @@
     const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g], host = fp >= 0 ? parts[fp] : null, belt = !!host && host.t === 'conv';
     const r = { ok: false, t: tool, x: c.x, y: c.y, d: toolDir, host: belt ? host : null, lvl: 'bas' };
     if (tool === 'conv') r.ok = !host || belt;
-    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal') r.ok = !host;
+    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal' || tool === 'light') r.ok = !host;
+    else if (tool === 'deco') { r.kind = decoKind; r.ok = decoKind === 'marquage' ? markAt[g] < 0 : !host; }
     else if (tool === 'bal' || tool === 'code') r.ok = belt && !sensAt[g].length;
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
@@ -401,14 +470,16 @@
       const lvl = LEVELS.find((l) => !cells.some((i) => (parts[i].lvl || 'bas') === l));
       r.ok = !!lvl && !(cells.length && (tool === 'las' || parts[cells[0]].kind === 'las'));
       r.lvl = lvl || 'haut';
-    } else if (tool === 'erase') { r.ok = fp >= 0 || sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0; }
+    } else if (tool === 'erase') { r.ok = fp >= 0 || sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0 || markAt[g] >= 0; }
     return r;
   }
   // Dessine une pièce en transparence. spec : { t, x, y, d, lvl } ; hostD : direction du convoyeur porteur (capteurs, butées, variateurs).
   function drawShape(sp, bad, hostD) {
     const x = sp.x, y = sp.y, cx = x + 0.5, cy = y + 0.5, red = ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'];
     const col = (good) => (bad ? red : good), t = sp.t === 'sens' ? sp.kind : sp.t;
-    if (t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
+    if (t === 'light') drawLight(x, y, null, bad);
+    else if (t === 'deco') { if (sp.kind === 'marquage') { drawMark(sp); if (bad) cellFrame(x, y, true, true); } else drawDeco(sp, bad); }
+    else if (t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[sp.d], '#e6e9ed'); }
     else if (t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
     else if (t === 'tank') drawTank(x, y, 0.5, null, bad);
@@ -446,7 +517,7 @@
     cellFrame(c.x, c.y, !p.ok, true);
     if (p.t === 'erase') return;
     ctx.globalAlpha = 0.65;
-    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
+    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t === 'deco' ? p.kind : p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
     ctx.globalAlpha = 1;
   }
   // Un groupe de pièces (déplacement ou collage) : plan = { specs, ok } ; chaque spec a sa case d'arrivée.

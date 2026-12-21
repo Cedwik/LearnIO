@@ -4,8 +4,8 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
@@ -16,16 +16,22 @@
   const DLBL = { E: '→ est', S: '↓ sud', O: '← ouest', N: '↑ nord' };
   let scene = { w: 12, h: 8, parts: [] };
   let IO = [];           // entrées/sorties données par le cœur
-  let grid = [], sensAt = [], stopAt = [], vfdAt = [], runOf = [], headOf = [];
+  let grid = [], sensAt = [], stopAt = [], vfdAt = [], runOf = [], headOf = [], markAt = [], curveAt = [];
+  const DECOS = ['barriere', 'rayonnage', 'armoire', 'cone', 'marquage'];
+  // Étage d'un convoyeur (anciennes données : vrai = étage 1).
+  const lvlOf = (p) => (p.up === true ? 1 : Math.max(0, Math.min(3, p.up | 0)));
   let runIo = []; // par tronçon : { i : entrée/sortie qui donne sa vitesse, drive : vrai si c'est un variateur }
   let nRuns = 0, phase = [];
 
   function toText(sc) {
     const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
     for (const p of sc.parts) {
-      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (p.up ? ' haut' : ''));
+      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (lvlOf(p) === 1 ? ' haut' : lvlOf(p) > 1 ? ' etage' + lvlOf(p) : ''));
       else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : ''));
-      else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
+      else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
+      else if (p.t === 'light') L.push('light ' + p.x + ' ' + p.y + ' ' + p.name);
+      else if (p.t === 'deco') L.push('deco ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.d);
+      else if (p.t === 'aru') L.push('aru ' + p.name);
       else if (p.t === 'pal') L.push('pal ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
@@ -50,8 +56,10 @@
       if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
       else if (t[0] === 'conv') {
         // Dans l'ordre, comme le cœur : un mot-clé déjà lu redevient un nom (« rouleaux rouleaux »).
-        const p = { t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), rol: false, up: false };
-        for (const v of t.slice(4)) { if (v === 'rouleaux' && !p.rol) p.rol = true; else if (v === 'haut' && !p.up) p.up = true; else if (!p.name) p.name = U(v); }
+        // up : étage (0 au sol, 1 à 3)
+        const p = { t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), rol: false, up: 0 };
+        const LV = { haut: 1, etage1: 1, etage2: 2, etage3: 3 };
+        for (const v of t.slice(4)) { if (v === 'rouleaux' && !p.rol) p.rol = true; else if (LV[v] && !p.up) p.up = LV[v]; else if (!p.name) p.name = U(v); }
         sc.parts.push(p);
       }
       else if (t[0] === 'src') {
@@ -64,7 +72,10 @@
         }
         sc.parts.push(p);
       }
-      else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
+      else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push(Object.assign({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) }, t[0] === 'lift' ? { floors: t[5] === 'etages' ? Math.max(2, Math.min(4, n(t[6]))) : 2 } : {}));
+      else if (t[0] === 'light') sc.parts.push({ t: 'light', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
+      else if (t[0] === 'deco') sc.parts.push({ t: 'deco', x: n(t[1]), y: n(t[2]), kind: DECOS.indexOf(t[3]) >= 0 ? t[3] : 'cone', d: D(t[4]) });
+      else if (t[0] === 'aru') sc.parts.push({ t: 'aru', name: U(t[1]) });
       else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
@@ -80,13 +91,28 @@
   function indexScene() {
     const { w, h, parts } = scene, N = w * h;
     grid = new Array(N).fill(-1); sensAt = Array.from({ length: N }, () => []); stopAt = new Array(N).fill(-1); vfdAt = new Array(N).fill(-1);
-    runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1);
+    runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1); markAt = new Array(N).fill(-1); curveAt = new Array(N).fill(0);
     parts.forEach((p, i) => {
       if (p.x == null) return;
       const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i; else grid[g] = i;
+      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i;
+      else if (p.t === 'deco' && p.kind === 'marquage') markAt[g] = i; else grid[g] = i;
     });
-    const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && !!parts[grid[y * w + x]].up === !!up;
+    const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && lvlOf(parts[grid[y * w + x]]) === lvlOf({ up });
+    const partAt = (x, y) => (x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 ? parts[grid[y * w + x]] : null);
+    // Virages, comme le cœur : rien derrière qui pousse tout droit, et un seul convoyeur sur le côté qui pointe vers la case.
+    // curveAt : +1 ou -1, côté d'où arrivent les caisses (repère de la case : l = -ox·dy + oy·dx).
+    parts.forEach((p) => {
+      if (p.t !== 'conv') return;
+      const v = DV[p.d], b = partAt(p.x - v[0], p.y - v[1]);
+      if (b && ((b.t === 'conv' && b.d === p.d && lvlOf(b) === lvlOf(p)) || b.t === 'lift' || b.t === 'turn' || b.t === 'src')) return;
+      let side = 0, feeds = 0;
+      for (const s of [1, -1]) {
+        const nx = p.x - v[1] * s, ny = p.y + v[0] * s, q = partAt(nx, ny);
+        if (q && q.t === 'conv' && lvlOf(q) === lvlOf(p) && nx + DV[q.d][0] === p.x && ny + DV[q.d][1] === p.y) { feeds++; side = s; }
+      }
+      if (feeds === 1) curveAt[p.y * w + p.x] = side;
+    });
     nRuns = 0;
     parts.forEach((p, i) => {
       if (p.t !== 'conv') return;

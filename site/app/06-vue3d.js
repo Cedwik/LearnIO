@@ -3,6 +3,8 @@
   const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
     // Avancée de la bande d'une case, en cases (0 à 1), la même que la vue 2D : elle suit le moteur ou le variateur.
     beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
+    // Virage : +1 ou -1 (côté d'où arrivent les caisses), 0 pour une case droite. Même règle que le cœur.
+    curve: (x, y) => curveAt[y * scene.w + x] || 0,
     // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
     describe: (i) => {
       const p = scene.parts[i];
@@ -14,7 +16,7 @@
         rows.push({ name: d.name, dir: d.input ? 'entrée' : 'sortie', val: d.int ? String(Math.round(v)) : (v > 0.5 ? '1' : '0'), on: !d.int && v > 0.5, txt: KIND_TXT[d.kind] || '' });
       });
       const nm = p.name || (rows[0] && p.t !== 'conv' ? rows[0].name.replace(/_.*$/, '') : '');
-      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'Case ' + (p.x + 1) + ', ' + (p.y + 1) + (p.up ? ', en hauteur' : ''), rows,
+      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'Case ' + (p.x + 1) + ', ' + (p.y + 1) + (lvlOf(p) ? ', étage ' + lvlOf(p) : ''), rows,
         none: p.t === 'conv' ? 'Pas de signal : cette case est entraînée par le moteur du début du tronçon.' : 'Pas de signal pour l\'automate.' };
     } };
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
@@ -189,7 +191,7 @@
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code');
     if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || (p.t === 'src' && !!p.name);
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
     if (named) {
       $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
@@ -198,11 +200,14 @@
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
       : p.t === 'sens' && !meas ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
-      : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']] : [];
+      : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']]
+      : p.t === 'deco' ? [['barriere', 'Barrière'], ['rayonnage', 'Rayonnage'], ['armoire', 'Armoire'], ['cone', 'Cône'], ['marquage', 'Marquage au sol']] : [];
     $('inspKindRow').hidden = !opts.length;
     $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : p.t === 'tank' ? 'Vannes' : 'Type';
     if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
-      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop'; else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
+      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop';
+      else if (p.t === 'deco') { p.kind = v; decoKind = v; } // le cœur refuse si la case est déjà prise
+      else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
     }) && refreshInspector());
     const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
       : p.t === 'sens' && p.kind !== 'las' && !meas ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
@@ -218,10 +223,15 @@
     const chipRow2 = (label, opts2, cur, pick) => { const r = mk('div', 'row'), c = mk('div', 'chips'); r.append(mk('span', 'lbl', label), c); chips(c, opts2, cur, pick); ex.appendChild(r); return r; };
     if (p.t === 'conv') {
       chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
-      chipRow2('Hauteur', [['sol', 'Au sol'], ['haut', 'En hauteur']], p.up ? 'haut' : 'sol', (v) => edit(() => { p.up = v === 'haut'; }) && refreshInspector());
+      chipRow2('Hauteur', [['0', 'Au sol'], ['1', 'Étage 1'], ['2', 'Étage 2'], ['3', 'Étage 3']], String(lvlOf(p)), (v) => edit(() => { p.up = parseInt(v, 10) || 0; }) && refreshInspector());
+    } else if (p.t === 'lift') {
+      chipRow2('Étages', [['2', '2 (sol et étage 1)'], ['3', '3'], ['4', '4']], String(p.floors || 2), (v) => edit(() => { p.floors = parseInt(v, 10) || 2; }) && refreshInspector());
     } else if (p.t === 'src') srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
     $('inspNote').textContent = meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
-      : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur en hauteur ; 2 s de course.'
+      : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'
+      : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur à l\'étage 1 ; 2 s de course. Choisissez 3 ou 4 étages pour aller plus haut.'
+      : p.t === 'light' ? 'Sorties : ' + p.name + '_R (rouge), ' + p.name + '_O (orange), ' + p.name + '_V (vert) et ' + p.name + '_S (sonnerie). Elle reste alimentée pendant un arrêt d\'urgence.'
+      : p.t === 'deco' ? (p.kind === 'marquage' ? 'Marquage au sol : il peut passer sous les machines. Ne fait rien dans la simulation.' : 'Décor : ne fait rien dans la simulation, mais occupe la case (une caisse qui y arrive tombe).')
       : p.t === 'turn' ? 'Sorties : ' + p.name + '_TOURNE (1 vers la position B, un quart de tour) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_A et ' + p.name + '_B. 1 s pour tourner.'
       : p.t === 'pal' ? 'Reçoit 4 caisses. Entrées : ' + p.name + '_PLEINE et ' + p.name + '_N (nombre de caisses). Sortie : ' + p.name + '_EVAC (évacue la palette, 2 s). Palette pleine : les caisses attendent sur le convoyeur.'
       : p.t === 'tank' ? 'Entrées : ' + p.name + '_NB (au-dessus de 10 %), ' + p.name + '_NH (au-dessus de 90 %), ' + p.name + '_NIV (0 à 27648). Sorties : ' + p.name + '_VE et ' + p.name + '_VS' + (p.prop ? ' (0 à 27648 = fermée à grande ouverte)' : '') + (p.pump ? ', ' + p.name + '_P (pompe)' : '') + '. 1000 litres ; entrée 50 l/s, sortie 35 l/s.'
@@ -258,6 +268,10 @@
   $('addLamp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'lamp', color: 'jaune', name: freeName('H') })));
   $('addPot').addEventListener('click', () => edit(() => scene.parts.push({ t: 'pot', name: freeName('POT') })));
   $('addDisp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'disp', name: freeName('AFF') })));
+  $('addAru').addEventListener('click', () => {
+    if (scene.parts.filter((q) => q.t === 'aru').length >= 4) { edMsg("Quatre arrêts d'urgence au maximum.", true); return; }
+    edit(() => scene.parts.push({ t: 'aru', name: freeName('ARU') }));
+  });
 
   // Boutons à confirmer en deux temps (pas de fenêtre de confirmation).
   function twoStep(btn, label, confirmLabel, action) {

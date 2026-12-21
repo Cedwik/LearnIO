@@ -1,0 +1,36 @@
+learnio-scene 1
+grid 13 8
+deco 0 0 armoire S
+deco 1 0 armoire S
+deco 3 0 rayonnage S
+deco 4 0 rayonnage S
+deco 5 0 rayonnage S
+src 0 2 E carton cadence 4000 nom ARR
+conv 1 2 E M1
+conv 2 2 E
+conv 3 2 S M2
+conv 3 3 S
+conv 3 4 E M3
+conv 4 4 E
+conv 5 4 E
+deco 5 4 marquage E
+lift 6 4 E ASC etages 3
+sens 6 4 opt S_ASC
+deco 6 4 marquage E
+conv 7 4 E M4 etage2
+conv 8 4 E etage2
+conv 9 4 E etage2
+conv 10 4 E etage2
+bin 11 4
+light 2 4 COL
+deco 5 5 barriere S
+deco 6 5 barriere S
+deco 7 5 barriere S
+deco 6 3 barriere N
+deco 7 3 barriere N
+deco 10 6 cone E
+deco 11 6 cone E
+aru ARU
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_REARM

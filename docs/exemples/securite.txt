@@ -1,0 +1,51 @@
+// Sécurité et étages : arrêt d'urgence, réarmement, colonne lumineuse, virages, ascenseur à 3 étages.
+// ARU est un contact à ouverture : 1 au repos, 0 quand le coup de poing est enfoncé.
+// Même si le programme l'oubliait, l'arrêt d'urgence coupe la puissance des machines.
+// Après un arrêt d'urgence : tirer le coup de poing (appuyer encore), puis RÉARMEMENT, puis MARCHE.
+
+VAR
+  marche : BOOL;
+  defaut : BOOL;   // arrêt d'urgence mémorisé, en attente de réarmement
+  etat : INT;      // ascenseur : 0 en bas, 1 la caisse entre, 2 il monte, 3 la caisse sort en haut
+  t_entre : TON;
+END_VAR
+
+// 1. Sécurité d'abord
+IF NOT ARU THEN defaut := TRUE; marche := FALSE; END_IF;
+IF BP_REARM AND ARU THEN defaut := FALSE; END_IF;
+
+// 2. Marche / arrêt
+IF BP_MARCHE AND NOT defaut THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+ARR := marche;
+M1 := marche; M2 := marche; M3 := marche; M4 := marche;
+
+// 3. Ascenseur : une caisse à la fois, du sol (étage 0) à l'étage 2
+ASC_M := FALSE; ASC_MONTE := FALSE; ASC_DESCEND := FALSE;
+t_entre(IN := marche AND etat = 1, PT := T#200ms);
+IF marche THEN
+  IF etat = 0 THEN
+    ASC_DESCEND := NOT ASC_E0;
+    ASC_M := ASC_E0;
+    IF S_ASC AND ASC_E0 THEN etat := 1; END_IF;
+  END_IF;
+  IF etat = 1 THEN
+    ASC_M := NOT t_entre.Q;
+    IF t_entre.Q THEN etat := 2; END_IF;
+  END_IF;
+  IF etat = 2 THEN
+    ASC_MONTE := NOT ASC_E2;
+    IF ASC_E2 THEN etat := 3; END_IF;
+  END_IF;
+  IF etat = 3 THEN
+    ASC_M := TRUE;
+    IF NOT S_ASC THEN etat := 0; END_IF;
+  END_IF;
+END_IF;
+
+// 4. Colonne lumineuse : vert en marche, orange à l'arrêt, rouge en défaut, sonnerie tant que le coup de poing est enfoncé
+COL_V := marche;
+COL_O := NOT marche AND NOT defaut;
+COL_R := defaut;
+COL_S := NOT ARU;

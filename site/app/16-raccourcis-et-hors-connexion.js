@@ -44,3 +44,28 @@
   $('bInstall').addEventListener('click', () => { if (!installEv) return; installEv.prompt(); installEv = null; $('bInstall').hidden = true; });
   window.addEventListener('appinstalled', () => { $('bInstall').hidden = true; });
 
+
+  // ---------- Sonnerie des colonnes lumineuses ----------
+  // Un bip discontinu tant qu'une sortie de sonnerie est à 1 (son coupé possible, réglage gardé).
+  let audio = null, osc = null, gain = null, soundOn = store.get('learnio.son') !== '0';
+  function buzzer(on) {
+    on = on && soundOn && !document.hidden;
+    if (!on) { if (gain) gain.gain.value = 0; return; }
+    try {
+      if (!audio) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { soundOn = false; return; }
+        audio = new AC(); osc = audio.createOscillator(); gain = audio.createGain();
+        osc.type = 'square'; osc.frequency.value = 880; gain.gain.value = 0;
+        osc.connect(gain); gain.connect(audio.destination); osc.start();
+      }
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+      gain.gain.value = (performance.now() % 600) < 300 ? 0.05 : 0;
+    } catch (e) { soundOn = false; }
+  }
+  function soundBtn() {
+    const b = mk('button', 'ic', soundOn ? 'Son : oui' : 'Son : non');
+    b.setAttribute('aria-pressed', String(soundOn)); b.title = 'Sonnerie des colonnes lumineuses';
+    b.addEventListener('click', () => { soundOn = !soundOn; store.set('learnio.son', soundOn ? '1' : '0'); b.textContent = soundOn ? 'Son : oui' : 'Son : non'; b.setAttribute('aria-pressed', String(soundOn)); if (!soundOn && gain) gain.gain.value = 0; });
+    return b;
+  }

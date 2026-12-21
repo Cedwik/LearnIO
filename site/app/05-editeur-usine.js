@@ -1,8 +1,9 @@
   // ---------- Éditeur ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
-    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['erase', 'Gomme', '#ff6b5e']];
-  let tool = 'sel', toolDir = 'E';
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'],
+    ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
+  let tool = 'sel', toolDir = 'E', decoKind = 'barriere';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
     b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
@@ -10,7 +11,8 @@
     $('tools').appendChild(b);
   });
   const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler, glissez-la pour la déplacer. Glissez sur le sol pour sélectionner une zone. Deux doigts ou clic droit : déplacer la vue. Clavier : Suppr, Ctrl+C, Ctrl+V, Ctrl+D, R.',
-    conv: 'Touchez une case, ou glissez le doigt pour tracer. Deux doigts : déplacer la vue.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
+    conv: 'Touchez une case, ou glissez le doigt pour tracer. Tracez un angle : la case du coin devient un virage. Deux doigts : déplacer la vue.',
+    deco: 'Barrière, rayonnage, armoire, cône ou marquage au sol : choisissez dans le réglage de la pièce posée. Le marquage peut passer sous les machines.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
   function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Direction » : changer le sens.'; }
   toolHint();
   const setDir = (d) => { toolDir = d; $('rotLbl').textContent = DLBL[d]; };
@@ -55,11 +57,12 @@
     }
     return null;
   }
-  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
+  const TYPE_TXT = { light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
     const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
-    const kill = (overlaysOnly && ov.length) ? ov : ov.concat(grid[g] >= 0 ? [grid[g]] : []);
+    // Le marquage au sol part en dernier : quand il ne reste rien d'autre sur la case.
+    const kill = (overlaysOnly && ov.length) ? ov : ov.length || grid[g] >= 0 ? ov.concat(grid[g] >= 0 ? [grid[g]] : []) : markAt[g] >= 0 ? [markAt[g]] : [];
     kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1));
     sel = -1;
   }
@@ -72,7 +75,7 @@
     if (tool === 'paste') { if (!dragging) doPaste(c); return; }
     if (tool === 'sel') {
       if (dragging) return;
-      const here = sensAt[g].concat([stopAt[g], vfdAt[g], fp]).filter((i) => i >= 0);
+      const here = sensAt[g].concat([stopAt[g], vfdAt[g], fp, markAt[g]]).filter((i) => i >= 0);
       sel = here.length ? here[(here.indexOf(sel) + 1) % here.length] : -1;
       refreshInspector(); edMsg('');
     } else if (tool === 'conv') {
@@ -107,6 +110,16 @@
         else parts.push({ t: 'push', x: c.x, y: c.y, d: toolDir, name: freeName('V') });
         sel = parts.length - 1;
       });
+    } else if (tool === 'light' || tool === 'deco') {
+      if (dragging) return;
+      if (tool === 'deco' && decoKind === 'marquage') {
+        if (markAt[g] >= 0) return occupied();
+        edit(() => { parts.push({ t: 'deco', x: c.x, y: c.y, kind: 'marquage', d: toolDir }); sel = parts.length - 1; });
+        return;
+      }
+      if (fp >= 0) return occupied();
+      if (tool === 'light' && parts.filter((q) => q.t === 'light').length >= 6) { edMsg('Six colonnes lumineuses au maximum.', true); return; }
+      edit(() => { parts.push(tool === 'light' ? { t: 'light', x: c.x, y: c.y, name: freeName('COL') } : { t: 'deco', x: c.x, y: c.y, kind: decoKind, d: toolDir }); sel = parts.length - 1; });
     } else if (tool === 'vfd') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
@@ -135,7 +148,7 @@
       if (stopAt[g] >= 0) return;
       edit(() => { parts.push({ t: 'stop', x: c.x, y: c.y, name: freeName('B') }); sel = parts.length - 1; });
     } else if (tool === 'erase') {
-      if (fp < 0 && !sensAt[g].length && stopAt[g] < 0 && vfdAt[g] < 0) return;
+      if (fp < 0 && !sensAt[g].length && stopAt[g] < 0 && vfdAt[g] < 0 && markAt[g] < 0) return;
       edit(() => removeAt(g, !dragging && (sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0)));
     }
   }

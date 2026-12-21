@@ -2,7 +2,9 @@
   let rows = [];
   const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
     pfull: 'Palette pleine (4 caisses)', pn: 'Caisses sur la palette', lm: "Bande de l'ascenseur", lup: "Monter l'ascenseur (0 : descendre)", tm: 'Bande de la table tournante', trot: 'Tourner en position B (0 : position A)', pevac: 'Évacuer la palette', srcon: 'Autoriser les arrivées de caisses', tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
-    dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
+    dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre',
+    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
+    kr: 'Colonne lumineuse : rouge', ko: 'Colonne lumineuse : orange', kv: 'Colonne lumineuse : verte', ks: 'Colonne lumineuse : sonnerie' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
     const b2 = mk('button', 'ic ren', '✎'); b2.setAttribute('aria-label', label); b2.title = label;
@@ -93,7 +95,7 @@
   }
 
   // ---------- Pupitre ----------
-  let lamps = [];
+  let lamps = [], arus = [];
   function pushButton(b, i) {
     let t0 = 0, timer = 0, held = false;
     const down = () => { if (held) return; held = true; clearTimeout(timer); t0 = performance.now(); X.set_button(i, 1); b.classList.add('down'); };
@@ -136,10 +138,18 @@
     box.appendChild(det);
   }
   function buildDesk() {
-    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = [];
+    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = []; arus = [];
     let nb = 0, np = 0;
     scene.parts.forEach((p) => {
-      if (p.t === 'btn') {
+      if (p.t === 'aru') {
+        // Arrêt d'urgence coup de poing : un appui l'enfonce et il y reste ; un second appui le réarme (on le tire).
+        const k = nb++, box = mk('div', 'pb'), b = mk('button', 'aru');
+        b.setAttribute('aria-label', "Arrêt d'urgence " + p.name + ' : appuyer pour enfoncer, appuyer encore pour réarmer');
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => X.set_button(k, b.classList.contains('down') ? 0 : 1));
+        box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
+        arus.push({ el: b, i: ioIndex(p.name) });
+      } else if (p.t === 'btn') {
         const box = mk('div', 'pb'), b = mk('button', 'push c-' + okColor(p.color));
         b.setAttribute('aria-label', 'Bouton ' + p.name);
         pushButton(b, nb++);
@@ -162,13 +172,14 @@
         disps.push({ el: d, i: ioIndex(p.name) });
       }
     });
+    if (scene.parts.some((p) => p.t === 'light')) { const box = mk('div', 'pb'); box.append(soundBtn(), mk('span', null, 'Sonnerie')); $('deskLamps').appendChild(box); }
   }
   function buildDeskList() {
     const box = $('deskList'); box.textContent = '';
     scene.parts.forEach((p, i) => {
       if (p.x != null) return;
       const row = mk('div', 'row');
-      row.appendChild(mk('span', null, { btn: 'Bouton', lamp: 'Voyant', pot: 'Potentiomètre', disp: 'Afficheur' }[p.t] || ''));
+      row.appendChild(mk('span', null, { btn: 'Bouton', lamp: 'Voyant', pot: 'Potentiomètre', disp: 'Afficheur', aru: "Arrêt d'urgence" }[p.t] || ''));
       const cs = mk('select'); cs.setAttribute('aria-label', 'Couleur');
       COLORS.forEach((c) => { const o = mk('option', null, c); o.value = c; cs.appendChild(o); });
       cs.value = okColor(p.color);

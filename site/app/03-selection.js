@@ -1,5 +1,6 @@
   // ---------- Sélection, déplacement, copier-coller ----------
   const OVER = new Set(['sens', 'stop', 'vfd']); // pièces posées sur un convoyeur
+  const isMark = (p) => !!p && p.t === 'deco' && p.kind === 'marquage'; // marquage au sol : peut passer sous une pièce
   let multi = [];       // sélection de plusieurs pièces (indices) ; sinon `sel` seule
   let moveDrag = null;  // déplacement en cours : { list, dx, dy, plan }
   let rectSel = null;   // cadre de sélection en cours : { a, b }
@@ -20,6 +21,7 @@
       if (sp.x < 0 || sp.y < 0 || sp.x >= w || sp.y >= h) { ok = false; continue; }
       if (OVER.has(sp.t)) continue;
       const k = sp.y * w + sp.x;
+      if (isMark(sp)) { if (floor.has('m' + k) || (markAt[k] >= 0 && !ignore.has(markAt[k]))) ok = false; floor.set('m' + k, sp); continue; }
       if (floor.has(k) || (grid[k] >= 0 && !ignore.has(grid[k]))) ok = false;
       floor.set(k, sp);
     }
@@ -54,7 +56,7 @@
     return true;
   }
   function pastePlan(c) { return clip ? planFor(clip.map((p) => Object.assign({}, p, { x: p.x + c.x, y: p.y + c.y })), new Set()) : null; }
-  const PREFIX = (p) => (p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
   function doPaste(c) {
     const plan = pastePlan(c);
     if (!plan) return;

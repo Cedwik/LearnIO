@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.15.0', BUILD = '21/12/2026 00:53'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.16.0', BUILD = '21/12/2026 22:16'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -24,6 +24,7 @@
     ['hauteur', 'Tri par hauteur : trois tailles de caisses, cellules superposées', 'hauteur', 'hauteur'],
     ['citerne', 'Citernes : remplissage, vidange, pompe et régulation de niveau', 'citerne', 'citerne'],
     ['machines', 'Machines : balance, lecteur de code, table tournante, ascenseur, palettiseur', 'machines', 'machines'],
+    ['securite', 'Sécurité et étages : arrêt d\'urgence, colonne lumineuse, virages, ascenseur à 3 étages', 'securite', 'securite'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 

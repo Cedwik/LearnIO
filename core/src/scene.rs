@@ -16,6 +16,10 @@ pub const MAX_BINS: usize = 16;
 const MAX_SRC_PARTS: usize = 8;
 const MAX_BTN: usize = 12;
 const MAX_LAMP: usize = 12;
+const MAX_ARU: usize = 4;
+const MAX_LIGHT: usize = 6;
+/// Éléments de décor : barrière, rayonnage, armoire électrique, cône, marquage au sol.
+pub const DECO_KINDS: [&str; 5] = ["barriere", "rayonnage", "armoire", "cone", "marquage"];
 const MAX_ANALOG_DESK: usize = 8;
 pub const MAX_DRIVES: usize = 8;
 pub const MAX_TANKS: usize = 4;
@@ -23,7 +27,10 @@ pub const MAX_MACH: usize = 6; // ascenseurs, tables tournantes, palettiseurs : 
 /// Hauteur du dessus d'un convoyeur : 1 au sol, 2,2 en hauteur (étage).
 pub const DECK0: f32 = 1.0;
 pub const DECK_UP: f32 = 1.2;
+/// Temps pour monter ou descendre d'un étage.
 pub const LIFT_TIME: f32 = 2.0;
+/// Étages : 0 (sol) à 3.
+pub const MAX_LVL: u8 = 3;
 pub const TURN_TIME: f32 = 1.0;
 pub const PAL_CAP: u32 = 4;
 pub const PAL_TIME: f32 = 2.0;
@@ -110,8 +117,8 @@ pub enum SensKind {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Floor {
-    /// `lvl` : 0 au sol, 1 en hauteur
-    Belt { d: Dir, run: usize, lvl: u8 },
+    /// `lvl` : 0 au sol, 1 en hauteur. `cv` : virage (0 droit ; +1 ou -1, côté d'où arrivent les caisses).
+    Belt { d: Dir, run: usize, lvl: u8, cv: i8 },
     Lift { idx: usize },
     Turn { idx: usize },
     Pal { idx: usize },
@@ -171,6 +178,8 @@ pub struct Layout {
     /// Numéro de pièce de chaque arrivée
     pub src_parts: Vec<usize>,
     lifts: Vec<Cell>,
+    /// Nombre d'étages desservis par chaque ascenseur (2 à 4).
+    pub lift_n: Vec<u8>,
     turns: Vec<Cell>,
     pals: Vec<(i32, i32)>,
     bins: Vec<(i32, i32)>,
@@ -195,6 +204,9 @@ pub struct Layout {
     pub tank_parts: Vec<usize>,
     pub n_btn: usize,
     pub n_lamp: usize,
+    /// Numéros (parmi les boutons du pupitre) des arrêts d'urgence.
+    pub aru_btn: Vec<usize>,
+    pub n_light: usize,
     pub io: Vec<IoDef>,
     pub n_inputs: usize,
 }
@@ -240,7 +252,7 @@ impl Layout {
         enum P {
             Conv(Cell, Option<String>, u8),
             Src(SrcDef, Option<String>),
-            Lift(Cell, String),
+            Lift(Cell, String, u8),
             Turn(Cell, String),
             Pal(i32, i32, String),
             Bin(i32, i32),
@@ -253,6 +265,9 @@ impl Layout {
             Btn(String),
             Lamp(String),
             Tank(TankDef, String),
+            Aru(String),
+            Light(i32, i32, String),
+            Deco(i32, i32, bool),
         }
         let mut parts: Vec<(P, usize)> = Vec::new();
         let mut used: Vec<String> = Vec::new();
@@ -319,9 +334,11 @@ impl Layout {
                     for o in &t[4..] {
                         match *o {
                             "rouleaux" if !rol => rol = true,
-                            "haut" if lvl == 0 => lvl = 1,
+                            "haut" | "etage1" if lvl == 0 => lvl = 1,
+                            "etage2" if lvl == 0 => lvl = 2,
+                            "etage3" if lvl == 0 => lvl = 3,
                             n if name.is_none() => name = Some(check_name(n, line, &mut used)?),
-                            _ => return err(line, "un convoyeur s'écrit : conv x y direction [NOM] [rouleaux] [haut]"),
+                            _ => return err(line, "un convoyeur s'écrit : conv x y direction [NOM] [rouleaux] [haut|etage2|etage3]"),
                         }
                     }
                     P::Conv(Cell { x, y, d }, name, lvl)
@@ -329,16 +346,36 @@ impl Layout {
                 "lift" | "turn" => {
                     let (x, y) = xy(1)?;
                     let d = dir(3)?;
-                    if t.len() != 5 {
-                        return err(line, if t[0] == "lift" { "un ascenseur s'écrit : lift x y direction NOM" } else { "une table tournante s'écrit : turn x y direction NOM" });
-                    }
+                    let lift = t[0] == "lift";
+                    // Ascenseur : 2 étages par défaut (sol et étage 1), jusqu'à 4 avec « etages N ».
+                    let floors: u8 = if lift && t.len() == 7 && t[5] == "etages" {
+                        match t[6].parse::<u8>() {
+                            Ok(v) if (2..=MAX_LVL + 1).contains(&v) => v,
+                            _ => return err(line, "un ascenseur dessert de 2 à 4 étages"),
+                        }
+                    } else if t.len() == 5 {
+                        2
+                    } else {
+                        return err(line, if lift { "un ascenseur s'écrit : lift x y direction NOM [etages 2 à 4]" } else { "une table tournante s'écrit : turn x y direction NOM" });
+                    };
                     let n = check_name(t[4], line, &mut used)?;
-                    let suf: [&str; 4] = if t[0] == "lift" { ["_M", "_MONTE", "_BAS", "_HAUT"] } else { ["_M", "_TOURNE", "_A", "_B"] };
+                    let mut suf: Vec<String> = if !lift {
+                        ["_M", "_TOURNE", "_A", "_B"].iter().map(|s| s.to_string()).collect()
+                    } else if floors == 2 {
+                        ["_M", "_MONTE", "_BAS", "_HAUT"].iter().map(|s| s.to_string()).collect()
+                    } else {
+                        ["_M", "_MONTE", "_DESCEND"].iter().map(|s| s.to_string()).collect()
+                    };
+                    if lift && floors > 2 {
+                        for k in 0..floors {
+                            suf.push(format!("_E{}", k));
+                        }
+                    }
                     for s2 in suf {
                         check_name(&format!("{}{}", n, s2), line, &mut used).map_err(|_| format!("Scène, ligne {} : nom trop long ou déjà pris", line))?;
                     }
-                    if t[0] == "lift" {
-                        P::Lift(Cell { x, y, d }, n)
+                    if lift {
+                        P::Lift(Cell { x, y, d }, n, floors)
                     } else {
                         P::Turn(Cell { x, y, d }, n)
                     }
@@ -521,6 +558,32 @@ impl Layout {
                     }
                     P::Tank(def, n)
                 }
+                "aru" => {
+                    if t.len() != 2 {
+                        return err(line, "un arrêt d'urgence s'écrit : aru NOM");
+                    }
+                    P::Aru(check_name(t[1], line, &mut used)?)
+                }
+                "light" => {
+                    let (x, y) = xy(1)?;
+                    if t.len() != 4 {
+                        return err(line, "une colonne lumineuse s'écrit : light x y NOM");
+                    }
+                    let n = check_name(t[3], line, &mut used)?;
+                    for s2 in ["_R", "_O", "_V", "_S"] {
+                        check_name(&format!("{}{}", n, s2), line, &mut used).map_err(|_| format!("Scène, ligne {} : nom de colonne trop long ou déjà pris", line))?;
+                    }
+                    P::Light(x, y, n)
+                }
+                "deco" => {
+                    let (x, y) = xy(1)?;
+                    let bad = "un décor s'écrit : deco x y barriere|rayonnage|armoire|cone|marquage direction";
+                    if t.len() != 5 || !DECO_KINDS.contains(&t[3]) {
+                        return err(line, bad);
+                    }
+                    dir(4)?;
+                    P::Deco(x, y, t[3] == "marquage")
+                }
                 _ => return err(line, &format!("pièce inconnue « {} »", t[0])),
             };
             parts.push((p, line));
@@ -539,6 +602,7 @@ impl Layout {
             srcs: Vec::new(),
             src_parts: Vec::new(),
             lifts: Vec::new(),
+            lift_n: Vec::new(),
             turns: Vec::new(),
             pals: Vec::new(),
             bins: Vec::new(),
@@ -557,6 +621,8 @@ impl Layout {
             tank_parts: Vec::new(),
             n_btn: 0,
             n_lamp: 0,
+            aru_btn: Vec::new(),
+            n_light: 0,
             io: Vec::new(),
             n_inputs: 0,
         };
@@ -566,7 +632,7 @@ impl Layout {
             let (x, y, f) = match p {
                 P::Conv(c, n, lvl) => {
                     belts.push((*c, n.clone(), pi));
-                    (c.x, c.y, Floor::Belt { d: c.d, run: usize::MAX, lvl: *lvl })
+                    (c.x, c.y, Floor::Belt { d: c.d, run: usize::MAX, lvl: *lvl, cv: 0 })
                 }
                 P::Src(def, _) => {
                     if lay.srcs.len() >= MAX_SRC_PARTS {
@@ -576,7 +642,7 @@ impl Layout {
                     lay.src_parts.push(pi);
                     (def.c.x, def.c.y, Floor::Src)
                 }
-                P::Lift(c, _) | P::Turn(c, _) => {
+                P::Lift(c, _, _) | P::Turn(c, _) => {
                     let lift = matches!(p, P::Lift(..));
                     let v = if lift { &mut lay.lifts } else { &mut lay.turns };
                     if v.len() >= MAX_MACH {
@@ -584,6 +650,9 @@ impl Layout {
                     }
                     v.push(*c);
                     let idx = v.len() - 1;
+                    if let P::Lift(_, _, f) = p {
+                        lay.lift_n.push(*f);
+                    }
                     (c.x, c.y, if lift { Floor::Lift { idx } } else { Floor::Turn { idx } })
                 }
                 P::Pal(x, y, _) => {
@@ -623,6 +692,71 @@ impl Layout {
             }
             lay.floor[i] = Some(f);
         }
+        // Colonnes lumineuses et décor : posés au sol, à côté des machines. Un marquage peut passer sous une pièce.
+        let mut solid = vec![false; w * h];
+        let mut mark = vec![false; w * h];
+        for (p, line) in parts.iter() {
+            let (x, y, is_mark) = match p {
+                P::Light(x, y, _) => {
+                    if lay.n_light >= MAX_LIGHT {
+                        return err(*line, "trop de colonnes lumineuses");
+                    }
+                    lay.n_light += 1;
+                    (*x, *y, false)
+                }
+                P::Deco(x, y, m) => (*x, *y, *m),
+                _ => continue,
+            };
+            let i = y as usize * w + x as usize;
+            if is_mark {
+                if mark[i] {
+                    return err(*line, "il y a déjà un marquage sur cette case");
+                }
+                mark[i] = true;
+            } else {
+                if lay.floor[i].is_some() || solid[i] {
+                    return err(*line, "il y a déjà une pièce sur cette case");
+                }
+                solid[i] = true;
+            }
+        }
+        // Virages : une case de convoyeur sans rien derrière elle, alimentée par un seul convoyeur posé sur le côté
+        // (au même étage, qui pointe vers elle). Les caisses y suivent un quart de cercle.
+        for (c, _, _) in belts.iter() {
+            let lvl = match lay.floor_at(c.x, c.y) {
+                Some(Floor::Belt { lvl, .. }) => lvl,
+                _ => 0,
+            };
+            let (dx, dy) = c.d.step();
+            let behind = lay.floor_at(c.x - dx, c.y - dy);
+            let fed_straight = match behind {
+                Some(Floor::Belt { d, lvl: l2, .. }) => d == c.d && l2 == lvl,
+                Some(Floor::Lift { .. }) | Some(Floor::Turn { .. }) | Some(Floor::Src) => true,
+                _ => false,
+            };
+            if fed_straight {
+                continue;
+            }
+            let mut side = 0i8;
+            let mut feeds = 0;
+            for s in [1i32, -1] {
+                // Côté s : décalage latéral (repère de la case : a vers l'avant, l sur le côté)
+                let (nx, ny) = (c.x - dy * s, c.y + dx * s);
+                if let Some(Floor::Belt { d, lvl: l2, .. }) = lay.floor_at(nx, ny) {
+                    let (ex, ey) = d.step();
+                    if l2 == lvl && nx + ex == c.x && ny + ey == c.y {
+                        feeds += 1;
+                        side = s as i8;
+                    }
+                }
+            }
+            if feeds == 1 {
+                let i = c.y as usize * w + c.x as usize;
+                if let Some(Floor::Belt { d, run, lvl, .. }) = lay.floor[i] {
+                    lay.floor[i] = Some(Floor::Belt { d, run, lvl, cv: side });
+                }
+            }
+        }
         // 2. Tronçons de convoyeur : les cases alignées qui se suivent partagent un moteur.
         let mut run_names: Vec<(Option<String>, usize)> = Vec::new();
         for (c, _, _) in belts.iter() {
@@ -640,12 +774,12 @@ impl Layout {
             let mut head_part = 0usize;
             let (mut x, mut y) = (c.x, c.y);
             let mut first = true;
-            while let Some(Floor::Belt { d, lvl, .. }) = lay.floor_at(x, y) {
+            while let Some(Floor::Belt { d, lvl, cv, .. }) = lay.floor_at(x, y) {
                 if d != c.d || lvl != my_lvl {
                     break;
                 }
                 let i = y as usize * w + x as usize;
-                lay.floor[i] = Some(Floor::Belt { d, run, lvl });
+                lay.floor[i] = Some(Floor::Belt { d, run, lvl, cv });
                 if let Some((_, n, pi)) = belts.iter().find(|(b, _, _)| b.x == x && b.y == y) {
                     if first {
                         head_part = *pi;
@@ -701,6 +835,7 @@ impl Layout {
                 P::Stop(x, y, n) => {
                     let i = *y as usize * w + *x as usize;
                     let d = match lay.floor[i] {
+                        Some(Floor::Belt { cv, .. }) if cv != 0 => return err(*line, "pas de butée dans un virage"),
                         Some(Floor::Belt { d, .. }) => d,
                         _ => return err(*line, "une butée se pose sur un convoyeur"),
                     };
@@ -721,14 +856,24 @@ impl Layout {
                 ins.push(IoDef { name: format!("{}_SORTI", n), input: true, kind: "sorti", int: false, part: pi });
             }
         }
+        // Boutons et arrêts d'urgence : même numérotation (le pupitre les tient enfoncés).
         for (pi, (p, line)) in parts.iter().enumerate() {
-            if let P::Btn(n) = p {
-                if lay.n_btn >= MAX_BTN {
-                    return err(*line, "trop de boutons");
-                }
-                lay.n_btn += 1;
-                ins.push(IoDef { name: n.clone(), input: true, kind: "btn", int: false, part: pi });
+            let (n, kind) = match p {
+                P::Btn(n) => (n, "btn"),
+                P::Aru(n) => (n, "aru"),
+                _ => continue,
+            };
+            if lay.n_btn >= MAX_BTN {
+                return err(*line, "trop de boutons");
             }
+            if kind == "aru" {
+                if lay.aru_btn.len() >= MAX_ARU {
+                    return err(*line, "trop d'arrêts d'urgence");
+                }
+                lay.aru_btn.push(lay.n_btn);
+            }
+            lay.n_btn += 1;
+            ins.push(IoDef { name: n.clone(), input: true, kind, int: false, part: pi });
         }
         // Variateurs : chacun pilote le tronçon sur lequel il est posé.
         let mut run_drive: Vec<bool> = vec![false; lay.n_runs];
@@ -777,11 +922,20 @@ impl Layout {
         let mut mach_out: Vec<IoDef> = Vec::new();
         for (pi, (p, _)) in parts.iter().enumerate() {
             match p {
-                P::Lift(_, n) => {
+                P::Lift(_, n, f) if *f == 2 => {
                     ins.push(IoDef { name: format!("{}_BAS", n), input: true, kind: "lbas", int: false, part: pi });
                     ins.push(IoDef { name: format!("{}_HAUT", n), input: true, kind: "lhaut", int: false, part: pi });
                     mach_out.push(IoDef { name: format!("{}_M", n), input: false, kind: "lm", int: false, part: pi });
                     mach_out.push(IoDef { name: format!("{}_MONTE", n), input: false, kind: "lup", int: false, part: pi });
+                }
+                // Plus de deux étages : un capteur par étage, et deux sorties pour monter ou descendre (aucune ou les deux : frein serré).
+                P::Lift(_, n, f) => {
+                    for k in 0..*f {
+                        ins.push(IoDef { name: format!("{}_E{}", n, k), input: true, kind: "lflr", int: false, part: pi });
+                    }
+                    mach_out.push(IoDef { name: format!("{}_M", n), input: false, kind: "lm", int: false, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_MONTE", n), input: false, kind: "lup", int: false, part: pi });
+                    mach_out.push(IoDef { name: format!("{}_DESCEND", n), input: false, kind: "ldn", int: false, part: pi });
                 }
                 P::Turn(_, n) => {
                     ins.push(IoDef { name: format!("{}_A", n), input: true, kind: "ta", int: false, part: pi });
@@ -844,6 +998,11 @@ impl Layout {
                     lay.n_lamp += 1;
                     lamps.push(IoDef { name: n.clone(), input: false, kind: "lamp", int: false, part: pi });
                 }
+                P::Light(_, _, n) => {
+                    for (s2, k) in [("_R", "kr"), ("_O", "ko"), ("_V", "kv"), ("_S", "ks")] {
+                        lamps.push(IoDef { name: format!("{}{}", n, s2), input: false, kind: k, int: false, part: pi });
+                    }
+                }
                 _ => {}
             }
         }
@@ -881,6 +1040,10 @@ impl Layout {
     /// Numéro de pièce -> rang parmi les pièces du même genre (ascenseurs, tables, palettiseurs, arrivées)
     pub fn part_rank(&self, io: &IoDef) -> usize {
         self.io.iter().filter(|d| d.kind == io.kind && d.part < io.part).count()
+    }
+    /// Numéro d'ascenseur d'une pièce (rang parmi les ascenseurs).
+    pub fn lift_of(&self, part: usize) -> usize {
+        self.io.iter().filter(|d| d.kind == "lm" && d.part < part).count()
     }
     pub fn tank_of(&self, part: usize) -> Option<usize> {
         self.tank_parts.iter().position(|p| *p == part)
@@ -949,10 +1112,13 @@ pub struct Sim {
     src_next: Vec<f32>,
     pub drop_req: Vec<bool>,
     /// Commandes écrites par l'automate avant chaque pas
-    pub cmd_lift: Vec<(bool, bool)>,
+    /// Ascenseur : (moteur du plateau, monter, descendre)
+    pub cmd_lift: Vec<(bool, bool, bool)>,
     pub cmd_turn: Vec<(bool, bool)>,
     pub cmd_pal: Vec<bool>,
     pub src_on: Vec<bool>,
+    /// Arrêt d'urgence enfoncé : la puissance est coupée (ascenseurs et tables freinés sur place).
+    pub halt: bool,
     rng: u32,
 }
 
@@ -987,10 +1153,11 @@ impl Sim {
             src_count: vec![0; lay.srcs.len()],
             src_next: vec![0.5; lay.srcs.len()],
             drop_req: vec![false; lay.srcs.len()],
-            cmd_lift: vec![(false, false); lay.lifts.len()],
+            cmd_lift: vec![(false, false, false); lay.lifts.len()],
             cmd_turn: vec![(false, false); lay.turns.len()],
             cmd_pal: vec![false; lay.pals.len()],
             src_on: vec![false; lay.srcs.len()],
+            halt: false,
             rng: 0x2545_F491,
         }
     }
@@ -1137,11 +1304,30 @@ impl Sim {
             *r = (*r + dir * dt / ROD_TIME).clamp(0.0, 1.0);
         }
         // Ascenseurs, tables tournantes, palettiseurs
+        let halt = self.halt;
         for (k, p) in self.lift_pos.iter_mut().enumerate() {
-            let up = self.cmd_lift.get(k).map(|c| c.1).unwrap_or(false);
-            *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, 1.0);
+            if halt {
+                break;
+            }
+            let top = lay.lift_n.get(k).copied().unwrap_or(2).saturating_sub(1) as f32;
+            let (up, down) = self.cmd_lift.get(k).map(|c| (c.1, c.2)).unwrap_or((false, false));
+            if top <= 1.0 {
+                // Deux étages : monte tant que la sortie est à 1, redescend sinon.
+                *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, 1.0);
+            } else if up != down {
+                *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, top);
+            } else {
+                // Arrêté : le plateau se recale sur l'étage s'il en est tout près.
+                let r = p.round();
+                if (*p - r).abs() < 0.05 {
+                    *p = r;
+                }
+            }
         }
         for (k, a) in self.turn_ang.iter_mut().enumerate() {
+            if halt {
+                break;
+            }
             let rot = self.cmd_turn.get(k).map(|c| c.1).unwrap_or(false);
             *a = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
         }
@@ -1155,7 +1341,7 @@ impl Sim {
             }
             let (cx, cy) = (b.x.floor() as i32, b.y.floor() as i32);
             let moving = match lay.floor_at(cx, cy) {
-                Some(Floor::Lift { idx }) => self.lift_pos.get(idx).map(|p| *p > 0.001 && *p < 0.999).unwrap_or(false),
+                Some(Floor::Lift { idx }) => self.lift_pos.get(idx).map(|p| (*p - p.round()).abs() > 0.001).unwrap_or(false),
                 Some(Floor::Turn { idx }) => self.turn_ang.get(idx).map(|a| *a > 0.001 && *a < 0.999).unwrap_or(false),
                 _ => false,
             };
@@ -1186,6 +1372,9 @@ impl Sim {
         for k in 0..self.pals.len() {
             let ev = self.cmd_pal.get(k).copied().unwrap_or(false);
             let p = &mut self.pals[k];
+            if halt {
+                continue;
+            }
             if ev && p.n > 0 && p.evac <= 0.0 {
                 p.evac = PAL_TIME;
             }
@@ -1209,10 +1398,10 @@ impl Sim {
             let (cx, cy) = (b.x.floor() as i32, b.y.floor() as i32);
             // Direction et vitesse de la case où est la caisse
             let mv: Option<(Dir, f32, f32)> = match lay.floor_at(cx, cy) {
-                Some(Floor::Belt { d, run, lvl }) => Some((d, motors.get(run).copied().unwrap_or(0.0), DECK0 + DECK_UP * lvl as f32)),
+                Some(Floor::Belt { d, run, lvl, .. }) => Some((d, motors.get(run).copied().unwrap_or(0.0), DECK0 + DECK_UP * lvl as f32)),
                 Some(Floor::Lift { idx }) => {
                     let p = self.lift_pos[idx];
-                    let on = self.cmd_lift.get(idx).map(|c| c.0).unwrap_or(false) && (p <= 0.001 || p >= 0.999);
+                    let on = self.cmd_lift.get(idx).map(|c| c.0).unwrap_or(false) && (p - p.round()).abs() <= 0.001;
                     Some((lay.lifts[idx].d, if on { 1.0 } else { 0.0 }, DECK0 + DECK_UP * p))
                 }
                 Some(Floor::Turn { idx }) => {
@@ -1232,12 +1421,37 @@ impl Sim {
                     nb.vy = 0.0;
                     nb.z = deck;
                     let speed = speed.clamp(0.0, 1.0);
+                    let cv = match lay.floor_at(cx, cy) {
+                        Some(Floor::Belt { cv, .. }) => cv as f32,
+                        _ => 0.0,
+                    };
                     if speed > 0.001 {
-                        let (dx, dy) = d.v();
+                        let (d0x, d0y) = d.v();
                         let (ox, oy) = (b.x - (cx as f32 + 0.5), b.y - (cy as f32 + 0.5));
-                        let a = ox * dx + oy * dy;
-                        let l = -ox * dy + oy * dx;
+                        let a = ox * d0x + oy * d0y;
+                        let l = -ox * d0y + oy * d0x;
                         let mut step = BELT_SPEED * speed * dt;
+                        // Virage : quart de cercle de rayon 0,5 autour du coin (a = 0,5 ; l = cv × 0,5).
+                        // Angle 0 à l'entrée (sur le bord, côté cv), π/2 à la sortie (centre du bord avant).
+                        let arc = if cv != 0.0 && a < 0.5 {
+                            let (ra, rl) = (a - 0.5, l - cv * 0.5);
+                            let r = (ra * ra + rl * rl).sqrt();
+                            if r > 0.2 && r < 0.8 && ra <= 0.0 && rl * cv <= 0.0 {
+                                Some((-rl * cv).atan2(-ra).clamp(0.0, std::f32::consts::FRAC_PI_2))
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        // Direction du mouvement : tangente au virage, sinon celle de la case.
+                        let (dx, dy) = match arc {
+                            Some(th) => {
+                                let (ta, tl) = (th.sin(), -cv * th.cos());
+                                (ta * d0x - tl * d0y, ta * d0y + tl * d0x)
+                            }
+                            None => (d0x, d0y),
+                        };
                         // Butée levée : la caisse s'arrête au milieu de la case.
                         if let Some(Some(s)) = lay.idx(cx, cy).map(|i| lay.stop_at[i]) {
                             if stops.get(s).copied().unwrap_or(false) && a <= 0.0 && a + step > 0.0 {
@@ -1267,9 +1481,21 @@ impl Sim {
                             }
                         }
                         if !blocked && step > 0.0 {
-                            let lat = -l.clamp(-step, step);
-                            nb.x += dx * step - dy * lat;
-                            nb.y += dy * step + dx * lat;
+                            if let Some(th) = arc {
+                                let th2 = th + step / 0.5;
+                                let half = std::f32::consts::FRAC_PI_2;
+                                let (na, nl) = if th2 >= half {
+                                    (0.5 + (th2 - half) * 0.5, 0.0)
+                                } else {
+                                    (0.5 - 0.5 * th2.cos(), cv * 0.5 - cv * 0.5 * th2.sin())
+                                };
+                                nb.x = cx as f32 + 0.5 + na * d0x - nl * d0y;
+                                nb.y = cy as f32 + 0.5 + na * d0y + nl * d0x;
+                            } else {
+                                let lat = -l.clamp(-step, step);
+                                nb.x += dx * step - dy * lat;
+                                nb.y += dy * step + dx * lat;
+                            }
                             nb.vx = dx * BELT_SPEED * speed;
                             nb.vy = dy * BELT_SPEED * speed;
                         }
@@ -1364,7 +1590,8 @@ impl Sim {
             let (fx, fy) = (tx as f32 + 0.5, ty as f32 + 0.5);
             let free = !self.boxes.iter().any(|b| b.state == BoxState::On && (b.z - DECK0).abs() < 0.5 && (b.x - fx).abs() < 1.2 && (b.y - fy).abs() < 1.2);
             let manual = self.drop_req[k];
-            let allowed = (!def.named || self.src_on.get(k).copied().unwrap_or(false)) && (def.max == 0 || self.src_count[k] < def.max);
+            let manual = manual && !halt;
+            let allowed = !halt && (!def.named || self.src_on.get(k).copied().unwrap_or(false)) && (def.max == 0 || self.src_count[k] < def.max);
             if ok && free && self.boxes.len() < MAX_BOXES && (allowed || manual) {
                 self.src_timers[k] += dt;
                 if self.src_timers[k] >= self.src_next[k] || manual {

@@ -76,7 +76,7 @@
   // ---------- Schéma de câblage ----------
   // Schéma de principe, dessiné à partir des entrées/sorties de la scène. Les fils sous tension passent au vert.
   let wireKey = '', wireEls = [];
-  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur' };
+  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie' };
   function drawWire() {
     const key = IO.map((d) => d.name + d.kind).join('|');
     if (key === wireKey) return;
@@ -104,9 +104,10 @@
         const bus = d.kind === 'detat' || d.kind === 'dvit' || d.kind === 'dcmd' || d.kind === 'dcons';
         const w1 = line(rail, cy, sx - (input ? 16 : -16), cy, bus ? { 'stroke-dasharray': '2 4', stroke: '#2c333d' } : {});
         const w2 = line(sx + (input ? 16 : -16), cy, tx, cy, bus ? { 'stroke-dasharray': '5 3' } : {});
-        const box = g.appendChild(svg(d.kind === 'motor' || d.kind === 'lamp' ? 'circle' : 'rect', d.kind === 'motor' || d.kind === 'lamp'
+        const round = d.kind === 'motor' || d.kind === 'lamp' || d.kind === 'kr' || d.kind === 'ko' || d.kind === 'kv';
+        const box = g.appendChild(svg(round ? 'circle' : 'rect', round
           ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
-        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M' }[d.kind] || '?';
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
         txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });

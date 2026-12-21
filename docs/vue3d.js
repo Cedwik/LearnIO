@@ -161,6 +161,34 @@ export function resetCamera() {
 
 // Repère : centre de la case (x, y) de la grille.
 function cell(sc, x, y) { return [x + 0.5 - sc.w / 2, y + 0.5 - sc.h / 2]; }
+// Étage d'un convoyeur (0 au sol, 1 à 3)
+const lvlOf = (p) => (p.up === true ? 1 : Math.max(0, Math.min(3, p.up | 0)));
+// Virage : point à la distance r du coin intérieur, à l'angle th (0 à l'entrée, π/2 à la sortie), en coordonnées de la vue.
+function arcPt(sc, p, cv, r, th) {
+  const d = DV[p.d] || DV.E, a = 0.5 - r * Math.cos(th), l = cv * (0.5 - r * Math.sin(th));
+  return [p.x + 0.5 + a * d[0] - l * d[1] - sc.w / 2, p.y + 0.5 + a * d[1] + l * d[0] - sc.h / 2];
+}
+// Bande en quart de cercle (horizontale) ou paroi courbe (verticale). u suit le virage, pour que la toile défile.
+function arcStrip(sc, p, cv, r0, r1, y0, y1, n) {
+  const pos = [], uv = [], idx = [];
+  for (let k = 0; k <= n; k++) {
+    const th = k / n * Math.PI / 2, A = arcPt(sc, p, cv, r0, th), B = arcPt(sc, p, cv, r1, th), u = th * 0.5;
+    pos.push(A[0], y0, A[1], B[0], y1, B[1]); uv.push(u, 0, u, 1);
+    if (k) { const b = (k - 1) * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+let hatch = null; // texture du marquage au sol (bandes jaunes et noires), dessinée une fois
+function hatchTex() {
+  if (hatch) return hatch;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = '#1d1d1b'; x.fillRect(0, 0, 64, 64); x.strokeStyle = '#f2c200'; x.lineWidth = 11;
+  for (let k = -64; k <= 128; k += 32) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + 64, 64); x.stroke(); }
+  hatch = new THREE.CanvasTexture(c); hatch.colorSpace = THREE.SRGBColorSpace; hatch.wrapS = hatch.wrapT = THREE.RepeatWrapping;
+  return hatch;
+}
 
 function build() {
   const sc = api.scene, IO = api.IO;
@@ -183,10 +211,10 @@ function build() {
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d646d, transparent: true, opacity: 0.35 })));
   // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
-  const dirAt = {}, vfdAt = {}, upAt = {};
+  const dirAt = {}, vfdAt = {}, upAt = {}; // upAt : étage du convoyeur de la case
   const liftAt = {}, machAt = {}; let nl = 0;
   sc.parts.forEach((p) => { if (p.t === 'lift') liftAt[p.x + ',' + p.y] = nl++; if (p.t === 'lift' || p.t === 'turn') machAt[p.x + ',' + p.y] = true; });
-  sc.parts.forEach((p) => { if (p.t === 'conv' || p.t === 'lift' || p.t === 'turn') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'conv' && p.up) upAt[p.x + ',' + p.y] = true; if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
+  sc.parts.forEach((p) => { if (p.t === 'conv' || p.t === 'lift' || p.t === 'turn') dirAt[p.x + ',' + p.y] = p.d; if (p.t === 'conv' && lvlOf(p)) upAt[p.x + ',' + p.y] = lvlOf(p); if (p.t === 'vfd') vfdAt[p.x + ',' + p.y] = true; });
   const UP = 1.2 * BELT; // un étage
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
   let kPush = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
@@ -197,7 +225,7 @@ function build() {
   sc.parts.forEach((p, i) => {
     if (p.x == null) return;
     // Pièce posée sur un convoyeur en hauteur (capteur, butée...) : tout ce qu'elle ajoute monte d'un étage
-    const lift0 = p.t !== 'conv' && upAt[p.x + ',' + p.y] ? UP : 0, n0 = root.children.length, t0 = tags.length;
+    const lift0 = p.t !== 'conv' ? (upAt[p.x + ',' + p.y] || 0) * UP : 0, n0 = root.children.length, t0 = tags.length;
     part3d(p, i);
     for (let j = n0; j < root.children.length; j++) root.children[j].userData.part = i;
     // Capteur fixé à la plate-forme d'un ascenseur : il monte et descend avec elle
@@ -210,9 +238,27 @@ function build() {
   function part3d(p, i) {
     const [cx, cz] = cell(sc, p.x, p.y);
     const d = p.d || dirAt[p.x + ',' + p.y] || 'E', rot = ROT[d] || 0, dv = DV[d] || [1, 0], q = [-dv[1], dv[0]];
-    if (p.t === 'conv') {
-      const o = models.conv.clone(true); o.position.set(cx, p.up ? UP : 0, cz); o.rotation.y = rot; root.add(o);
-      if (p.up) for (const [a2, b2] of [[-0.42, -0.36], [0.42, -0.36], [-0.42, 0.36], [0.42, 0.36]]) o.add(mesh(geoBox(0.05, UP, 0.05), MAT.steel, a2, -UP / 2, b2)); // pieds
+    const cvs = p.t === 'conv' && api.curve ? api.curve(p.x, p.y) : 0;
+    if (cvs) {
+      // Virage : châssis courbe, bande en quart de cercle qui défile, quatre pieds
+      const y0 = lvlOf(p) * UP, g = new THREE.Group(); g.position.y = y0; root.add(g);
+      const bt = TX.BeltFabric.clone(); bt.repeat.set(1, 0.6); bt.needsUpdate = true;
+      const bm = MAT.belt.clone(); bm.map = bt; bm.side = THREE.DoubleSide;
+      g.add(new THREE.Mesh(arcStrip(sc, p, cvs, 0.2, 0.8, BELT, BELT, 16), bm));
+      const fm = MAT.frame.clone(); fm.side = THREE.DoubleSide;
+      for (const r of [0.17, 0.83]) g.add(new THREE.Mesh(arcStrip(sc, p, cvs, r, r, BELT - 0.16, BELT + 0.03, 16), fm));
+      g.add(new THREE.Mesh(arcStrip(sc, p, cvs, 0.17, 0.83, BELT - 0.16, BELT - 0.16, 16), fm)); // dessous
+      for (const [r, th] of [[0.2, 0.12], [0.8, 0.12], [0.2, 1.45], [0.8, 1.45]]) { const q2 = arcPt(sc, p, cvs, r, th); g.add(mesh(geoBox(0.05, BELT - 0.16 + y0, 0.05), MAT.steel, q2[0], (BELT - 0.16 - y0) / 2, q2[1])); }
+      live.push({ t: 'belt', x: p.x, y: p.y, tex: bt });
+      if (p.name) {
+        const m = arcPt(sc, p, cvs, 0.95, Math.PI / 4), mm = MAT.frame.clone(); mm.color.setHex(0x5f6873);
+        const mot = mesh(geoBox(0.16, 0.16, 0.16), mm, m[0], BELT - 0.1, m[1]); g.add(mot);
+        live.push({ t: 'motor', m: mm, c0: 0x5f6873, im: ioOf(i, 'motor'), iv: -1, tg: tag(p.name, m[0], y0 + BELT + 0.2, m[1]) });
+      }
+    } else if (p.t === 'conv') {
+      const lv = lvlOf(p);
+      const o = models.conv.clone(true); o.position.set(cx, lv * UP, cz); o.rotation.y = rot; root.add(o);
+      if (lv) for (const [a2, b2] of [[-0.42, -0.36], [0.42, -0.36], [-0.42, 0.36], [0.42, 0.36]]) o.add(mesh(geoBox(0.05, lv * UP, 0.05), MAT.steel, a2, -lv * UP / 2, b2)); // pieds
       if (p.rol) { for (let k = 0; k < 4; k++) { const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 16), MAT.roller); r2.rotation.x = Math.PI / 2; r2.position.set(-0.375 + k * 0.25, BELT - 0.015, 0); o.add(r2); } }
       // Un seul moteur par tronçon : sur la case de tête (celle qui porte le nom du moteur), ou sous un variateur.
       const mot = o.getObjectByName(nameOf('Moteur'));
@@ -235,9 +281,27 @@ function build() {
     } else if (p.t === 'lift') {
       // Ascenseur : quatre montants et un plateau à bande qui monte d'un étage
       const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; root.add(g);
-      for (const [a2, b2] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) g.add(mesh(geoBox(0.06, BELT + UP + 0.25, 0.06), M.post, a2, (BELT + UP + 0.25) / 2, b2));
+      const top = (p.floors || 2) - 1, H = BELT + top * UP + 0.25;
+      for (const [a2, b2] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) g.add(mesh(geoBox(0.06, H, 0.06), M.post, a2, H / 2, b2));
+      for (let k = 1; k <= top; k++) for (const b2 of [-0.45, 0.45]) g.add(mesh(geoBox(0.9, 0.04, 0.04), M.post, 0, BELT + k * UP + 0.12, b2)); // traverses à chaque étage
       const plat = mesh(geoBox(0.8, 0.08, 0.8), MAT.tread.clone(), 0, BELT - 0.04, 0); g.add(plat);
-      live.push({ t: 'lift', k: kLift++, plat, im: ioOf(i, 'lm'), name: p.name, tg: tag(p.name, cx, BELT + UP + 0.55, cz) });
+      live.push({ t: 'lift', k: kLift++, top, plat, im: ioOf(i, 'lm'), name: p.name, tg: tag(p.name, cx, H + 0.3, cz) });
+    } else if (p.t === 'light') {
+      // Colonne lumineuse : vert, orange, rouge, et la sonnerie au sommet
+      const g = new THREE.Group(); g.position.set(cx, 0, cz); root.add(g);
+      g.add(mesh(geoBox(0.3, 0.06, 0.3), MAT.dark, 0, 0.03, 0));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.3, 12), MAT.steel); pole.position.y = 0.68; g.add(pole);
+      const cyl = new THREE.CylinderGeometry(0.075, 0.075, 0.16, 24), ms = [];
+      [0x4ccb7f, 0xf2a23a, 0xff6b5e].forEach((c, k) => {
+        const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, transparent: true, opacity: 0.9, emissive: c, emissiveIntensity: 0 });
+        const o = new THREE.Mesh(cyl, m); o.position.y = 1.42 + k * 0.17; g.add(o); ms.push(m);
+      });
+      const bz = new THREE.MeshStandardMaterial({ color: 0x2b3138, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 });
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.1, 24), bz); cap.position.y = 1.97; g.add(cap);
+      const io = (s2) => IO.findIndex((dd) => dd.name === p.name + s2);
+      live.push({ t: 'light', ms, bz, ios: [io('_V'), io('_O'), io('_R')], is: io('_S'), name: p.name, tg: tag(p.name, cx, 2.2, cz) });
+    } else if (p.t === 'deco') {
+      deco3d(p, cx, cz, rot, dv, q);
     } else if (p.t === 'turn') {
       // Table tournante : un socle et un plateau carré qui tourne d'un quart de tour
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, BELT - 0.06, 32), MAT.dark); base.position.set(cx, (BELT - 0.06) / 2, cz); root.add(base);
@@ -325,6 +389,39 @@ function build() {
       live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), iv: IO.findIndex((dd) => dd.name === p.name + '_VIT'), m: box.material, name: p.name, tg: tag(p.name, ...world(g, 0, 1.18, 0).toArray()) });
     }
   }
+  function deco3d(p, cx, cz, rot, dv, q) {
+    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; root.add(g); // +X : la direction de la pièce
+    if (p.kind === 'marquage') {
+      const t = hatchTex(), m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 });
+      const o = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), m); o.rotation.x = -Math.PI / 2; o.position.y = 0.004; g.add(o);
+      o.userData.floor = true;
+    } else if (p.kind === 'barriere') {
+      const y = mat(0xf2c200, { roughness: 0.5 }), dk = mat(0x2b3138);
+      for (const b2 of [-0.48, 0, 0.48]) g.add(mesh(geoBox(0.05, 1.1, 0.05), dk, 0.45, 0.55, b2));
+      for (const h of [0.55, 1.05]) g.add(mesh(geoBox(0.04, 0.06, 1.0), y, 0.45, h, 0));
+      g.add(mesh(geoBox(0.02, 0.18, 1.0), y, 0.45, 0.12, 0)); // plinthe
+    } else if (p.kind === 'rayonnage') {
+      const bl = mat(0x3f7fc4, { roughness: 0.5 }), or = mat(0xf2a23a, { roughness: 0.5 });
+      for (const a2 of [-0.45, -0.05]) for (const b2 of [-0.46, 0.46]) g.add(mesh(geoBox(0.05, 2.6, 0.05), bl, a2, 1.3, b2));
+      for (const h of [0.2, 1.05, 1.85, 2.55]) {
+        for (const a2 of [-0.45, -0.05]) g.add(mesh(geoBox(0.04, 0.07, 0.96), or, a2, h, 0));
+        g.add(mesh(geoBox(0.42, 0.03, 0.94), MAT.wood, -0.25, h + 0.03, 0));
+        if (h < 2.5) { g.add(mesh(geoBox(0.34, 0.36, 0.4), MAT.card, -0.25, h + 0.23, -0.22)); if (h > 1) g.add(mesh(geoBox(0.34, 0.26, 0.34), MAT.card, -0.25, h + 0.18, 0.24)); }
+      }
+    } else if (p.kind === 'armoire') {
+      const c = mat(0xc3cad4, { roughness: 0.55, metalness: 0.3 });
+      g.add(mesh(geoBox(0.4, 2.0, 0.8), c, -0.2, 1.0, 0));
+      g.add(mesh(geoBox(0.01, 1.9, 0.01), mat(0x5f6873), 0.005, 1.0, 0)); // fente entre les deux portes
+      for (const b2 of [-0.06, 0.06]) g.add(mesh(geoBox(0.03, 0.18, 0.025), mat(0x2b3138), 0.015, 1.1, b2)); // poignées
+      g.add(mesh(geoBox(0.01, 0.12, 0.12), mat(0xf2c200), 0.005, 1.65, 0.25)); // signe « danger électrique »
+      g.add(mesh(geoBox(0.4, 0.1, 0.8), mat(0x2b3138), -0.2, 0.05, 0)); // socle
+    } else {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.7, 24), mat(0xff7a1a, { roughness: 0.6 })); c.position.y = 0.37; g.add(c);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.1, 24), mat(0xf2f2f2, { roughness: 0.4 })); band.position.y = 0.42; g.add(band);
+      g.add(mesh(geoBox(0.36, 0.04, 0.36), mat(0x2b3138), 0, 0.02, 0));
+    }
+    void dv; void q;
+  }
   // Caisses : une réserve de 24, réutilisées à chaque image
   boxes = [];
   for (let b = 0; b < MAX_BOXES; b++) {
@@ -372,14 +469,19 @@ function update() {
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
     } else if (it.t === 'liftsens') {
-      const dy = Math.max(0, Math.min(1, st[ST.LIFTS + it.k] || 0)) * 1.2 * BELT;
+      const dy = Math.max(0, Math.min(3, st[ST.LIFTS + it.k] || 0)) * 1.2 * BELT;
       it.objs.forEach((o, j) => { o.position.y = it.base[j] + dy; });
       it.tg.forEach((t, j) => { t.p.y = it.tbase[j] + dy; });
     } else if (it.t === 'lift') {
-      const pos = Math.max(0, Math.min(1, st[ST.LIFTS + it.k] || 0));
+      const pos = Math.max(0, Math.min(it.top, st[ST.LIFTS + it.k] || 0)), at = Math.abs(pos - Math.round(pos)) <= 0.02;
       it.plat.position.y = BELT - 0.04 + pos * 1.2 * BELT;
       const m = on(it.im); it.plat.material.color.setHex(m ? 0xf2c46a : 0xffffff);
-      setTag(it.tg, it.name + (pos <= 0.001 ? ' bas' : pos >= 0.999 ? ' haut' : ' …'), pos > 0.001 && pos < 0.999 ? 'on' : '');
+      setTag(it.tg, it.name + (!at ? ' …' : it.top === 1 ? (pos < 0.5 ? ' bas' : ' haut') : ' étage ' + Math.round(pos)), at ? '' : 'on');
+    } else if (it.t === 'light') {
+      const lit = it.ios.map((io) => on(io)), s2 = on(it.is);
+      it.ms.forEach((m, k) => { m.emissiveIntensity = lit[k] ? 1.6 : 0; m.opacity = lit[k] ? 1 : 0.55; });
+      it.bz.emissiveIntensity = s2 && (performance.now() % 600) < 300 ? 0.6 : 0;
+      setTag(it.tg, it.name + (s2 ? ' ♪' : ''), lit[2] ? 'bad' : lit.some((v) => v) || s2 ? 'on' : '');
     } else if (it.t === 'turn') {
       const a = Math.max(0, Math.min(1, st[ST.TURNS + it.k] || 0));
       it.top.rotation.y = it.rot - a * Math.PI / 2;

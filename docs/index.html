@@ -133,6 +133,8 @@ body.fs-panel .under,body.detache .under{display:none}
 .pb{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--mut);max-width:96px;text-align:center;overflow-wrap:anywhere}
 .push{width:76px;height:76px;min-height:76px;padding:0;border-radius:50%;border:4px solid #0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none;box-shadow:0 5px 0 #0c0f12}
 .push.down{transform:translateY(4px);box-shadow:0 1px 0 #0c0f12}
+.aru{width:84px;height:84px;min-height:84px;padding:0;border-radius:50%;background:radial-gradient(circle at 40% 35%,#ff7b6e,#d1271c 70%);border:11px solid #f2c200;box-shadow:0 7px 0 #6e140e,0 0 0 3px #0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.aru.down{transform:translateY(6px);box-shadow:0 1px 0 #6e140e,0 0 0 3px #0c0f12;filter:brightness(.8)}
 .c-vert{background:#4ccb7f}.c-rouge{background:#ff6b5e}.c-jaune{background:#f2b53a}.c-bleu{background:#5aa9ff}.c-blanc{background:#e6e9ed}
 .lamp{width:38px;height:38px;border-radius:50%;border:3px solid #0c0f12;opacity:.22}
 .lamp.on{opacity:1;box-shadow:0 0 18px currentColor}
@@ -386,7 +388,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="card">
 <h2>Pupitre</h2>
 <div class="list" id="deskList"></div>
-<div class="row"><button id="addBtn">+ Bouton</button><button id="addLamp">+ Voyant</button><button id="addPot">+ Potentiomètre</button><button id="addDisp">+ Afficheur</button></div>
+<div class="row"><button id="addBtn">+ Bouton</button><button id="addLamp">+ Voyant</button><button id="addPot">+ Potentiomètre</button><button id="addDisp">+ Afficheur</button><button id="addAru">+ Arrêt d'urgence</button></div>
 </div>
 
 <div class="card">
@@ -664,13 +666,21 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p>En vue 3D, touchez une pièce sans glisser : une fiche montre ses signaux (entrées et sorties) et leur valeur en direct. Glisser fait toujours tourner la vue.</p>
 <h3>Machines et arrivées de caisses</h3>
 <ul>
-<li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) ou « En hauteur » (un étage plus haut, sur pieds). Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas à la même hauteur.</li>
-<li><b>Ascenseur</b> : relie le sol à un convoyeur en hauteur. <code>_MONTE</code> à 1 le fait monter (2 s), à 0 descendre ; <code>_M</code> fait tourner sa bande, seulement arrêté en haut ou en bas ; <code>_BAS</code> et <code>_HAUT</code> disent où il est.</li>
+<li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) et sa hauteur : au sol ou à l'étage 1, 2 ou 3 (sur pieds). Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas au même étage.</li>
+<li><b>Virage</b> : tracez un angle avec l'outil Convoyeur (ou posez un convoyeur qui arrive sur le côté d'un autre) : la case du coin devient un virage, et les caisses y suivent un quart de cercle. Le virage a son propre moteur. Pas de butée dans un virage.</li>
+<li><b>Ascenseur</b> : relie le sol à un convoyeur en hauteur. Avec 2 étages (sol et étage 1) : <code>_MONTE</code> à 1 le fait monter (2 s), à 0 descendre ; <code>_BAS</code> et <code>_HAUT</code> disent où il est. Avec 3 ou 4 étages : <code>_MONTE</code> et <code>_DESCEND</code> (aucune ou les deux : frein serré, il reste où il est), un capteur par étage <code>_E0</code>, <code>_E1</code>… (2 s par étage). Dans les deux cas, <code>_M</code> fait tourner sa bande, seulement quand il est arrêté à un étage.</li>
 <li><b>Table tournante</b> : <code>_TOURNE</code> à 1 la met en position B (un quart de tour dans le sens des aiguilles d'une montre), à 0 en position A ; <code>_M</code> fait tourner sa bande ; <code>_A</code> et <code>_B</code> disent où elle est.</li>
 <li><b>Palettiseur</b> : reçoit 4 caisses ; <code>_PLEINE</code> et <code>_N</code> en entrée, <code>_EVAC</code> évacue la palette (2 s). Palette pleine : les caisses attendent.</li>
 <li><b>Balance</b> : donne le poids de la caisse posée sur sa case, en grammes. <b>Lecteur de code</b> : donne le code de la caisse (1, 2 ou 3, écrit sur la caisse), 0 sans caisse.</li>
 <li><b>Arrivées de caisses</b> : cadence, part au hasard et nombre maximal se règlent en Édition, et aussi en pleine simulation sous le pupitre, avec un bouton « Une caisse ». Cochez « Commandée par l'automate » pour qu'une sortie (<code>ARR1</code>…) décide quand les caisses viennent.</li>
 <li>Onglet Ladder, « Modifier en ladder » : quand le schéma est celui qui tourne, contacts passants et bobines à 1 s'allument en vert. En plein écran du programme, le pupitre reste à portée de main.</li>
+</ul>
+<h3>Sécurité et signalisation</h3>
+<ul>
+<li><b>Arrêt d'urgence</b> (« + Arrêt d'urgence » sous le pupitre, en Édition) : un coup de poing rouge. Un appui l'enfonce et il y reste ; un second appui le réarme (comme quand on le tire). Son contact est <b>à ouverture</b> : l'entrée vaut 1 au repos et 0 quand il est enfoncé, pour qu'un fil coupé arrête aussi l'usine.</li>
+<li>Comme sur une vraie machine, il <b>coupe la puissance</b> même si le programme l'oublie : convoyeurs, variateurs et arrivées s'arrêtent, les vérins rentrent, les vannes se ferment, l'ascenseur et la table tournante restent freinés sur place, les butées gardent leur position. Voyants, colonnes et afficheurs restent allumés. Le programme doit quand même le voir, mémoriser le défaut et demander un réarmement avant de repartir (voir le modèle « Sécurité et étages »).</li>
+<li><b>Colonne lumineuse</b> : sorties <code>_V</code> (vert), <code>_O</code> (orange), <code>_R</code> (rouge) et <code>_S</code> (sonnerie, avec un bip ; « Son : oui / non » sur le pupitre).</li>
+<li><b>Décor</b> : barrière, rayonnage, armoire électrique, cône et marquage au sol. Il ne fait rien dans la simulation ; une caisse qui arrive sur un décor tombe. Le marquage au sol peut passer sous les machines.</li>
 </ul>
 <h3>Citernes</h3>
 <ul>
@@ -731,6 +741,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.15.0"></script>
+<script src="app.js?v=0.16.0"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.15.0', BUILD = '21/12/2026 00:53'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.16.0', BUILD = '21/12/2026 22:16'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -24,6 +24,7 @@
     ['hauteur', 'Tri par hauteur : trois tailles de caisses, cellules superposées', 'hauteur', 'hauteur'],
     ['citerne', 'Citernes : remplissage, vidange, pompe et régulation de niveau', 'citerne', 'citerne'],
     ['machines', 'Machines : balance, lecteur de code, table tournante, ascenseur, palettiseur', 'machines', 'machines'],
+    ['securite', 'Sécurité et étages : arrêt d\'urgence, colonne lumineuse, virages, ascenseur à 3 étages', 'securite', 'securite'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -102,8 +103,8 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
@@ -114,16 +115,22 @@
   const DLBL = { E: '→ est', S: '↓ sud', O: '← ouest', N: '↑ nord' };
   let scene = { w: 12, h: 8, parts: [] };
   let IO = [];           // entrées/sorties données par le cœur
-  let grid = [], sensAt = [], stopAt = [], vfdAt = [], runOf = [], headOf = [];
+  let grid = [], sensAt = [], stopAt = [], vfdAt = [], runOf = [], headOf = [], markAt = [], curveAt = [];
+  const DECOS = ['barriere', 'rayonnage', 'armoire', 'cone', 'marquage'];
+  // Étage d'un convoyeur (anciennes données : vrai = étage 1).
+  const lvlOf = (p) => (p.up === true ? 1 : Math.max(0, Math.min(3, p.up | 0)));
   let runIo = []; // par tronçon : { i : entrée/sortie qui donne sa vitesse, drive : vrai si c'est un variateur }
   let nRuns = 0, phase = [];
 
   function toText(sc) {
     const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
     for (const p of sc.parts) {
-      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (p.up ? ' haut' : ''));
+      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (lvlOf(p) === 1 ? ' haut' : lvlOf(p) > 1 ? ' etage' + lvlOf(p) : ''));
       else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : ''));
-      else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
+      else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
+      else if (p.t === 'light') L.push('light ' + p.x + ' ' + p.y + ' ' + p.name);
+      else if (p.t === 'deco') L.push('deco ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.d);
+      else if (p.t === 'aru') L.push('aru ' + p.name);
       else if (p.t === 'pal') L.push('pal ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
@@ -148,8 +155,10 @@
       if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
       else if (t[0] === 'conv') {
         // Dans l'ordre, comme le cœur : un mot-clé déjà lu redevient un nom (« rouleaux rouleaux »).
-        const p = { t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), rol: false, up: false };
-        for (const v of t.slice(4)) { if (v === 'rouleaux' && !p.rol) p.rol = true; else if (v === 'haut' && !p.up) p.up = true; else if (!p.name) p.name = U(v); }
+        // up : étage (0 au sol, 1 à 3)
+        const p = { t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), rol: false, up: 0 };
+        const LV = { haut: 1, etage1: 1, etage2: 2, etage3: 3 };
+        for (const v of t.slice(4)) { if (v === 'rouleaux' && !p.rol) p.rol = true; else if (LV[v] && !p.up) p.up = LV[v]; else if (!p.name) p.name = U(v); }
         sc.parts.push(p);
       }
       else if (t[0] === 'src') {
@@ -162,7 +171,10 @@
         }
         sc.parts.push(p);
       }
-      else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
+      else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push(Object.assign({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) }, t[0] === 'lift' ? { floors: t[5] === 'etages' ? Math.max(2, Math.min(4, n(t[6]))) : 2 } : {}));
+      else if (t[0] === 'light') sc.parts.push({ t: 'light', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
+      else if (t[0] === 'deco') sc.parts.push({ t: 'deco', x: n(t[1]), y: n(t[2]), kind: DECOS.indexOf(t[3]) >= 0 ? t[3] : 'cone', d: D(t[4]) });
+      else if (t[0] === 'aru') sc.parts.push({ t: 'aru', name: U(t[1]) });
       else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
@@ -178,13 +190,28 @@
   function indexScene() {
     const { w, h, parts } = scene, N = w * h;
     grid = new Array(N).fill(-1); sensAt = Array.from({ length: N }, () => []); stopAt = new Array(N).fill(-1); vfdAt = new Array(N).fill(-1);
-    runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1);
+    runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1); markAt = new Array(N).fill(-1); curveAt = new Array(N).fill(0);
     parts.forEach((p, i) => {
       if (p.x == null) return;
       const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i; else grid[g] = i;
+      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i;
+      else if (p.t === 'deco' && p.kind === 'marquage') markAt[g] = i; else grid[g] = i;
     });
-    const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && !!parts[grid[y * w + x]].up === !!up;
+    const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && lvlOf(parts[grid[y * w + x]]) === lvlOf({ up });
+    const partAt = (x, y) => (x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 ? parts[grid[y * w + x]] : null);
+    // Virages, comme le cœur : rien derrière qui pousse tout droit, et un seul convoyeur sur le côté qui pointe vers la case.
+    // curveAt : +1 ou -1, côté d'où arrivent les caisses (repère de la case : l = -ox·dy + oy·dx).
+    parts.forEach((p) => {
+      if (p.t !== 'conv') return;
+      const v = DV[p.d], b = partAt(p.x - v[0], p.y - v[1]);
+      if (b && ((b.t === 'conv' && b.d === p.d && lvlOf(b) === lvlOf(p)) || b.t === 'lift' || b.t === 'turn' || b.t === 'src')) return;
+      let side = 0, feeds = 0;
+      for (const s of [1, -1]) {
+        const nx = p.x - v[1] * s, ny = p.y + v[0] * s, q = partAt(nx, ny);
+        if (q && q.t === 'conv' && lvlOf(q) === lvlOf(p) && nx + DV[q.d][0] === p.x && ny + DV[q.d][1] === p.y) { feeds++; side = s; }
+      }
+      if (feeds === 1) curveAt[p.y * w + p.x] = side;
+    });
     nRuns = 0;
     parts.forEach((p, i) => {
       if (p.t !== 'conv') return;
@@ -453,6 +480,58 @@
     valve(cx + 0.62, cy, 0.25, v.vout);
     if (v.hasPump) box3(cx + 0.66, cy - 0.32, cx + 0.92, cy - 0.12, 0, 0.36, v.pump ? ['#4ccb7f', '#2f9c5e', '#237a48'] : ['#66727f', '#4a5564', '#3d4754']);
   }
+  // Colonne lumineuse : v = { r, o, g, s } (allumés) ou null pour l'aperçu.
+  function drawLight(x, y, v, bad) {
+    const cx = x + 0.5, cy = y + 0.5, e = 0.09;
+    box3(cx - 0.18, cy - 0.18, cx + 0.18, cy + 0.18, 0, 0.12, bad ? ['#ff6b5e', '#c0443a', '#99352d'] : ['#3d4754', '#2f3742', '#262d36']);
+    seg([cx, cy, 0.1], [cx, cy, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3);
+    const segs = [['g', 1.5, ['#4ccb7f', '#2f9c5e', '#237a48'], ['#24412f', '#1c3324', '#16281d']], ['o', 1.8, ['#f2a23a', '#c27e22', '#9c651a'], ['#4a3a20', '#3a2e19', '#2e2414']], ['r', 2.1, ['#ff6b5e', '#c0443a', '#99352d'], ['#4a2522', '#3a1d1a', '#2e1715']]];
+    for (const [k, z, on, off] of segs) box3(cx - e, cy - e, cx + e, cy + e, z, z + 0.28, (v ? v[k] : true) ? on : off);
+    box3(cx - e, cy - e, cx + e, cy + e, 2.4, 2.55, v && v.s ? ['#e6e9ed', '#aab4c0', '#8f9aa7'] : ['#2b3138', '#22272d', '#1b1f24']); // sonnerie
+  }
+  // Décor : barrière, rayonnage, armoire, cône. Le marquage au sol est dessiné avec le sol (drawMark).
+  function drawDeco(p, bad) {
+    const x = p.x, y = p.y, cx = x + 0.5, cy = y + 0.5, d = DV[p.d] || DV.E, q = [-d[1], d[0]];
+    const tint = (c) => (bad ? ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'] : c);
+    const k = p.kind;
+    if (k === 'barriere') { // le long du bord de la case, du côté de la direction
+      const ex = cx + d[0] * 0.45, ey = cy + d[1] * 0.45, A = [ex - q[0] * 0.5, ey - q[1] * 0.5], B = [ex + q[0] * 0.5, ey + q[1] * 0.5];
+      for (const t of [0, 0.5, 1]) { const px = A[0] + (B[0] - A[0]) * t, py = A[1] + (B[1] - A[1]) * t; seg([px, py, 0], [px, py, 1.15], bad ? '#ff6b5e' : '#3d4754', 3); }
+      for (const z of [0.55, 1.1]) seg([A[0], A[1], z], [B[0], B[1], z], bad ? '#ff6b5e' : '#f2c200', 3);
+    } else if (k === 'rayonnage') { // étagères le long du côté opposé à la direction
+      const bx = cx - d[0] * 0.2, by = cy - d[1] * 0.2, hx = Math.abs(q[0]) * 0.46 + Math.abs(d[0]) * 0.25, hy = Math.abs(q[1]) * 0.46 + Math.abs(d[1]) * 0.25;
+      for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) seg([bx + sa * hx, by + sb * hy, 0], [bx + sa * hx, by + sb * hy, 2.6], bad ? '#ff6b5e' : '#3f7fc4', 3);
+      for (const z of [0.25, 1.2, 1.9, 2.55]) {
+        quad([[bx - hx, by - hy, z], [bx + hx, by - hy, z], [bx + hx, by + hy, z], [bx - hx, by + hy, z]], bad ? 'rgba(255,107,94,.3)' : '#8a6634', bad ? '#ff6b5e' : '#f2a23a');
+        if (z < 2.5) box3(bx - hx * 0.5, by - hy * 0.5, bx + hx * 0.2, by + hy * 0.2, z, z + 0.4, tint(C_BOX[0]));
+      }
+    } else if (k === 'armoire') {
+      const bx = cx - d[0] * 0.25, by = cy - d[1] * 0.25, hx = Math.abs(q[0]) * 0.35 + Math.abs(d[0]) * 0.18, hy = Math.abs(q[1]) * 0.35 + Math.abs(d[1]) * 0.18;
+      box3(bx - hx, by - hy, bx + hx, by + hy, 0, 2.0, tint(['#b9c2cc', '#8f9aa7', '#7d8793', '#5f6873']));
+      const fx = bx + d[0] * (Math.abs(d[0]) * 0.18 + Math.abs(d[1]) * 0.18) + d[0] * 0.01, fy = by + d[1] * 0.19;
+      seg([fx + q[0] * 0.2, fy + q[1] * 0.2, 1.0], [fx + q[0] * 0.2, fy + q[1] * 0.2, 1.3], '#2b3138', 3); // poignée
+    } else { // cône de signalisation
+      box3(cx - 0.16, cy - 0.16, cx + 0.16, cy + 0.16, 0, 0.05, tint(['#2b3138', '#22272d', '#1b1f24']));
+      seg([cx, cy, 0.05], [cx, cy, 0.85], bad ? '#ff6b5e' : '#ff7a1a', 9);
+      seg([cx, cy, 0.45], [cx, cy, 0.58], '#e6e9ed', 9);
+    }
+  }
+  // Marquage au sol : bandes jaunes en biais, dans le sens de la direction.
+  function drawMark(p) {
+    const x = p.x, y = p.y, flip = p.d === 'S' || p.d === 'N';
+    quad([[x + 0.03, y + 0.03, 0], [x + 0.97, y + 0.03, 0], [x + 0.97, y + 0.97, 0], [x + 0.03, y + 0.97, 0]], '#2a2716', '#f2c200');
+    for (let t = 0.3; t < 2; t += 0.35) {
+      const a0 = Math.max(0, t - 1), a1 = Math.min(1, t);
+      const A = [a0, t - a0], B = [a1, t - a1];
+      const m = (u) => [x + 0.06 + 0.88 * (flip ? 1 - u[0] : u[0]), y + 0.06 + 0.88 * u[1], 0]; // à l'intérieur du cadre
+      seg(m(A), m(B), '#f2c200', 3);
+    }
+  }
+  // Convoyeur en virage : bord intérieur et extérieur en quart de cercle, lattes qui suivent le virage.
+  function curvePt(p, cvs, r, th, z) {
+    const d = DV[p.d], a = 0.5 - r * Math.cos(th), l = cvs * (0.5 - r * Math.sin(th));
+    return [p.x + 0.5 + a * d[0] - l * d[1], p.y + 0.5 + a * d[1] + l * d[0], z];
+  }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
   const C_BODY = ['#66727f', '#4a5564', '#3d4754'];
@@ -475,8 +554,10 @@
     for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
 
     const labels = [], B = [];
+    // Marquages au sol, sous tout le reste
+    parts.forEach((p) => { if (isMark(p)) drawMark(p); });
     // Couche du sol : dans l'ordre de profondeur
-    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd');
+    const floorParts = parts.map((p, i) => i).filter((i) => parts[i].x != null && parts[i].t !== 'sens' && parts[i].t !== 'stop' && parts[i].t !== 'vfd' && !isMark(parts[i]));
     floorParts.sort((a, b) => dk(parts[a].x + 0.5, parts[a].y + 0.5) - dk(parts[b].x + 0.5, parts[b].y + 0.5));
     let kPush = 0, kBin = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
     const pushIdx = {}, binIdx = {}, tankIdx = {}, liftIdx = {}, turnIdx = {}, palIdx = {};
@@ -486,28 +567,42 @@
       if (p.t === 'conv') {
         const d = DV[p.d], q = [-d[1], d[0]], run = runOf[y * w + x];
         const mi = ioIndex(parts[headOf[y * w + x]] ? parts[headOf[y * w + x]].name : '');
-        if (p.up) { // en hauteur : quatre pieds, puis la bande un étage plus haut
-          for (const [a2, b2] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + UPZ - 0.3], '#5f6873', 3);
-          ZOFF = UPZ;
+        const lv = lvlOf(p), cvs = curveAt[y * w + x];
+        if (lv) { // en hauteur : quatre pieds, puis la bande un, deux ou trois étages plus haut
+          for (const [a2, b2] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + lv * UPZ - 0.3], '#5f6873', 3);
+          ZOFF = lv * UPZ;
         }
-        box3(x, y, x + 1, y + 1, p.up ? 0.7 : 0, 1, C_CONV);
+        box3(x, y, x + 1, y + 1, lv ? 0.7 : 0, 1, C_CONV);
         const col = runSpeed(run) > 0.01 ? '#b98a2c' : '#465160';
-        if (p.rol) { // rouleaux : 4 rouleaux fixes qui s'allument quand le tronçon tourne
+        if (cvs) { // virage : quart de cercle autour du coin intérieur
+          const N = 8, arc = (r) => { for (let k = 0; k < N; k++) seg(curvePt(p, cvs, r, k / N * Math.PI / 2, 1), curvePt(p, cvs, r, (k + 1) / N * Math.PI / 2, 1), '#8f9aa7', 1.5); };
+          arc(0.2); arc(0.8);
+          for (let s = 0; s < 2; s++) { const th = (((phase[run] || 0) + s * 0.5) % 1) * Math.PI / 2; seg(curvePt(p, cvs, 0.24, th, 1), curvePt(p, cvs, 0.76, th, 1), col, 2.5); }
+          if (edit) { const m = curvePt(p, cvs, 0.5, Math.PI / 4, 1), t = [Math.SQRT1_2 * d[0] - (-cvs * Math.SQRT1_2) * d[1], Math.SQRT1_2 * d[1] + (-cvs * Math.SQRT1_2) * d[0]]; chevron(m[0], m[1], 1, t, '#e6e9ed'); }
+        } else if (p.rol) { // rouleaux : 4 rouleaux fixes qui s'allument quand le tronçon tourne
           for (let s = 0; s < 4; s++) { const a = -0.375 + s * 0.25, px = cx + d[0] * a, py = cy + d[1] * a; seg([px - q[0] * 0.44, py - q[1] * 0.44, 1], [px + q[0] * 0.44, py + q[1] * 0.44, 1], col === '#465160' ? '#8f9aa7' : col, 4); }
         } else for (let s = 0; s < 2; s++) {
           const a = (((phase[run] || 0) + s * 0.5) % 1) - 0.5;
           const px = cx + d[0] * a, py = cy + d[1] * a;
           seg([px - q[0] * 0.4, py - q[1] * 0.4, 1], [px + q[0] * 0.4, py + q[1] * 0.4, 1], col, 2.5);
         }
-        if (edit) chevron(cx, cy, 1, d, '#e6e9ed');
+        if (edit && !cvs) chevron(cx, cy, 1, d, '#e6e9ed');
         if (headOf[y * w + x] === i && p.name) { const lp = P(cx, cy, 1); labels.push({ t: p.name || '', p: [lp[0], lp[1] + 17], on: ioOn(mi), flat: true }); }
         ZOFF = 0;
       } else if (p.t === 'lift') {
-        const k = liftIdx[i], pos = st[ST.LIFTS + k] || 0, d = DV[p.d], deck = 1 + pos * UPZ;
-        for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + UPZ + 0.25], '#7d8793', 3);
+        const k = liftIdx[i], pos = st[ST.LIFTS + k] || 0, d = DV[p.d], deck = 1 + pos * UPZ, top = (p.floors || 2) - 1;
+        for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 1 + top * UPZ + 0.25], '#7d8793', 3);
         const on = ioOn(ioIndex(p.name + '_M'));
         B.push({ k: dk(cx, cy) - 0.3, f: () => { box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, deck - 0.12, deck, on ? ['#b98a2c', '#8a6a24', '#6d541d', '#e6e9ed'] : C_CONV); chevron(cx, cy, deck, d, '#e6e9ed'); } });
-        labels.push({ t: p.name + (pos <= 0.001 ? ' bas' : pos >= 0.999 ? ' haut' : ' …'), p: P(cx, cy, 1 + UPZ + 0.5), on: pos > 0.001 && pos < 0.999 });
+        const atLvl = Math.abs(pos - Math.round(pos)) <= 0.02;
+        labels.push({ t: p.name + (!atLvl ? ' …' : top === 1 ? (pos < 0.5 ? ' bas' : ' haut') : ' étage ' + Math.round(pos)), p: P(cx, cy, 1 + top * UPZ + 0.5), on: !atLvl });
+      } else if (p.t === 'light') {
+        const on = (s2) => ioOn(ioIndex(p.name + s2));
+        const v = { r: on('_R'), o: on('_O'), g: on('_V'), s: on('_S') };
+        B.push({ k: dk(cx, cy) + 0.1, f: () => drawLight(x, y, v, false) });
+        labels.push({ t: p.name + (v.s ? ' ♪' : ''), p: P(cx, cy, 2.95), on: v.r || v.o || v.g || v.s, bad: v.r });
+      } else if (p.t === 'deco') {
+        B.push({ k: dk(cx, cy) + 0.1, f: () => drawDeco(p, false) });
       } else if (p.t === 'turn') {
         const k = turnIdx[i], a = st[ST.TURNS + k] || 0, ang = a * Math.PI / 2, d0 = DV[p.d];
         const d = [d0[0] * Math.cos(ang) - d0[1] * Math.sin(ang), d0[0] * Math.sin(ang) + d0[1] * Math.cos(ang)];
@@ -573,7 +668,7 @@
       const hi = grid[p.y * w + p.x], host = parts[hi];
       const mach = !!host && p.t === 'sens' && (host.t === 'lift' || host.t === 'turn');
       if (!host || (host.t !== 'conv' && !mach)) return;
-      const dz = host.t === 'lift' ? (st[ST.LIFTS + liftIdx[hi]] || 0) * UPZ : host.up ? UPZ : 0, B0 = B.length, L0 = labels.length;
+      const dz = host.t === 'lift' ? (st[ST.LIFTS + liftIdx[hi]] || 0) * UPZ : lvlOf(host) * UPZ, B0 = B.length, L0 = labels.length;
       ZOFF = dz;
       overlay(p, host);
       ZOFF = 0;
@@ -710,7 +805,8 @@
     const { w, parts } = scene, g = c.y * w + c.x, fp = grid[g], host = fp >= 0 ? parts[fp] : null, belt = !!host && host.t === 'conv';
     const r = { ok: false, t: tool, x: c.x, y: c.y, d: toolDir, host: belt ? host : null, lvl: 'bas' };
     if (tool === 'conv') r.ok = !host || belt;
-    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal') r.ok = !host;
+    else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal' || tool === 'light') r.ok = !host;
+    else if (tool === 'deco') { r.kind = decoKind; r.ok = decoKind === 'marquage' ? markAt[g] < 0 : !host; }
     else if (tool === 'bal' || tool === 'code') r.ok = belt && !sensAt[g].length;
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
@@ -723,14 +819,16 @@
       const lvl = LEVELS.find((l) => !cells.some((i) => (parts[i].lvl || 'bas') === l));
       r.ok = !!lvl && !(cells.length && (tool === 'las' || parts[cells[0]].kind === 'las'));
       r.lvl = lvl || 'haut';
-    } else if (tool === 'erase') { r.ok = fp >= 0 || sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0; }
+    } else if (tool === 'erase') { r.ok = fp >= 0 || sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0 || markAt[g] >= 0; }
     return r;
   }
   // Dessine une pièce en transparence. spec : { t, x, y, d, lvl } ; hostD : direction du convoyeur porteur (capteurs, butées, variateurs).
   function drawShape(sp, bad, hostD) {
     const x = sp.x, y = sp.y, cx = x + 0.5, cy = y + 0.5, red = ['#ff6b5e', '#c0443a', '#99352d', '#ff8b80'];
     const col = (good) => (bad ? red : good), t = sp.t === 'sens' ? sp.kind : sp.t;
-    if (t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
+    if (t === 'light') drawLight(x, y, null, bad);
+    else if (t === 'deco') { if (sp.kind === 'marquage') { drawMark(sp); if (bad) cellFrame(x, y, true, true); } else drawDeco(sp, bad); }
+    else if (t === 'conv') { box3(x, y, x + 1, y + 1, 0, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'src') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1.5, col(C_SRC)); chevron(cx, cy, 1.5, DV[sp.d], '#e6e9ed'); }
     else if (t === 'bin') box3(x + 0.04, y + 0.04, x + 0.96, y + 0.96, 0, 0.6, col(['#2b3a48', '#223040', '#1c2835', '#3b4d60']));
     else if (t === 'tank') drawTank(x, y, 0.5, null, bad);
@@ -768,7 +866,7 @@
     cellFrame(c.x, c.y, !p.ok, true);
     if (p.t === 'erase') return;
     ctx.globalAlpha = 0.65;
-    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
+    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t === 'deco' ? p.kind : p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
     ctx.globalAlpha = 1;
   }
   // Un groupe de pièces (déplacement ou collage) : plan = { specs, ok } ; chaque spec a sa case d'arrivée.
@@ -784,6 +882,7 @@
 
   // ---------- Sélection, déplacement, copier-coller ----------
   const OVER = new Set(['sens', 'stop', 'vfd']); // pièces posées sur un convoyeur
+  const isMark = (p) => !!p && p.t === 'deco' && p.kind === 'marquage'; // marquage au sol : peut passer sous une pièce
   let multi = [];       // sélection de plusieurs pièces (indices) ; sinon `sel` seule
   let moveDrag = null;  // déplacement en cours : { list, dx, dy, plan }
   let rectSel = null;   // cadre de sélection en cours : { a, b }
@@ -804,6 +903,7 @@
       if (sp.x < 0 || sp.y < 0 || sp.x >= w || sp.y >= h) { ok = false; continue; }
       if (OVER.has(sp.t)) continue;
       const k = sp.y * w + sp.x;
+      if (isMark(sp)) { if (floor.has('m' + k) || (markAt[k] >= 0 && !ignore.has(markAt[k]))) ok = false; floor.set('m' + k, sp); continue; }
       if (floor.has(k) || (grid[k] >= 0 && !ignore.has(grid[k]))) ok = false;
       floor.set(k, sp);
     }
@@ -838,7 +938,7 @@
     return true;
   }
   function pastePlan(c) { return clip ? planFor(clip.map((p) => Object.assign({}, p, { x: p.x + c.x, y: p.y + c.y })), new Set()) : null; }
-  const PREFIX = (p) => (p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
   function doPaste(c) {
     const plan = pastePlan(c);
     if (!plan) return;
@@ -885,7 +985,9 @@
   let rows = [];
   const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
     pfull: 'Palette pleine (4 caisses)', pn: 'Caisses sur la palette', lm: "Bande de l'ascenseur", lup: "Monter l'ascenseur (0 : descendre)", tm: 'Bande de la table tournante', trot: 'Tourner en position B (0 : position A)', pevac: 'Évacuer la palette', srcon: 'Autoriser les arrivées de caisses', tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
-    dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre' };
+    dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre',
+    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
+    kr: 'Colonne lumineuse : rouge', ko: 'Colonne lumineuse : orange', kv: 'Colonne lumineuse : verte', ks: 'Colonne lumineuse : sonnerie' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
     const b2 = mk('button', 'ic ren', '✎'); b2.setAttribute('aria-label', label); b2.title = label;
@@ -976,7 +1078,7 @@
   }
 
   // ---------- Pupitre ----------
-  let lamps = [];
+  let lamps = [], arus = [];
   function pushButton(b, i) {
     let t0 = 0, timer = 0, held = false;
     const down = () => { if (held) return; held = true; clearTimeout(timer); t0 = performance.now(); X.set_button(i, 1); b.classList.add('down'); };
@@ -1019,10 +1121,18 @@
     box.appendChild(det);
   }
   function buildDesk() {
-    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = [];
+    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = []; arus = [];
     let nb = 0, np = 0;
     scene.parts.forEach((p) => {
-      if (p.t === 'btn') {
+      if (p.t === 'aru') {
+        // Arrêt d'urgence coup de poing : un appui l'enfonce et il y reste ; un second appui le réarme (on le tire).
+        const k = nb++, box = mk('div', 'pb'), b = mk('button', 'aru');
+        b.setAttribute('aria-label', "Arrêt d'urgence " + p.name + ' : appuyer pour enfoncer, appuyer encore pour réarmer');
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => X.set_button(k, b.classList.contains('down') ? 0 : 1));
+        box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
+        arus.push({ el: b, i: ioIndex(p.name) });
+      } else if (p.t === 'btn') {
         const box = mk('div', 'pb'), b = mk('button', 'push c-' + okColor(p.color));
         b.setAttribute('aria-label', 'Bouton ' + p.name);
         pushButton(b, nb++);
@@ -1045,13 +1155,14 @@
         disps.push({ el: d, i: ioIndex(p.name) });
       }
     });
+    if (scene.parts.some((p) => p.t === 'light')) { const box = mk('div', 'pb'); box.append(soundBtn(), mk('span', null, 'Sonnerie')); $('deskLamps').appendChild(box); }
   }
   function buildDeskList() {
     const box = $('deskList'); box.textContent = '';
     scene.parts.forEach((p, i) => {
       if (p.x != null) return;
       const row = mk('div', 'row');
-      row.appendChild(mk('span', null, { btn: 'Bouton', lamp: 'Voyant', pot: 'Potentiomètre', disp: 'Afficheur' }[p.t] || ''));
+      row.appendChild(mk('span', null, { btn: 'Bouton', lamp: 'Voyant', pot: 'Potentiomètre', disp: 'Afficheur', aru: "Arrêt d'urgence" }[p.t] || ''));
       const cs = mk('select'); cs.setAttribute('aria-label', 'Couleur');
       COLORS.forEach((c) => { const o = mk('option', null, c); o.value = c; cs.appendChild(o); });
       cs.value = okColor(p.color);
@@ -1070,8 +1181,9 @@
   // ---------- Éditeur ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
-    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['erase', 'Gomme', '#ff6b5e']];
-  let tool = 'sel', toolDir = 'E';
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'],
+    ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
+  let tool = 'sel', toolDir = 'E', decoKind = 'barriere';
   TOOLS.forEach(([id, label, color]) => {
     const b = mk('button'); const sw = mk('i'); sw.style.background = color;
     b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
@@ -1079,7 +1191,8 @@
     $('tools').appendChild(b);
   });
   const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler, glissez-la pour la déplacer. Glissez sur le sol pour sélectionner une zone. Deux doigts ou clic droit : déplacer la vue. Clavier : Suppr, Ctrl+C, Ctrl+V, Ctrl+D, R.',
-    conv: 'Touchez une case, ou glissez le doigt pour tracer. Deux doigts : déplacer la vue.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
+    conv: 'Touchez une case, ou glissez le doigt pour tracer. Tracez un angle : la case du coin devient un virage. Deux doigts : déplacer la vue.',
+    deco: 'Barrière, rayonnage, armoire, cône ou marquage au sol : choisissez dans le réglage de la pièce posée. Le marquage peut passer sous les machines.', erase: 'Touchez ou glissez sur les pièces à retirer. Deux doigts : déplacer la vue.' };
   function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Direction » : changer le sens.'; }
   toolHint();
   const setDir = (d) => { toolDir = d; $('rotLbl').textContent = DLBL[d]; };
@@ -1124,11 +1237,12 @@
     }
     return null;
   }
-  const TYPE_TXT = { conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
+  const TYPE_TXT = { light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
     const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
-    const kill = (overlaysOnly && ov.length) ? ov : ov.concat(grid[g] >= 0 ? [grid[g]] : []);
+    // Le marquage au sol part en dernier : quand il ne reste rien d'autre sur la case.
+    const kill = (overlaysOnly && ov.length) ? ov : ov.length || grid[g] >= 0 ? ov.concat(grid[g] >= 0 ? [grid[g]] : []) : markAt[g] >= 0 ? [markAt[g]] : [];
     kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1));
     sel = -1;
   }
@@ -1141,7 +1255,7 @@
     if (tool === 'paste') { if (!dragging) doPaste(c); return; }
     if (tool === 'sel') {
       if (dragging) return;
-      const here = sensAt[g].concat([stopAt[g], vfdAt[g], fp]).filter((i) => i >= 0);
+      const here = sensAt[g].concat([stopAt[g], vfdAt[g], fp, markAt[g]]).filter((i) => i >= 0);
       sel = here.length ? here[(here.indexOf(sel) + 1) % here.length] : -1;
       refreshInspector(); edMsg('');
     } else if (tool === 'conv') {
@@ -1176,6 +1290,16 @@
         else parts.push({ t: 'push', x: c.x, y: c.y, d: toolDir, name: freeName('V') });
         sel = parts.length - 1;
       });
+    } else if (tool === 'light' || tool === 'deco') {
+      if (dragging) return;
+      if (tool === 'deco' && decoKind === 'marquage') {
+        if (markAt[g] >= 0) return occupied();
+        edit(() => { parts.push({ t: 'deco', x: c.x, y: c.y, kind: 'marquage', d: toolDir }); sel = parts.length - 1; });
+        return;
+      }
+      if (fp >= 0) return occupied();
+      if (tool === 'light' && parts.filter((q) => q.t === 'light').length >= 6) { edMsg('Six colonnes lumineuses au maximum.', true); return; }
+      edit(() => { parts.push(tool === 'light' ? { t: 'light', x: c.x, y: c.y, name: freeName('COL') } : { t: 'deco', x: c.x, y: c.y, kind: decoKind, d: toolDir }); sel = parts.length - 1; });
     } else if (tool === 'vfd') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
@@ -1204,7 +1328,7 @@
       if (stopAt[g] >= 0) return;
       edit(() => { parts.push({ t: 'stop', x: c.x, y: c.y, name: freeName('B') }); sel = parts.length - 1; });
     } else if (tool === 'erase') {
-      if (fp < 0 && !sensAt[g].length && stopAt[g] < 0 && vfdAt[g] < 0) return;
+      if (fp < 0 && !sensAt[g].length && stopAt[g] < 0 && vfdAt[g] < 0 && markAt[g] < 0) return;
       edit(() => removeAt(g, !dragging && (sensAt[g].length > 0 || stopAt[g] >= 0 || vfdAt[g] >= 0)));
     }
   }
@@ -1254,6 +1378,8 @@
   const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
     // Avancée de la bande d'une case, en cases (0 à 1), la même que la vue 2D : elle suit le moteur ou le variateur.
     beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
+    // Virage : +1 ou -1 (côté d'où arrivent les caisses), 0 pour une case droite. Même règle que le cœur.
+    curve: (x, y) => curveAt[y * scene.w + x] || 0,
     // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
     describe: (i) => {
       const p = scene.parts[i];
@@ -1265,7 +1391,7 @@
         rows.push({ name: d.name, dir: d.input ? 'entrée' : 'sortie', val: d.int ? String(Math.round(v)) : (v > 0.5 ? '1' : '0'), on: !d.int && v > 0.5, txt: KIND_TXT[d.kind] || '' });
       });
       const nm = p.name || (rows[0] && p.t !== 'conv' ? rows[0].name.replace(/_.*$/, '') : '');
-      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'Case ' + (p.x + 1) + ', ' + (p.y + 1) + (p.up ? ', en hauteur' : ''), rows,
+      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'Case ' + (p.x + 1) + ', ' + (p.y + 1) + (lvlOf(p) ? ', étage ' + lvlOf(p) : ''), rows,
         none: p.t === 'conv' ? 'Pas de signal : cette case est entraînée par le moteur du début du tronçon.' : 'Pas de signal pour l\'automate.' };
     } };
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
@@ -1440,7 +1566,7 @@
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code');
     if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || (p.t === 'src' && !!p.name);
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
     if (named) {
       $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
@@ -1449,11 +1575,14 @@
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
       : p.t === 'sens' && !meas ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
-      : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']] : [];
+      : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']]
+      : p.t === 'deco' ? [['barriere', 'Barrière'], ['rayonnage', 'Rayonnage'], ['armoire', 'Armoire'], ['cone', 'Cône'], ['marquage', 'Marquage au sol']] : [];
     $('inspKindRow').hidden = !opts.length;
     $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : p.t === 'tank' ? 'Vannes' : 'Type';
     if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
-      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop'; else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
+      if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop';
+      else if (p.t === 'deco') { p.kind = v; decoKind = v; } // le cœur refuse si la case est déjà prise
+      else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
     }) && refreshInspector());
     const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
       : p.t === 'sens' && p.kind !== 'las' && !meas ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
@@ -1469,10 +1598,15 @@
     const chipRow2 = (label, opts2, cur, pick) => { const r = mk('div', 'row'), c = mk('div', 'chips'); r.append(mk('span', 'lbl', label), c); chips(c, opts2, cur, pick); ex.appendChild(r); return r; };
     if (p.t === 'conv') {
       chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
-      chipRow2('Hauteur', [['sol', 'Au sol'], ['haut', 'En hauteur']], p.up ? 'haut' : 'sol', (v) => edit(() => { p.up = v === 'haut'; }) && refreshInspector());
+      chipRow2('Hauteur', [['0', 'Au sol'], ['1', 'Étage 1'], ['2', 'Étage 2'], ['3', 'Étage 3']], String(lvlOf(p)), (v) => edit(() => { p.up = parseInt(v, 10) || 0; }) && refreshInspector());
+    } else if (p.t === 'lift') {
+      chipRow2('Étages', [['2', '2 (sol et étage 1)'], ['3', '3'], ['4', '4']], String(p.floors || 2), (v) => edit(() => { p.floors = parseInt(v, 10) || 2; }) && refreshInspector());
     } else if (p.t === 'src') srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
     $('inspNote').textContent = meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
-      : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur en hauteur ; 2 s de course.'
+      : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'
+      : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur à l\'étage 1 ; 2 s de course. Choisissez 3 ou 4 étages pour aller plus haut.'
+      : p.t === 'light' ? 'Sorties : ' + p.name + '_R (rouge), ' + p.name + '_O (orange), ' + p.name + '_V (vert) et ' + p.name + '_S (sonnerie). Elle reste alimentée pendant un arrêt d\'urgence.'
+      : p.t === 'deco' ? (p.kind === 'marquage' ? 'Marquage au sol : il peut passer sous les machines. Ne fait rien dans la simulation.' : 'Décor : ne fait rien dans la simulation, mais occupe la case (une caisse qui y arrive tombe).')
       : p.t === 'turn' ? 'Sorties : ' + p.name + '_TOURNE (1 vers la position B, un quart de tour) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_A et ' + p.name + '_B. 1 s pour tourner.'
       : p.t === 'pal' ? 'Reçoit 4 caisses. Entrées : ' + p.name + '_PLEINE et ' + p.name + '_N (nombre de caisses). Sortie : ' + p.name + '_EVAC (évacue la palette, 2 s). Palette pleine : les caisses attendent sur le convoyeur.'
       : p.t === 'tank' ? 'Entrées : ' + p.name + '_NB (au-dessus de 10 %), ' + p.name + '_NH (au-dessus de 90 %), ' + p.name + '_NIV (0 à 27648). Sorties : ' + p.name + '_VE et ' + p.name + '_VS' + (p.prop ? ' (0 à 27648 = fermée à grande ouverte)' : '') + (p.pump ? ', ' + p.name + '_P (pompe)' : '') + '. 1000 litres ; entrée 50 l/s, sortie 35 l/s.'
@@ -1509,6 +1643,10 @@
   $('addLamp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'lamp', color: 'jaune', name: freeName('H') })));
   $('addPot').addEventListener('click', () => edit(() => scene.parts.push({ t: 'pot', name: freeName('POT') })));
   $('addDisp').addEventListener('click', () => edit(() => scene.parts.push({ t: 'disp', name: freeName('AFF') })));
+  $('addAru').addEventListener('click', () => {
+    if (scene.parts.filter((q) => q.t === 'aru').length >= 4) { edMsg("Quatre arrêts d'urgence au maximum.", true); return; }
+    edit(() => scene.parts.push({ t: 'aru', name: freeName('ARU') }));
+  });
 
   // Boutons à confirmer en deux temps (pas de fenêtre de confirmation).
   function twoStep(btn, label, confirmLabel, action) {
@@ -1676,6 +1814,8 @@
     rentre: ['Le capteur de position {n} reste à 0 : l\'automate ne sait plus que le vérin est rentré.', 'Le capteur de position {n} reste à 1, même vérin sorti.'],
     sorti: ['Le capteur de position {n} reste à 0 : l\'automate ne voit jamais le vérin arriver au bout.', 'Le capteur de position {n} reste à 1, même vérin rentré.'],
     btn: ['Le bouton {n} ne transmet plus rien (contact ou fil coupé).', 'Le bouton {n} est resté collé à 1.'],
+    aru: ["Le contact de l'arrêt d'urgence {n} reste ouvert : l'automate croit qu'il est enfoncé (fil coupé). C'est le bon côté : une coupure arrête l'usine.", "Le contact de l'arrêt d'urgence {n} reste fermé (contact soudé) : l'automate ne voit plus l'appui. Seule la coupure de puissance arrête encore les machines."],
+    lflr: ["Le capteur d'étage {n} reste à 0 : l'automate ne voit plus l'ascenseur arriver à cet étage.", "Le capteur d'étage {n} reste à 1, même quand l'ascenseur est ailleurs."],
     motor: ['Le moteur {n} ne tourne pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'Le moteur {n} tourne en permanence, même sortie à 0 (contacteur collé).'],
     push: ['Le vérin {n} ne sort pas alors que sa sortie est à 1 (distributeur ou air comprimé).', 'Le vérin {n} reste sorti, même sortie à 0 (distributeur bloqué).'],
     dcmd: ['Le variateur {n} est en défaut permanent : il ne démarre plus et refuse l\'acquittement (variateur ou moteur à contrôler).', ''],
@@ -2848,7 +2988,7 @@
   // ---------- Schéma de câblage ----------
   // Schéma de principe, dessiné à partir des entrées/sorties de la scène. Les fils sous tension passent au vert.
   let wireKey = '', wireEls = [];
-  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur' };
+  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie' };
   function drawWire() {
     const key = IO.map((d) => d.name + d.kind).join('|');
     if (key === wireKey) return;
@@ -2876,9 +3016,10 @@
         const bus = d.kind === 'detat' || d.kind === 'dvit' || d.kind === 'dcmd' || d.kind === 'dcons';
         const w1 = line(rail, cy, sx - (input ? 16 : -16), cy, bus ? { 'stroke-dasharray': '2 4', stroke: '#2c333d' } : {});
         const w2 = line(sx + (input ? 16 : -16), cy, tx, cy, bus ? { 'stroke-dasharray': '5 3' } : {});
-        const box = g.appendChild(svg(d.kind === 'motor' || d.kind === 'lamp' ? 'circle' : 'rect', d.kind === 'motor' || d.kind === 'lamp'
+        const round = d.kind === 'motor' || d.kind === 'lamp' || d.kind === 'kr' || d.kind === 'ko' || d.kind === 'kv';
+        const box = g.appendChild(svg(round ? 'circle' : 'rect', round
           ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
-        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M' }[d.kind] || '?';
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
         txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });
@@ -3271,6 +3412,31 @@
   $('bInstall').addEventListener('click', () => { if (!installEv) return; installEv.prompt(); installEv = null; $('bInstall').hidden = true; });
   window.addEventListener('appinstalled', () => { $('bInstall').hidden = true; });
 
+
+  // ---------- Sonnerie des colonnes lumineuses ----------
+  // Un bip discontinu tant qu'une sortie de sonnerie est à 1 (son coupé possible, réglage gardé).
+  let audio = null, osc = null, gain = null, soundOn = store.get('learnio.son') !== '0';
+  function buzzer(on) {
+    on = on && soundOn && !document.hidden;
+    if (!on) { if (gain) gain.gain.value = 0; return; }
+    try {
+      if (!audio) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { soundOn = false; return; }
+        audio = new AC(); osc = audio.createOscillator(); gain = audio.createGain();
+        osc.type = 'square'; osc.frequency.value = 880; gain.gain.value = 0;
+        osc.connect(gain); gain.connect(audio.destination); osc.start();
+      }
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+      gain.gain.value = (performance.now() % 600) < 300 ? 0.05 : 0;
+    } catch (e) { soundOn = false; }
+  }
+  function soundBtn() {
+    const b = mk('button', 'ic', soundOn ? 'Son : oui' : 'Son : non');
+    b.setAttribute('aria-pressed', String(soundOn)); b.title = 'Sonnerie des colonnes lumineuses';
+    b.addEventListener('click', () => { soundOn = !soundOn; store.set('learnio.son', soundOn ? '1' : '0'); b.textContent = soundOn ? 'Son : oui' : 'Son : non'; b.setAttribute('aria-pressed', String(soundOn)); if (!soundOn && gain) gain.gain.value = 0; });
+    return b;
+  }
   // ---------- Références croisées : où une variable est lue et écrite ----------
   // Dans le programme texte (ligne par ligne), dans le schéma ladder et dans le GRAFCET.
   const XR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
@@ -3613,6 +3779,9 @@
     if (!v3dOn && !DET) render(st);
     if (!DET || document.body.classList.contains('detdesk')) for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
+    // Arrêt d'urgence : enfoncé quand son contact (à ouverture) est à 0
+    for (const a of arus) { const dn = a.i >= 0 && !io(a.i); if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); } }
+    buzzer(mode === 'sim' && !paused && !DET && IO.some((d, i) => d.kind === 'ks' && io(i)));
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
       fast = now;

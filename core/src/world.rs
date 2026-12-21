@@ -588,8 +588,18 @@ impl World {
                     self.mem[i].i = self.sim.reading(&self.lay, ks);
                     ks += 1;
                 }
+                "lflr" => {
+                    // Capteur d'étage : plateau à moins de 2 cm de l'étage.
+                    let d = &self.lay.io[i];
+                    let floor = self.lay.io[..i].iter().filter(|o| o.kind == "lflr" && o.part == d.part).count() as f32;
+                    let k = self.lay.lift_of(d.part);
+                    self.mem[i].b = self.sim.lift_pos.get(k).map(|p| (*p - floor).abs() <= 0.02).unwrap_or(false);
+                }
                 "lbas" | "lhaut" | "ta" | "tb" | "pfull" | "pn" => {
-                    let r = self.lay.part_rank(&self.lay.io[i]);
+                    let r = match self.lay.io[i].kind {
+                        "lbas" | "lhaut" => self.lay.lift_of(self.lay.io[i].part),
+                        _ => self.lay.part_rank(&self.lay.io[i]),
+                    };
                     let sim = &self.sim;
                     match self.lay.io[i].kind {
                         "lbas" => self.mem[i].b = sim.lift_pos.get(r).map(|p| *p <= 0.001).unwrap_or(false),
@@ -607,6 +617,11 @@ impl World {
                 }
                 "btn" => {
                     self.mem[i].b = self.buttons.get(kb).copied().unwrap_or(false);
+                    kb += 1;
+                }
+                // Arrêt d'urgence : contact à ouverture, 1 au repos, 0 quand il est enfoncé.
+                "aru" => {
+                    self.mem[i].b = !self.buttons.get(kb).copied().unwrap_or(false);
                     kb += 1;
                 }
                 "pot" => {
@@ -689,13 +704,17 @@ impl World {
         }
         let (mut km, mut kv, mut kt, mut kdr) = (0usize, 0usize, 0usize, 0usize);
         let mut cmd = 0i32;
+        // Arrêt d'urgence enfoncé : la puissance est coupée, quelle que soit la sortie de l'automate.
+        // Restent alimentés : voyants, colonnes lumineuses, afficheurs. Les butées gardent leur position.
+        let halt = self.lay.aru_btn.iter().any(|k| self.buttons.get(*k).copied().unwrap_or(false));
+        self.sim.halt = halt;
         for i in self.lay.n_inputs..n_io {
             // Panne d'un actionneur : la sortie est bien commandée, mais rien ne se passe (ou il reste collé).
             let v = match self.faults[i] {
                 1 => false,
                 2 => true,
                 _ => self.mem[i].b,
-            };
+            } && !halt;
             match self.lay.io[i].kind {
                 "motor" => {
                     let run = self.lay.motor_runs[km];
@@ -707,7 +726,9 @@ impl World {
                     kv += 1;
                 }
                 "stop" => {
-                    self.stops[kt] = v;
+                    if !halt {
+                        self.stops[kt] = v;
+                    }
                     kt += 1;
                 }
                 "tve" | "tvs" | "tp" => {
@@ -715,6 +736,7 @@ impl World {
                     let k = self.lay.tank_of(d.part).unwrap_or(0);
                     // Vanne proportionnelle : 0 à 27648 = fermée à grande ouverte. Panne : bloquée fermée (1) ou ouverte (2).
                     let open = match self.faults[i] {
+                        _ if halt => 0.0,
                         1 => 0.0,
                         2 => 1.0,
                         _ if d.int => (self.mem[i].i as f32 / ANALOG_MAX as f32).clamp(0.0, 1.0),
@@ -728,12 +750,16 @@ impl World {
                         }
                     }
                 }
-                "lm" | "lup" | "tm" | "trot" | "pevac" => {
-                    let r = self.lay.part_rank(&self.lay.io[i]);
+                "lm" | "lup" | "ldn" | "tm" | "trot" | "pevac" => {
+                    let r = match self.lay.io[i].kind {
+                        "lm" | "lup" | "ldn" => self.lay.lift_of(self.lay.io[i].part),
+                        _ => self.lay.part_rank(&self.lay.io[i]),
+                    };
                     let sim = &mut self.sim;
                     match self.lay.io[i].kind {
                         "lm" => if let Some(c) = sim.cmd_lift.get_mut(r) { c.0 = v },
                         "lup" => if let Some(c) = sim.cmd_lift.get_mut(r) { c.1 = v },
+                        "ldn" => if let Some(c) = sim.cmd_lift.get_mut(r) { c.2 = v },
                         "tm" => if let Some(c) = sim.cmd_turn.get_mut(r) { c.0 = v },
                         "trot" => if let Some(c) = sim.cmd_turn.get_mut(r) { c.1 = v },
                         _ => if let Some(c) = sim.cmd_pal.get_mut(r) { *c = v },
@@ -751,9 +777,9 @@ impl World {
                 "dcons" => {
                     // La panne cachée d'un variateur est portée par son mot de commande (la sortie juste avant).
                     let stuck = self.faults[i - 1] != 0;
-                    let (zsw, vit) = self.drives[kdr].step(cmd, self.mem[i].i, stuck, CYCLE_MS);
+                    let (zsw, vit) = self.drives[kdr].step(if halt { 0 } else { cmd }, self.mem[i].i, stuck, CYCLE_MS);
                     let run = self.lay.drives[kdr].0;
-                    self.motors[run] = vit as f32 / SPEED_100 as f32;
+                    self.motors[run] = if halt { 0.0 } else { vit as f32 / SPEED_100 as f32 };
                     // Le mot d'état et la vitesse seront lus par le programme au cycle suivant.
                     let mut seen = 0usize;
                     for j in 0..self.lay.n_inputs {
@@ -976,7 +1002,7 @@ impl World {
     /// Numéro du bouton du pupitre qui porte ce nom.
     pub fn button_index(&self, name: &str) -> Option<usize> {
         let up = name.to_ascii_uppercase();
-        self.lay.io.iter().filter(|d| d.kind == "btn").position(|d| d.name == up)
+        self.lay.io.iter().filter(|d| d.kind == "btn" || d.kind == "aru").position(|d| d.name == up)
     }
 
     /// Numéro du potentiomètre qui porte ce nom.
