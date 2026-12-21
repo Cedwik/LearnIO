@@ -733,6 +733,9 @@ fn exercices_la_solution_reussit_et_le_depart_non() {
         include_str!("../../docs/exercices/5.txt"),
         include_str!("../../docs/exercices/6.txt"),
         include_str!("../../docs/exercices/7.txt"),
+        include_str!("../../docs/exercices/8.txt"),
+        include_str!("../../docs/exercices/9.txt"),
+        include_str!("../../docs/exercices/10.txt"),
     ];
     for (n, f) in files.iter().enumerate() {
         assert!(f.starts_with("titre: "), "exercice {}", n + 1);
@@ -749,7 +752,19 @@ fn exercices_la_solution_reussit_et_le_depart_non() {
             w.set_analog(0, 20000);
             secs(&mut w, 0.5);
             w.set_button(0, true); // on garde le doigt sur MARCHE (nécessaire à l'exercice 1)
-            secs(&mut w, 90.0);
+            secs(&mut w, 30.0);
+            // Exercices de sécurité : on ouvre la porte ou on enfonce l'arrêt d'urgence, puis on remet tout et on réarme.
+            let safety: Vec<usize> = ["ARU", "PORTE"].iter().filter_map(|n| w.button_index(n)).collect();
+            if !safety.is_empty() {
+                w.set_button(0, false);
+                for k in &safety { w.set_button(*k, true); }
+                secs(&mut w, 2.0);
+                for k in &safety { w.set_button(*k, false); }
+                secs(&mut w, 0.5);
+                if let Some(r) = w.button_index("BP_REARM") { w.set_button(r, true); secs(&mut w, 0.3); w.set_button(r, false); }
+                w.set_button(0, true);
+            }
+            secs(&mut w, 60.0);
             w.goals_dump()
         };
         assert_eq!(play(section(f, "solution")), format!("-{}", "1".repeat(n_goals)), "exercice {} : la solution doit réussir", n + 1);

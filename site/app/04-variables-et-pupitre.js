@@ -3,7 +3,7 @@
   const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
     pfull: 'Palette pleine (4 caisses)', pn: 'Caisses sur la palette', lm: "Bande de l'ascenseur", lup: "Monter l'ascenseur (0 : descendre)", tm: 'Bande de la table tournante', trot: 'Tourner en position B (0 : position A)', pevac: 'Évacuer la palette', srcon: 'Autoriser les arrivées de caisses', tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
     dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre',
-    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
+    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", door: 'Porte de sécurité (1 fermée, 0 ouverte)', div: "Pivoter l'aiguillage (la caisse part sur le côté)", col: 'Couleur : 0 rien, 1 rouge, 2 vert, 3 bleu, 4 sans couleur', lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
     kr: 'Colonne lumineuse : rouge', ko: 'Colonne lumineuse : orange', kv: 'Colonne lumineuse : verte', ks: 'Colonne lumineuse : sonnerie' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
@@ -141,7 +141,14 @@
     $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = []; arus = [];
     let nb = 0, np = 0;
     scene.parts.forEach((p) => {
-      if (p.t === 'aru') {
+      if (p.t === 'door') {
+        // Porte de sécurité : un appui l'ouvre, un autre la referme (comme si on entrait dans la zone).
+        const k = nb++, box = mk('div', 'pb'), b = mk('button', 'door', 'Porte fermée');
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => X.set_button(k, b.classList.contains('down') ? 0 : 1));
+        box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
+        arus.push({ el: b, i: ioIndex(p.name), door: true });
+      } else if (p.t === 'aru') {
         // Arrêt d'urgence coup de poing : un appui l'enfonce et il y reste ; un second appui le réarme (on le tire).
         const k = nb++, box = mk('div', 'pb'), b = mk('button', 'aru');
         b.setAttribute('aria-label', "Arrêt d'urgence " + p.name + ' : appuyer pour enfoncer, appuyer encore pour réarmer');

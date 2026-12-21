@@ -13,7 +13,7 @@
     });
     return x.scene && x.labels.length ? x : null;
   }
-  const EXOS = [1, 2, 3, 4, 5, 6, 7].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
+  const EXOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
   const exoSel = $('exoSel');
   EXOS.forEach((x, k) => { const o = mk('option', null, x.title); o.value = String(k); exoSel.appendChild(o); });
   let exoKey = '';
@@ -76,7 +76,7 @@
   // ---------- Schéma de câblage ----------
   // Schéma de principe, dessiné à partir des entrées/sorties de la scène. Les fils sous tension passent au vert.
   let wireKey = '', wireEls = [];
-  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie' };
+  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie', door: 'porte NF', div: 'électrovanne', col: 'capteur couleur' };
   function drawWire() {
     const key = IO.map((d) => d.name + d.kind).join('|');
     if (key === wireKey) return;
@@ -107,7 +107,7 @@
         const round = d.kind === 'motor' || d.kind === 'lamp' || d.kind === 'kr' || d.kind === 'ko' || d.kind === 'kv';
         const box = g.appendChild(svg(round ? 'circle' : 'rect', round
           ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
-        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪' }[d.kind] || '?';
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪', door: '┤/├', div: 'EV', col: 'RVB' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
         txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });

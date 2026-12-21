@@ -183,6 +183,27 @@
     const d = DV[p.d], a = 0.5 - r * Math.cos(th), l = cvs * (0.5 - r * Math.sin(th));
     return [p.x + 0.5 + a * d[0] - l * d[1], p.y + 0.5 + a * d[1] + l * d[0], z];
   }
+  // Couleurs lues par le capteur : 1 rouge, 2 vert, 3 bleu, 4 sans couleur
+  const COLS = [null, '#d64541', '#3fae5a', '#3f7fd6', '#c9a46a'], COL_TXT = ['', 'rouge', 'vert', 'bleu', 'sans couleur'];
+  const C_PAINT = [['#d64541', '#a8322f', '#8a2826', '#8a2826'], ['#3fae5a', '#2f8545', '#246a37', '#246a37'], ['#3f7fd6', '#2f62a8', '#254f88', '#254f88']];
+  // Aiguillage : bras le long du bord opposé (repos) ou en biais vers le côté de sortie (pivoté).
+  function drawDiv(x, y, hd, side, on, bad) {
+    const d = DV[hd] || DV.E, s = side === 'gauche' ? -1 : 1, q = [-d[1] * s, d[0] * s];
+    const px = x + 0.5 - d[0] * 0.42 - q[0] * 0.42, py = y + 0.5 - d[1] * 0.42 - q[1] * 0.42;
+    const tip = on ? [px + (d[0] + q[0]) * 0.55, py + (d[1] + q[1]) * 0.55] : [px + d[0] * 0.8, py + d[1] * 0.8];
+    box3(px - 0.08, py - 0.08, px + 0.08, py + 0.08, 1, 1.3, bad ? ['#ff6b5e', '#c0443a', '#99352d'] : ['#5f6873', '#4c545e', '#3d4754']);
+    seg([px, py, 1.15], [tip[0], tip[1], 1.15], bad ? '#ff6b5e' : on ? '#4ccb7f' : '#f2b53a', 6);
+  }
+  // Porte de sécurité, sur le bord de la case du côté de sa direction : fermée dans l'alignement, ouverte d'un quart de tour.
+  function drawDoor(p, open, bad) {
+    const d = DV[p.d] || DV.E, q = [-d[1], d[0]], ex = p.x + 0.5 + d[0] * 0.45, ey = p.y + 0.5 + d[1] * 0.45;
+    const A = [ex - q[0] * 0.5, ey - q[1] * 0.5], B = [ex + q[0] * 0.5, ey + q[1] * 0.5];
+    const hinge = A, far = open ? [A[0] - d[0] * 0.85, A[1] - d[1] * 0.85] : [A[0] + q[0] * 0.92, A[1] + q[1] * 0.92];
+    const post = bad ? '#ff6b5e' : '#3d4754', frame = bad ? '#ff6b5e' : open ? '#ff6b5e' : '#f2c200';
+    for (const pt of [A, B]) seg([pt[0], pt[1], 0], [pt[0], pt[1], 1.5], post, 4);
+    seg([hinge[0], hinge[1], 1.5], [B[0], B[1], 1.5], post, 3);
+    quad([[hinge[0], hinge[1], 0.1], [far[0], far[1], 0.1], [far[0], far[1], 1.35], [hinge[0], hinge[1], 1.35]], 'rgba(154,164,178,.35)', frame);
+  }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
   const C_BODY = ['#66727f', '#4a5564', '#3d4754'];
@@ -252,6 +273,10 @@
         const v = { r: on('_R'), o: on('_O'), g: on('_V'), s: on('_S') };
         B.push({ k: dk(cx, cy) + 0.1, f: () => drawLight(x, y, v, false) });
         labels.push({ t: p.name + (v.s ? ' ♪' : ''), p: P(cx, cy, 2.95), on: v.r || v.o || v.g || v.s, bad: v.r });
+      } else if (p.t === 'door') {
+        const op = !ioOn(ioIndex(p.name));
+        B.push({ k: dk(cx, cy) + 0.1, f: () => drawDoor(p, op, false) });
+        labels.push({ t: p.name + (op ? ' ouverte' : ' fermée'), p: P(cx, cy, 1.9), on: !op, bad: op });
       } else if (p.t === 'deco') {
         B.push({ k: dk(cx, cy) + 0.1, f: () => drawDeco(p, false) });
       } else if (p.t === 'turn') {
@@ -315,7 +340,7 @@
     }
     // Capteurs et butées
     parts.forEach((p) => {
-      if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd') return;
+      if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd' && p.t !== 'div') return;
       const hi = grid[p.y * w + p.x], host = parts[hi];
       const mach = !!host && p.t === 'sens' && (host.t === 'lift' || host.t === 'turn');
       if (!host || (host.t !== 'conv' && !mach)) return;
@@ -340,6 +365,23 @@
           box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, faultOn ? ['#ff6b5e', '#c0443a', '#99352d', '#0c0f12'] : ['#d9a43a', '#a87c22', '#8a6519', '#0c0f12']);
         } });
         labels.push({ t: p.name + ' ' + (faultOn ? 'DÉFAUT' : Math.round(vit * 100) + ' %'), p: P(bx, by, 2.15), on: running && !faultOn, bad: faultOn });
+        return;
+      }
+      if (p.t === 'div') { // aiguillage : bras qui pivote au coin d'entrée
+        const on2 = ioOn(ioIndex(p.name));
+        B.push({ k: dk(p.x + 0.5, p.y + 0.5) + 0.3, f: () => drawDiv(p.x, p.y, host.d, p.side, on2, false) });
+        labels.push({ t: p.name, p: P(p.x + 0.5, p.y + 0.5, 1.7), on: on2 });
+        return;
+      }
+      if (p.t === 'sens' && p.kind === 'col') { // capteur de couleur au-dessus de la bande
+        const v = ioVal(ioIndex(p.name)), cxx = p.x + 0.5, cyy = p.y + 0.5, c2 = COLS[v] || '#9aa4b2';
+        B.push({ k: dk(ex, ey) + 0.3, f: () => {
+          seg([ex + q[0] * 0.55, ey + q[1] * 0.55, 1], [ex + q[0] * 0.55, ey + q[1] * 0.55, 1.9], '#9aa4b2', 3);
+          seg([ex + q[0] * 0.55, ey + q[1] * 0.55, 1.9], [cxx, cyy, 1.9], '#9aa4b2', 3);
+          box3(cxx - 0.1, cyy - 0.1, cxx + 0.1, cyy + 0.1, 1.75, 1.95, ['#2b3138', '#22272d', '#1b1f24']);
+          ctx.globalAlpha = 0.8; seg([cxx, cyy, 1.75], [cxx, cyy, 1.15], v > 0 ? c2 : '#e6e9ed', 2.5); ctx.globalAlpha = 1;
+        } });
+        labels.push({ t: p.name + ' ' + v + (v ? ' ' + COL_TXT[v] : ''), p: P(cxx, cyy, 2.35), on: v > 0 });
         return;
       }
       if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
@@ -403,10 +445,10 @@
     const hasCode = parts.some((p) => p.t === 'sens' && p.kind === 'code');
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
-      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][code >> 1] || 0.75;
+      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][(code >> 1) & 3] || 0.75, pc = (code >> 3) & 3;
       const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, hw = stacked ? 0.2 : 0.42, hh = stacked ? bh * 0.6 : bh;
       B.push({ k: dk(x, y), f: () => {
-        ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - hw, y - hw, x + hw, y + hw, z, z + hh, C_BOX[m]);
+        ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - hw, y - hw, x + hw, y + hw, z, z + hh, pc ? C_PAINT[pc - 1] : C_BOX[m]);
         if (hasCode && num && !stacked) { const t = P(x, y, z + hh); ctx.fillStyle = '#0c0f12'; ctx.font = 'bold ' + (12 / (view.scale * cam.zoom)).toFixed(2) + 'px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(num), t[0], t[1]); }
         ctx.globalAlpha = 1;
       } });
@@ -458,7 +500,9 @@
     if (tool === 'conv') r.ok = !host || belt;
     else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal' || tool === 'light') r.ok = !host;
     else if (tool === 'deco') { r.kind = decoKind; r.ok = decoKind === 'marquage' ? markAt[g] < 0 : !host; }
-    else if (tool === 'bal' || tool === 'code') r.ok = belt && !sensAt[g].length;
+    else if (tool === 'bal' || tool === 'code' || tool === 'col') r.ok = belt && !sensAt[g].length;
+    else if (tool === 'div') r.ok = belt && stopAt[g] < 0 && !curveAt[g];
+    else if (tool === 'door') r.ok = !host;
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
     else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
@@ -486,7 +530,9 @@
     else if (t === 'lift') { for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 2.45], bad ? '#ff6b5e' : '#7d8793', 3); box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0.88, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'turn') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1, col(['#3d4754', '#2f3742', '#262d36', '#8f9aa7'])); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'pal') box3(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 0.22, col(['#b88a4a', '#8a6634', '#6e5129', '#5c4422']));
-    else if ((t === 'bal' || t === 'code') && hostD) { if (t === 'bal') quad([[x + 0.04, y + 0.04, 1.02], [x + 0.96, y + 0.04, 1.02], [x + 0.96, y + 0.96, 1.02], [x + 0.04, y + 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f'); else box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835'])); }
+    else if (t === 'door') drawDoor(sp, false, bad);
+    else if (t === 'div' && hostD) drawDiv(x, y, hostD, 'droite', false, bad);
+    else if ((t === 'bal' || t === 'code' || t === 'col') && hostD) { if (t === 'bal') quad([[x + 0.04, y + 0.04, 1.02], [x + 0.96, y + 0.04, 1.02], [x + 0.96, y + 0.96, 1.02], [x + 0.04, y + 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f'); else box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835'])); }
     else if (t === 'push') {
       const d = DV[sp.d], q = [-d[1], d[0]];
       const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
@@ -517,7 +563,7 @@
     cellFrame(c.x, c.y, !p.ok, true);
     if (p.t === 'erase') return;
     ctx.globalAlpha = 0.65;
-    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t === 'deco' ? p.kind : p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
+    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' || p.t === 'col' ? 'sens' : p.t, kind: p.t === 'deco' ? p.kind : p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
     ctx.globalAlpha = 1;
   }
   // Un groupe de pièces (déplacement ou collage) : plan = { specs, ok } ; chaque spec a sa case d'arrivée.

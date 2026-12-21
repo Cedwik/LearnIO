@@ -454,7 +454,10 @@ impl World {
                         Some("petit") => 2,
                         Some("moyen") => 3,
                         Some("grand") => 4,
-                        _ => return bad("matière ou taille attendue : carton, metal, petit, moyen ou grand"),
+                        Some("rouge") => 5,
+                        Some("vert") => 6,
+                        Some("bleu") => 7,
+                        _ => return bad("matière, taille ou couleur attendue : carton, metal, petit, moyen, grand, rouge, vert ou bleu"),
                     };
                     let (c, v) = cmp(3)?;
                     Goal::Bin(k, m, c, v)
@@ -503,7 +506,7 @@ impl World {
                     Goal::Overflow(c, v) => c.test(self.sim.overflow.round() as u32, v),
                     Goal::Dry(c, v) => c.test(self.sim.dry.floor() as u32, v),
                     Goal::Pallets(c, v) => c.test(self.sim.pallets, v),
-                    Goal::Bin(b, m, c, v) => c.test(if m < 2 { self.sim.bins[b][m] } else { self.sim.bin_sizes[b][m - 2] }, v),
+                    Goal::Bin(b, m, c, v) => c.test(if m < 2 { self.sim.bins[b][m] } else if m < 5 { self.sim.bin_sizes[b][m - 2] } else { self.sim.bin_cols[b][m - 4] }, v),
                     Goal::Seen(_) | Goal::Reach(_, _) => self.goal_done[k],
                 };
             s.push(if ok { '1' } else { '0' });
@@ -584,7 +587,7 @@ impl World {
                     self.mem[i].i = self.sim.laser(&self.lay, ks);
                     ks += 1;
                 }
-                "bal" | "code" => {
+                "bal" | "code" | "col" => {
                     self.mem[i].i = self.sim.reading(&self.lay, ks);
                     ks += 1;
                 }
@@ -620,7 +623,8 @@ impl World {
                     kb += 1;
                 }
                 // Arrêt d'urgence : contact à ouverture, 1 au repos, 0 quand il est enfoncé.
-                "aru" => {
+                // Porte de sécurité : 1 fermée, 0 ouverte (contact à ouverture, comme l'arrêt d'urgence).
+                "aru" | "door" => {
                     self.mem[i].b = !self.buttons.get(kb).copied().unwrap_or(false);
                     kb += 1;
                 }
@@ -706,7 +710,8 @@ impl World {
         let mut cmd = 0i32;
         // Arrêt d'urgence enfoncé : la puissance est coupée, quelle que soit la sortie de l'automate.
         // Restent alimentés : voyants, colonnes lumineuses, afficheurs. Les butées gardent leur position.
-        let halt = self.lay.aru_btn.iter().any(|k| self.buttons.get(*k).copied().unwrap_or(false));
+        // Porte de sécurité ouverte : même coupure.
+        let halt = self.lay.aru_btn.iter().chain(self.lay.door_btn.iter()).any(|k| self.buttons.get(*k).copied().unwrap_or(false));
         self.sim.halt = halt;
         for i in self.lay.n_inputs..n_io {
             // Panne d'un actionneur : la sortie est bien commandée, mais rien ne se passe (ou il reste collé).
@@ -724,6 +729,12 @@ impl World {
                 "push" => {
                     self.push[kv] = v;
                     kv += 1;
+                }
+                "div" => {
+                    let k = self.lay.io[..i].iter().filter(|o| o.kind == "div").count();
+                    if let Some(d) = self.sim.div_on.get_mut(k) {
+                        *d = v;
+                    }
                 }
                 "stop" => {
                     if !halt {
@@ -852,7 +863,8 @@ impl World {
             st[o + 2] = b.z;
             st[o + 3] = if b.state == BoxState::On { 1.0 } else { (1.2 - b.t).clamp(0.0, 0.4) / 0.4 };
             // Matière (bit 0 : métal) et taille (0 petite, 1 moyenne, 2 grande) dans le même nombre.
-            st[o + 4] = (if b.mat == Mat::Metal { 1.0 } else { 0.0 }) + 2.0 * b.size.min(2) as f32;
+            // + 8 × couleur (0 aucune, 1 rouge, 2 vert, 3 bleu)
+            st[o + 4] = (if b.mat == Mat::Metal { 1.0 } else { 0.0 }) + 2.0 * b.size.min(2) as f32 + 8.0 * b.col.min(3) as f32;
             // Code de la caisse (1 à 3), + 16 si elle est posée sur une palette
             st[o + 5] = b.code as f32 + if matches!(b.state, BoxState::Stacked(_)) { 16.0 } else { 0.0 };
             if let BoxState::Stacked(_) = b.state {
@@ -1002,7 +1014,7 @@ impl World {
     /// Numéro du bouton du pupitre qui porte ce nom.
     pub fn button_index(&self, name: &str) -> Option<usize> {
         let up = name.to_ascii_uppercase();
-        self.lay.io.iter().filter(|d| d.kind == "btn" || d.kind == "aru").position(|d| d.name == up)
+        self.lay.io.iter().filter(|d| d.kind == "btn" || d.kind == "aru" || d.kind == "door").position(|d| d.name == up)
     }
 
     /// Numéro du potentiomètre qui porte ce nom.

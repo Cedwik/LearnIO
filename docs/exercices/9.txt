@@ -1,0 +1,60 @@
+titre: 9. Porte de sécurité
+--- enonce
+Une barrière entoure le vérin V1, qui pousse les caisses dans le bac de droite. On y entre par la porte de sécurité PORTE (1 fermée, 0 ouverte ; sur le pupitre, un appui l'ouvre, un autre la ferme). Faites tourner l'installation comme dans l'exercice de tri (S2 devant le vérin), mais porte ouverte : tout s'arrête et le voyant H_PORTE s'allume. Porte refermée, la machine attend un nouvel appui sur MARCHE. Pour valider : ouvrez la porte pendant le tri, refermez-la et repartez.
+--- indice
+Comme l'arrêt d'urgence : la porte ouverte coupe la marche (IF NOT PORTE THEN marche := FALSE; END_IF;), et MARCHE n'est accepté que porte fermée.
+--- indice
+Une poussée : V1 sort quand S2 voit une caisse, et rentre quand V1_SORTI est atteint.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+bin 8 3
+push 5 2 S V1
+bin 5 4
+sens 5 3 opt S2
+deco 4 1 barriere N
+deco 6 1 barriere N
+deco 4 2 barriere O
+deco 6 2 barriere E
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp jaune H_PORTE
+door 5 1 N PORTE
+--- depart
+// Exercice 9 : ajoutez la porte de sécurité.
+// Entrées : BP_MARCHE, BP_ARRET, S2, V1_RENTRE, V1_SORTI, PORTE (1 fermée). Sorties : M1, V1, H_PORTE.
+VAR
+  marche : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+M1 := marche;
+--- objectifs
+bin 1 carton >= 3 | Trois caisses poussées dans le bac du vérin
+seen H_PORTE | La porte a été ouverte et signalée
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Tri avec porte de sécurité.
+VAR
+  marche : BOOL;
+  pousse : BOOL;
+END_VAR
+
+IF BP_MARCHE AND PORTE THEN marche := TRUE; END_IF;
+IF BP_ARRET OR NOT PORTE THEN marche := FALSE; END_IF;
+
+IF marche AND S2 AND V1_RENTRE THEN pousse := TRUE; END_IF;
+IF V1_SORTI OR NOT marche THEN pousse := FALSE; END_IF;
+
+M1 := marche AND NOT pousse AND V1_RENTRE;
+V1 := pousse;
+H_PORTE := NOT PORTE;

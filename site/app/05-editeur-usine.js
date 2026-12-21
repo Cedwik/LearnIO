@@ -1,7 +1,7 @@
   // ---------- Éditeur ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
-    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'],
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
     ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'sel', toolDir = 'E', decoKind = 'barriere';
   TOOLS.forEach(([id, label, color]) => {
@@ -57,7 +57,7 @@
     }
     return null;
   }
-  const TYPE_TXT = { light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
+  const TYPE_TXT = { door: 'Porte de sécurité', div: 'Aiguillage', light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
     const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
@@ -91,11 +91,21 @@
         if (dragging && from) { const pf = parts[grid[from.y * w + from.x]]; if (pf && pf.t === 'conv') pf.d = d; }
         if (fp >= 0) parts[fp].d = d; else parts.push({ t: 'conv', x: c.x, y: c.y, d });
       });
-    } else if (tool === 'bal' || tool === 'code') {
+    } else if (tool === 'div') {
+      if (dragging) return;
+      if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
+      if (stopAt[g] >= 0 || curveAt[g]) { edMsg(curveAt[g] ? "Pas d'aiguillage dans un virage." : 'Il y a déjà une butée ou un aiguillage sur cette case.', true); return; }
+      edit(() => { parts.push({ t: 'div', x: c.x, y: c.y, name: freeName('AIG'), side: 'droite' }); sel = parts.length - 1; });
+    } else if (tool === 'door') {
+      if (dragging) return;
+      if (fp >= 0) return occupied();
+      if (parts.filter((q) => q.t === 'door').length >= 4) { edMsg('Quatre portes de sécurité au maximum.', true); return; }
+      edit(() => { parts.push({ t: 'door', x: c.x, y: c.y, d: toolDir, name: freeName('PORTE') }); sel = parts.length - 1; });
+    } else if (tool === 'bal' || tool === 'code' || tool === 'col') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
       if (sensAt[g].length) { edMsg('Une balance ou un lecteur de code se pose seul sur sa case.', true); return; }
-      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'bal' ? 'POIDS' : 'CODE'), lvl: 'bas' }); sel = parts.length - 1; });
+      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : 'CODE'), lvl: 'bas' }); sel = parts.length - 1; });
     } else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal') {
       if (dragging) return;
       if (fp >= 0) return occupied();

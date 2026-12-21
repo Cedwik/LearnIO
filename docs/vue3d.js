@@ -333,6 +333,35 @@ function build() {
       g.add(mesh(geoBox(0.9, 0.03, 0.9), MAT.tread, 0, 0.015, 0));
       for (const [x, z, w, dd] of [[0, -0.435, 0.9, 0.03], [0, 0.435, 0.9, 0.03], [-0.435, 0, 0.03, 0.9], [0.435, 0, 0.03, 0.9]]) g.add(mesh(geoBox(w, 0.36, dd), M.bin, x, 0.18, z));
       root.add(g);
+    } else if (p.t === 'sens' && p.kind === 'col') {
+      // Capteur de couleur : tête au-dessus de la bande, sa diode prend la couleur lue
+      root.add(mesh(geoBox(0.04, 1.05, 0.04), M.post, cx + q[0] * 0.45, 0.52, cz + q[1] * 0.45));
+      root.add(mesh(geoBox(0.04, 0.04, 0.45), M.post, cx + q[0] * 0.22, 1.03, cz + q[1] * 0.22).rotateY(rot));
+      root.add(mesh(geoBox(0.14, 0.1, 0.14), mat(0x2b3138), cx, 0.98, cz));
+      const led = new THREE.MeshStandardMaterial({ color: 0xe6e9ed, emissive: 0xffffff, emissiveIntensity: 0 });
+      root.add(mesh(geoBox(0.08, 0.02, 0.08), led, cx, 0.92, cz));
+      live.push({ t: 'colsens', io: ioOf(i), led, name: p.name, tg: tag(p.name, cx + q[0] * 0.45, 1.2, cz + q[1] * 0.45) });
+    } else if (p.t === 'div') {
+      // Aiguillage : bras pivotant au coin d'entrée, du côté opposé à la sortie
+      const s2 = p.side === 'gauche' ? -1 : 1, qs = [q[0] * s2, q[1] * s2];
+      const px = cx - dv[0] * 0.42 - qs[0] * 0.42, pz = cz - dv[1] * 0.42 - qs[1] * 0.42;
+      root.add(mesh(geoBox(0.1, BELT + 0.12, 0.1), MAT.dark, px, (BELT + 0.12) / 2, pz));
+      const arm = new THREE.Group(); arm.position.set(px, BELT + 0.07, pz); root.add(arm);
+      const bar = mesh(geoBox(0.8, 0.09, 0.03), mat(0xf2b53a, { roughness: 0.5 }), 0.4, 0, 0); arm.add(bar);
+      const a0 = Math.atan2(-dv[1], dv[0]), a1 = Math.atan2(-(dv[1] + qs[1]), dv[0] + qs[0]); // repos : le long de la bande ; pivoté : en biais
+      live.push({ t: 'div', io: ioOf(i), arm, a0, a1, m: bar.material, name: p.name, tg: tag(p.name, px, BELT + 0.45, pz) });
+    } else if (p.t === 'door') {
+      // Porte de sécurité : deux montants et un panneau grillagé qui pivote d'un quart de tour
+      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; root.add(g);
+      const dk2 = mat(0x2b3138), yl = mat(0xf2c200, { roughness: 0.5 });
+      for (const b2 of [-0.48, 0.48]) g.add(mesh(geoBox(0.06, 1.6, 0.06), dk2, 0.45, 0.8, b2));
+      g.add(mesh(geoBox(0.06, 0.06, 1.0), dk2, 0.45, 1.6, 0));
+      const hinge = new THREE.Group(); hinge.position.set(0.45, 0, -0.45); g.add(hinge);
+      const pm = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.5, metalness: 0.4, transparent: true, opacity: 0.45 });
+      hinge.add(mesh(geoBox(0.02, 1.3, 0.88), pm, 0, 0.75, 0.45));
+      for (const [y2, h2] of [[0.1, 0.04], [1.4, 0.04]]) hinge.add(mesh(geoBox(0.035, h2, 0.9), yl, 0, y2, 0.45));
+      for (const z2 of [0.02, 0.88]) hinge.add(mesh(geoBox(0.035, 1.34, 0.04), yl, 0, 0.75, z2));
+      live.push({ t: 'door', io: ioOf(i), hinge, name: p.name, tg: tag(p.name, cx + dv[0] * 0.45, 1.85, cz + dv[1] * 0.45) });
     } else if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
       const io = ioOf(i);
       if (p.kind === 'bal') { // plateau de pesée et petit afficheur sur le côté
@@ -425,7 +454,9 @@ function build() {
   // Caisses : une réserve de 24, réutilisées à chaque image
   boxes = [];
   for (let b = 0; b < MAX_BOXES; b++) {
-    const ms = [MAT.card.clone(), MAT.metalBox.clone()]; ms.forEach((m) => { m.transparent = true; });
+    const ms = [MAT.card.clone(), MAT.metalBox.clone()];
+    for (const c of [0xd64541, 0x3fae5a, 0x3f7fd6]) { const m = MAT.card.clone(); m.color.setHex(c); ms.push(m); } // caisses peintes
+    ms.forEach((m) => { m.transparent = true; });
     const o = new THREE.Mesh(geoBox(BOX_W, 1, BOX_W), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
   }
   // Ombres : tout projette et reçoit, sauf les faisceaux, le verre et le sol (qui reçoit seulement)
@@ -466,6 +497,16 @@ function update() {
       const v = it.io >= 0 ? st[ST.IO + it.io] : 27648;
       it.beam.scale.x = Math.max(0.02, Math.min(5, v / 27648 * 5));
       setTag(it.tg, it.name + ' ' + Math.round(v), v < 27648 ? 'on' : '');
+    } else if (it.t === 'colsens') {
+      const v = it.io >= 0 ? Math.round(st[ST.IO + it.io]) : 0, C = [0, 0xd64541, 0x3fae5a, 0x3f7fd6, 0xe6e9ed];
+      it.led.emissive.setHex(C[v] || 0); it.led.emissiveIntensity = v ? 1.4 : 0;
+      setTag(it.tg, it.name + ' ' + v, v ? 'on' : '');
+    } else if (it.t === 'div') {
+      const o2 = on(it.io); it.arm.rotation.y = o2 ? it.a1 : it.a0;
+      setTag(it.tg, it.tg.text, o2 ? 'on' : '');
+    } else if (it.t === 'door') {
+      const op = !on(it.io); it.hinge.rotation.y = op ? -Math.PI / 2 : 0; // s'ouvre vers l'intérieur de la case
+      setTag(it.tg, it.name + (op ? ' ouverte' : ''), op ? 'bad' : '');
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
     } else if (it.t === 'liftsens') {
@@ -510,8 +551,8 @@ function update() {
   for (let b = 0; b < MAX_BOXES; b++) {
     const o = boxes[b];
     if (b >= nb) { o.visible = false; continue; }
-    const k = ST.BOXES + b * ST.BF, code = Math.round(st[k + 4]), h = BOX_H[code >> 1] || BOX_H[1];
-    const m = o.userData.ms[code & 1];
+    const k = ST.BOXES + b * ST.BF, code = Math.round(st[k + 4]), h = BOX_H[(code >> 1) & 3] || BOX_H[1], pc = (code >> 3) & 3;
+    const m = o.userData.ms[pc ? 1 + pc : code & 1];
     if (o.material !== m) o.material = m;
     m.opacity = Math.max(0, Math.min(1, st[k + 3]));
     o.visible = m.opacity > 0.02;

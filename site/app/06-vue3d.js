@@ -188,10 +188,10 @@
     if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
     const g = p.y * scene.w + p.x;
     let type = TYPE_TXT[p.t] || '';
-    const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code');
-    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
+    const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
+    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'col' ? 'Capteur de couleur' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || (p.t === 'src' && !!p.name);
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
     if (named) {
       $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
@@ -226,8 +226,16 @@
       chipRow2('Hauteur', [['0', 'Au sol'], ['1', 'Étage 1'], ['2', 'Étage 2'], ['3', 'Étage 3']], String(lvlOf(p)), (v) => edit(() => { p.up = parseInt(v, 10) || 0; }) && refreshInspector());
     } else if (p.t === 'lift') {
       chipRow2('Étages', [['2', '2 (sol et étage 1)'], ['3', '3'], ['4', '4']], String(p.floors || 2), (v) => edit(() => { p.floors = parseInt(v, 10) || 2; }) && refreshInspector());
-    } else if (p.t === 'src') srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
-    $('inspNote').textContent = meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
+    } else if (p.t === 'div') {
+      chipRow2('Sortie', [['gauche', 'À gauche'], ['droite', 'À droite']], p.side === 'gauche' ? 'gauche' : 'droite', (v) => edit(() => { p.side = v; }) && refreshInspector());
+    } else if (p.t === 'src') {
+      srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
+      chipRow2('Couleurs', [['non', 'Sans'], ['oui', 'Rouge, vert, bleu au hasard']], p.colors ? 'oui' : 'non', (v) => edit(() => { p.colors = v === 'oui'; }) && refreshInspector());
+    }
+    $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
+      : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
+      : p.t === 'door' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte (contact à ouverture). Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence. On l\'ouvre et la referme sur le pupitre.'
+      : meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
       : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'
       : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur à l\'étage 1 ; 2 s de course. Choisissez 3 ou 4 étages pour aller plus haut.'
       : p.t === 'light' ? 'Sorties : ' + p.name + '_R (rouge), ' + p.name + '_O (orange), ' + p.name + '_V (vert) et ' + p.name + '_S (sonnerie). Elle reste alimentée pendant un arrêt d\'urgence.'

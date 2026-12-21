@@ -1,0 +1,60 @@
+titre: 10. Tri par couleur avec des aiguillages
+--- enonce
+Les caisses arrivent peintes en rouge, vert ou bleu. Le capteur de couleur COUL1 donne 1 (rouge), 2 (vert), 3 (bleu), 4 (sans couleur) ou 0 (rien devant lui). Les rouges doivent aller dans le bac 1 grâce à l'aiguillage A_ROUGE, les vertes dans le bac 2 avec A_VERT (lues par COUL2), les bleues continuer jusqu'au bac du bout. Un aiguillage à 1 pivote son bras : la caisse qui arrive part sur le côté.
+--- indice
+Le capteur ne voit la caisse qu'un instant : gardez la dernière couleur lue dans une variable INT (IF COUL1 <> 0 THEN c1 := COUL1; END_IF;).
+--- indice
+L'aiguillage suit la dernière couleur lue juste avant lui : A_ROUGE := c1 = 1;
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500 couleurs
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+conv 7 3 E
+bin 8 3
+sens 3 3 col COUL1
+div 4 3 A_ROUGE droite
+bin 4 4
+sens 5 3 col COUL2
+div 6 3 A_VERT droite
+bin 6 4
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+--- depart
+// Exercice 10 : triez par couleur.
+// Entrées : BP_MARCHE, BP_ARRET, COUL1, COUL2 (0 rien, 1 rouge, 2 vert, 3 bleu, 4 sans couleur). Sorties : M1, A_ROUGE, A_VERT.
+VAR
+  marche : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+M1 := marche;
+--- objectifs
+bin 1 rouge >= 2 | Deux caisses rouges dans le bac 1
+bin 2 vert >= 2 | Deux caisses vertes dans le bac 2
+bin 0 bleu >= 2 | Deux caisses bleues au bout
+bin 0 rouge = 0 | Aucune rouge au bout
+bin 2 rouge = 0 | Aucune rouge dans le bac des vertes
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// La dernière couleur lue commande l'aiguillage qui suit.
+VAR
+  marche : BOOL;
+  c1 : INT;
+  c2 : INT;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+M1 := marche;
+
+IF COUL1 <> 0 THEN c1 := COUL1; END_IF;
+IF COUL2 <> 0 THEN c2 := COUL2; END_IF;
+A_ROUGE := c1 = 1;
+A_VERT := c2 = 2;

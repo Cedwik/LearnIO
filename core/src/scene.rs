@@ -113,6 +113,8 @@ pub enum SensKind {
     Bal,
     /// Lecteur de code : numéro de la caisse devant lui (1 à 3), 0 sinon
     Code,
+    /// Capteur de couleur : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse
+    Col,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -160,6 +162,8 @@ pub struct SrcDef {
     pub rand: u32,
     pub max: u32,
     pub named: bool,
+    /// Caisses peintes au hasard en rouge, vert ou bleu
+    pub colors: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -204,8 +208,12 @@ pub struct Layout {
     pub tank_parts: Vec<usize>,
     pub n_btn: usize,
     pub n_lamp: usize,
-    /// Numéros (parmi les boutons du pupitre) des arrêts d'urgence.
+    /// Numéros (parmi les boutons du pupitre) des arrêts d'urgence et des portes de sécurité (bouton « enfoncé » = porte ouverte).
     pub aru_btn: Vec<usize>,
+    pub door_btn: Vec<usize>,
+    /// Aiguillage sur la case : (numéro, côté : +1 droite, -1 gauche)
+    div_at: Vec<Option<(usize, i8)>>,
+    pub n_div: usize,
     pub n_light: usize,
     pub io: Vec<IoDef>,
     pub n_inputs: usize,
@@ -266,6 +274,8 @@ impl Layout {
             Lamp(String),
             Tank(TankDef, String),
             Aru(String),
+            Door(i32, i32, String),
+            Div(i32, i32, String, i8),
             Light(i32, i32, String),
             Deco(i32, i32, bool),
         }
@@ -402,9 +412,9 @@ impl Layout {
                     };
                     // Taille des caisses : 0 petite, 1 moyenne, 2 grande, 3 variable (tirée au hasard).
                     // Taille : 0 petite, 1 moyenne, 2 grande, 3 variable ; puis cadence, hasard, max, nom (facultatifs)
-                    let mut def = SrcDef { c: Cell { x, y, d }, kind: k, size: 1, every: 1000, rand: 0, max: 0, named: false };
+                    let mut def = SrcDef { c: Cell { x, y, d }, kind: k, size: 1, every: 1000, rand: 0, max: 0, named: false, colors: false };
                     let mut name = None;
-                    let bad = "élément en trop ou inconnu ; une arrivée s'écrit : src x y direction carton|metal|mix [petit|moyen|grand|varie] [cadence MS] [hasard MS] [max N] [nom NOM]";
+                    let bad = "élément en trop ou inconnu ; une arrivée s'écrit : src x y direction carton|metal|mix [petit|moyen|grand|varie] [cadence MS] [hasard MS] [max N] [nom NOM] [couleurs]";
                     let mut i = 5;
                     while i < t.len() {
                         let num = |j: usize| -> Option<u32> { t.get(j).and_then(|v| v.parse::<u32>().ok()) };
@@ -425,6 +435,7 @@ impl Layout {
                                 Some(v) if v <= 999 => { def.max = v; i += 1; }
                                 _ => return err(line, "nombre maximal de caisses de 0 (sans limite) à 999"),
                             },
+                            "couleurs" if !def.colors => def.colors = true,
                             "nom" if name.is_none() => match t.get(i + 1) {
                                 Some(n) => { name = Some(check_name(n, line, &mut used)?); def.named = true; i += 1; }
                                 None => return err(line, bad),
@@ -462,7 +473,8 @@ impl Layout {
                         Some("las") => SensKind::Las,
                         Some("bal") => SensKind::Bal,
                         Some("code") => SensKind::Code,
-                        _ => return err(line, "type de capteur attendu : opt, ind, las, bal ou code"),
+                        Some("col") => SensKind::Col,
+                        _ => return err(line, "type de capteur attendu : opt, ind, las, bal, code ou col"),
                     };
                     let bad = "un capteur s'écrit : sens x y type NOM, suivi si besoin de nf (contact inversé) et de bas, milieu ou haut (hauteur)";
                     if t.len() < 5 || t.len() > 7 {
@@ -558,6 +570,21 @@ impl Layout {
                     }
                     P::Tank(def, n)
                 }
+                "door" => {
+                    let (x, y) = xy(1)?;
+                    if t.len() != 5 {
+                        return err(line, "une porte de sécurité s'écrit : door x y direction NOM");
+                    }
+                    dir(3)?;
+                    P::Door(x, y, check_name(t[4], line, &mut used)?)
+                }
+                "div" => {
+                    let (x, y) = xy(1)?;
+                    if t.len() != 5 || !["gauche", "droite"].contains(&t[4]) {
+                        return err(line, "un aiguillage s'écrit : div x y NOM gauche|droite");
+                    }
+                    P::Div(x, y, check_name(t[3], line, &mut used)?, if t[4] == "droite" { 1 } else { -1 })
+                }
                 "aru" => {
                     if t.len() != 2 {
                         return err(line, "un arrêt d'urgence s'écrit : aru NOM");
@@ -622,6 +649,9 @@ impl Layout {
             n_btn: 0,
             n_lamp: 0,
             aru_btn: Vec::new(),
+            door_btn: Vec::new(),
+            div_at: vec![None; w * h],
+            n_div: 0,
             n_light: 0,
             io: Vec::new(),
             n_inputs: 0,
@@ -705,6 +735,7 @@ impl Layout {
                     (*x, *y, false)
                 }
                 P::Deco(x, y, m) => (*x, *y, *m),
+                P::Door(x, y, _) => (*x, *y, false),
                 _ => continue,
             };
             let i = y as usize * w + x as usize;
@@ -825,6 +856,7 @@ impl Layout {
                         SensKind::Las => ("las", true),
                         SensKind::Bal => ("bal", true),
                         SensKind::Code => ("code", true),
+                        SensKind::Col => ("col", true),
                         _ => ("sens", false),
                     };
                     if (kind == "bal" || kind == "code") && sens_at[i] != 1 << *lvl {
@@ -839,12 +871,26 @@ impl Layout {
                         Some(Floor::Belt { d, .. }) => d,
                         _ => return err(*line, "une butée se pose sur un convoyeur"),
                     };
-                    if lay.stop_at[i].is_some() {
-                        return err(*line, "il y a déjà une butée sur cette case");
+                    if lay.stop_at[i].is_some() || lay.div_at[i].is_some() {
+                        return err(*line, "il y a déjà une butée ou un aiguillage sur cette case");
                     }
                     lay.stop_at[i] = Some(lay.stops.len());
                     lay.stops.push(Cell { x: *x, y: *y, d });
                     outs.push(IoDef { name: n.clone(), input: false, kind: "stop", int: false, part: pi });
+                }
+                P::Div(x, y, n, side) => {
+                    let i = *y as usize * w + *x as usize;
+                    match lay.floor[i] {
+                        Some(Floor::Belt { cv, .. }) if cv != 0 => return err(*line, "pas d'aiguillage dans un virage"),
+                        Some(Floor::Belt { .. }) => {}
+                        _ => return err(*line, "un aiguillage se pose sur un convoyeur"),
+                    }
+                    if lay.stop_at[i].is_some() || lay.div_at[i].is_some() {
+                        return err(*line, "il y a déjà une butée ou un aiguillage sur cette case");
+                    }
+                    lay.div_at[i] = Some((lay.n_div, *side));
+                    lay.n_div += 1;
+                    outs.push(IoDef { name: n.clone(), input: false, kind: "div", int: false, part: pi });
                 }
                 _ => {}
             }
@@ -861,6 +907,7 @@ impl Layout {
             let (n, kind) = match p {
                 P::Btn(n) => (n, "btn"),
                 P::Aru(n) => (n, "aru"),
+                P::Door(_, _, n) => (n, "door"),
                 _ => continue,
             };
             if lay.n_btn >= MAX_BTN {
@@ -871,6 +918,12 @@ impl Layout {
                     return err(*line, "trop d'arrêts d'urgence");
                 }
                 lay.aru_btn.push(lay.n_btn);
+            }
+            if kind == "door" {
+                if lay.door_btn.len() >= MAX_ARU {
+                    return err(*line, "trop de portes de sécurité");
+                }
+                lay.door_btn.push(lay.n_btn);
             }
             lay.n_btn += 1;
             ins.push(IoDef { name: n.clone(), input: true, kind, int: false, part: pi });
@@ -1074,6 +1127,8 @@ pub struct Crate {
     pub t: f32,
     /// Code lu par le lecteur : 1 à 3
     pub code: u8,
+    /// Couleur peinte : 0 aucune, 1 rouge, 2 vert, 3 bleu
+    pub col: u8,
     vx: f32,
     vy: f32,
 }
@@ -1096,6 +1151,8 @@ pub struct Sim {
     pub bins: Vec<[u32; 2]>,
     /// Par bac : nombre de caisses petites, moyennes et grandes reçues.
     pub bin_sizes: Vec<[u32; 3]>,
+    /// Caisses arrivées dans chaque bac, par couleur (0 aucune, 1 rouge, 2 vert, 3 bleu)
+    pub bin_cols: Vec<[u32; 4]>,
     pub lost: u32,
     /// Par citerne : volume (litres), demande de consommation (0,3 à 1), et ce qui s'est passé au dernier pas.
     pub tanks: Vec<TankSt>,
@@ -1119,6 +1176,8 @@ pub struct Sim {
     pub src_on: Vec<bool>,
     /// Arrêt d'urgence enfoncé : la puissance est coupée (ascenseurs et tables freinés sur place).
     pub halt: bool,
+    /// Aiguillages : bras pivoté (la caisse part sur le côté)
+    pub div_on: Vec<bool>,
     rng: u32,
 }
 
@@ -1142,6 +1201,7 @@ impl Sim {
             src_timers: vec![0.0; lay.srcs.len()],
             bins: vec![[0, 0]; lay.bins.len()],
             bin_sizes: vec![[0, 0, 0]; lay.bins.len()],
+            bin_cols: vec![[0; 4]; lay.bins.len()],
             lost: 0,
             tanks: vec![TankSt { demand: 1.0, ..TankSt::default() }; lay.tanks.len()],
             overflow: 0.0,
@@ -1158,6 +1218,7 @@ impl Sim {
             cmd_pal: vec![false; lay.pals.len()],
             src_on: vec![false; lay.srcs.len()],
             halt: false,
+            div_on: vec![false; lay.n_div],
             rng: 0x2545_F491,
         }
     }
@@ -1212,10 +1273,13 @@ impl Sim {
                 if kind == SensKind::Code {
                     return b.code as i32;
                 }
+                if kind == SensKind::Col {
+                    return if b.col == 0 { 4 } else { b.col as i32 };
+                }
                 tot = tot.saturating_add(WEIGHTS[(b.mat == Mat::Metal) as usize][(b.size as usize).min(2)]);
             }
         }
-        if kind == SensKind::Code { 0 } else { tot.min(32_767) }
+        if matches!(kind, SensKind::Code | SensKind::Col) { 0 } else { tot.min(32_767) }
     }
 
     /// Hauteur du dessus de la case (x, y) pour une caisse, et si elle peut avancer dessus maintenant.
@@ -1444,13 +1508,22 @@ impl Sim {
                         } else {
                             None
                         };
-                        // Direction du mouvement : tangente au virage, sinon celle de la case.
-                        let (dx, dy) = match arc {
-                            Some(th) => {
+                        // Aiguillage pivoté : la caisse part en biais jusqu'au milieu de la case, puis droit sur le côté.
+                        let divert = match lay.idx(cx, cy).and_then(|i| lay.div_at[i]) {
+                            Some((k, s)) if self.div_on.get(k).copied().unwrap_or(false) => Some(s as f32),
+                            _ => None,
+                        };
+                        // Direction du mouvement : tangente au virage, côté de l'aiguillage, sinon celle de la case.
+                        let (dx, dy) = match (arc, divert) {
+                            (Some(th), _) => {
                                 let (ta, tl) = (th.sin(), -cv * th.cos());
                                 (ta * d0x - tl * d0y, ta * d0y + tl * d0x)
                             }
-                            None => (d0x, d0y),
+                            (None, Some(s)) => {
+                                let (ta, tl) = if a < 0.0 { (std::f32::consts::FRAC_1_SQRT_2, s * std::f32::consts::FRAC_1_SQRT_2) } else { (0.0, s) };
+                                (ta * d0x - tl * d0y, ta * d0y + tl * d0x)
+                            }
+                            _ => (d0x, d0y),
                         };
                         // Butée levée : la caisse s'arrête au milieu de la case.
                         if let Some(Some(s)) = lay.idx(cx, cy).map(|i| lay.stop_at[i]) {
@@ -1492,7 +1565,7 @@ impl Sim {
                                 nb.x = cx as f32 + 0.5 + na * d0x - nl * d0y;
                                 nb.y = cy as f32 + 0.5 + na * d0y + nl * d0x;
                             } else {
-                                let lat = -l.clamp(-step, step);
+                                let lat = if divert.is_some() { 0.0 } else { -l.clamp(-step, step) };
                                 nb.x += dx * step - dy * lat;
                                 nb.y += dy * step + dx * lat;
                             }
@@ -1507,6 +1580,8 @@ impl Sim {
                     self.bins[idx][m] = self.bins[idx][m].saturating_add(1);
                     let sz = (b.size as usize).min(2);
                     self.bin_sizes[idx][sz] = self.bin_sizes[idx][sz].saturating_add(1);
+                    let c = (b.col as usize).min(3);
+                    self.bin_cols[idx][c] = self.bin_cols[idx][c].saturating_add(1);
                     self.boxes[i].state = BoxState::ToBin(idx);
                     self.boxes[i].t = 0.0;
                 }
@@ -1619,7 +1694,13 @@ impl Sim {
                     };
                     self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     let code = 1 + ((self.rng >> 18) % 3) as u8;
-                    self.boxes.push(Crate { x: fx, y: fy, z: DECK0, mat, size, state: BoxState::On, t: 0.0, code, vx: 0.0, vy: 0.0 });
+                    let col = if def.colors {
+                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        1 + ((self.rng >> 17) % 3) as u8
+                    } else {
+                        0
+                    };
+                    self.boxes.push(Crate { x: fx, y: fy, z: DECK0, mat, size, state: BoxState::On, t: 0.0, code, col, vx: 0.0, vy: 0.0 });
                 }
             } else if !(ok && free) {
                 self.src_timers[k] = 0.0;

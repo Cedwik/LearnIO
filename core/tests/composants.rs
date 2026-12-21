@@ -194,3 +194,32 @@ fn modele_securite_et_etages() {
     assert!(!w.io("M1") && w.io("COL_O"));
     assert_eq!(w.sim.lost, 0);
 }
+
+#[test]
+fn porte_aiguillage_couleur() {
+    // Porte de sécurité : contact à ouverture, coupe la puissance quand elle est ouverte
+    let sc = "learnio-scene 1\ngrid 10 6\nsrc 0 2 E carton cadence 1500 couleurs\nconv 1 2 E M1\nconv 2 2 E\nsens 2 2 col C\nconv 3 2 E\ndiv 3 2 A droite\nbin 3 3\nconv 4 2 E\nbin 5 2\ndoor 2 0 S PORTE\n";
+    let mut w = monde(sc, "M1 := TRUE; A := C = 1 OR A AND C = 0;");
+    secs(&mut w, 0.2);
+    assert!(w.io("PORTE"));
+    secs(&mut w, 40.0);
+    // Bac 0 : celui du côté (écrit en premier) ; bac 1 : celui du bout
+    let (b1, b0) = (w.sim.bin_cols[0], w.sim.bin_cols[1]);
+    assert!(b1[1] >= 2, "rouges aiguillées : {:?} {:?}", b0, b1);
+    assert_eq!(b1[2] + b1[3] + b0[1], 0, "seules les rouges partent sur le côté : {:?} {:?}", b0, b1);
+    assert!(b0[2] + b0[3] >= 3 && b0[0] == 0);
+    assert_eq!(w.sim.lost, 0);
+    let p = w.button_index("PORTE").unwrap();
+    w.set_button(p, true);
+    secs(&mut w, 0.2);
+    assert!(!w.io("PORTE"));
+    let avant: Vec<f32> = w.sim.boxes.iter().filter(|b| b.x < 2.9).map(|b| b.x).collect();
+    secs(&mut w, 1.0);
+    let apres: Vec<f32> = w.sim.boxes.iter().filter(|b| b.x < 2.9).map(|b| b.x).collect();
+    assert_eq!(avant, apres, "porte ouverte : tout est arrêté");
+    // Refus : aiguillage hors convoyeur, dans un virage, avec une butée ; porte sur une pièce
+    for bad in ["div 7 4 X droite", "div 3 2 X milieu", "stop 3 2 B", "door 1 2 E P2", "sens 4 2 col C2 nf"] {
+        assert!(Layout::parse(&format!("{}{}\n", sc, bad)).is_err(), "« {} » doit être refusé", bad);
+    }
+    assert!(Layout::parse(&format!("{}conv 4 1 S\ndiv 4 1 X gauche\n", "learnio-scene 1\ngrid 10 6\nconv 3 1 E M1\n")).is_err(), "pas d'aiguillage dans un virage");
+}

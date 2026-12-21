@@ -1,0 +1,62 @@
+titre: 8. Arrêt d'urgence et réarmement
+--- enonce
+Le convoyeur M1 démarre avec BP_MARCHE et s'arrête avec BP_ARRET. Ajoutez la sécurité : l'arrêt d'urgence ARU est un contact à ouverture (1 au repos, 0 enfoncé). Quand il est enfoncé, tout s'arrête et le défaut est mémorisé : même une fois le coup de poing tiré, la machine ne doit repartir qu'après un appui sur BP_REARM, puis sur MARCHE. La colonne COL est verte en marche, orange à l'arrêt, rouge en défaut. Pour valider : faites passer des caisses, enfoncez l'arrêt d'urgence, tirez-le, réarmez et repartez.
+--- indice
+Une mémoire « defaut » : mise à 1 par NOT ARU, remise à 0 seulement par BP_REARM quand ARU est revenu à 1.
+--- indice
+La marche ne peut démarrer que sans défaut : IF BP_MARCHE AND NOT defaut THEN marche := TRUE; END_IF; et le défaut coupe la marche.
+--- indice
+COL_V := marche; COL_O := NOT marche AND NOT defaut; COL_R := defaut;
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+bin 7 3
+light 4 1 COL
+deco 3 4 barriere S
+deco 4 4 barriere S
+deco 5 4 barriere S
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_REARM
+aru ARU
+--- depart
+// Exercice 8 : ajoutez l'arrêt d'urgence et le réarmement.
+// Entrées : BP_MARCHE, BP_ARRET, BP_REARM, ARU (1 au repos, 0 enfoncé). Sorties : M1, COL_V, COL_O, COL_R, COL_S.
+VAR
+  marche : BOOL;
+END_VAR
+
+IF BP_MARCHE THEN marche := TRUE; END_IF;
+IF BP_ARRET THEN marche := FALSE; END_IF;
+
+M1 := marche;
+--- objectifs
+sorted >= 4 | Quatre caisses sont arrivées dans le bac
+seen COL_R | Le défaut d'arrêt d'urgence s'est affiché en rouge
+seen COL_V | La colonne est passée au vert en marche
+lost = 0 | Aucune caisse n'est tombée par terre
+--- solution
+// Arrêt d'urgence mémorisé, réarmement obligatoire.
+VAR
+  marche : BOOL;
+  defaut : BOOL;
+END_VAR
+
+IF NOT ARU THEN defaut := TRUE; END_IF;
+IF BP_REARM AND ARU THEN defaut := FALSE; END_IF;
+
+IF BP_MARCHE AND NOT defaut THEN marche := TRUE; END_IF;
+IF BP_ARRET OR defaut THEN marche := FALSE; END_IF;
+
+M1 := marche;
+COL_V := marche;
+COL_O := NOT marche AND NOT defaut;
+COL_R := defaut;
+COL_S := NOT ARU;

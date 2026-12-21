@@ -6,7 +6,7 @@
   await Promise.all([].concat(
     ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
     ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7].map((n) => grab('exercices/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -27,11 +27,13 @@
     const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
     for (const p of sc.parts) {
       if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (lvlOf(p) === 1 ? ' haut' : lvlOf(p) > 1 ? ' etage' + lvlOf(p) : ''));
-      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : ''));
+      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
       else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
       else if (p.t === 'light') L.push('light ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'deco') L.push('deco ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.d);
       else if (p.t === 'aru') L.push('aru ' + p.name);
+      else if (p.t === 'door') L.push('door ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
+      else if (p.t === 'div') L.push('div ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
       else if (p.t === 'pal') L.push('pal ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
@@ -68,6 +70,7 @@
         if (['petit', 'moyen', 'grand', 'varie'].indexOf(t[5]) >= 0) { p.size = t[5]; i = 6; }
         for (; i < t.length; i += 2) {
           const k = t[i], v = t[i + 1];
+          if (k === 'couleurs') { p.colors = true; i--; continue; }
           if (k === 'cadence') p.every = n(v) || 1000; else if (k === 'hasard') p.rand = n(v); else if (k === 'max') p.max = n(v); else if (k === 'nom' && v && !p.name) p.name = U(v);
         }
         sc.parts.push(p);
@@ -76,6 +79,8 @@
       else if (t[0] === 'light') sc.parts.push({ t: 'light', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'deco') sc.parts.push({ t: 'deco', x: n(t[1]), y: n(t[2]), kind: DECOS.indexOf(t[3]) >= 0 ? t[3] : 'cone', d: D(t[4]) });
       else if (t[0] === 'aru') sc.parts.push({ t: 'aru', name: U(t[1]) });
+      else if (t[0] === 'door') sc.parts.push({ t: 'door', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
+      else if (t[0] === 'div') sc.parts.push({ t: 'div', x: n(t[1]), y: n(t[2]), name: U(t[3]), side: t[4] === 'gauche' ? 'gauche' : 'droite' });
       else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
@@ -95,7 +100,7 @@
     parts.forEach((p, i) => {
       if (p.x == null) return;
       const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i;
+      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop' || p.t === 'div') stopAt[g] = i; /* butée ou aiguillage : un seul par case */ else if (p.t === 'vfd') vfdAt[g] = i;
       else if (p.t === 'deco' && p.kind === 'marquage') markAt[g] = i; else grid[g] = i;
     });
     const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && lvlOf(parts[grid[y * w + x]]) === lvlOf({ up });

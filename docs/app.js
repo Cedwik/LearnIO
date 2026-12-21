@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.16.0', BUILD = '21/12/2026 22:16'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.17.0', BUILD = '21/12/2026 22:56'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -105,7 +105,7 @@
   await Promise.all([].concat(
     ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
     ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7].map((n) => grab('exercices/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -126,11 +126,13 @@
     const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
     for (const p of sc.parts) {
       if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (lvlOf(p) === 1 ? ' haut' : lvlOf(p) > 1 ? ' etage' + lvlOf(p) : ''));
-      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : ''));
+      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
       else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
       else if (p.t === 'light') L.push('light ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'deco') L.push('deco ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.d);
       else if (p.t === 'aru') L.push('aru ' + p.name);
+      else if (p.t === 'door') L.push('door ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
+      else if (p.t === 'div') L.push('div ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
       else if (p.t === 'pal') L.push('pal ' + p.x + ' ' + p.y + ' ' + p.name);
       else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
       else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
@@ -167,6 +169,7 @@
         if (['petit', 'moyen', 'grand', 'varie'].indexOf(t[5]) >= 0) { p.size = t[5]; i = 6; }
         for (; i < t.length; i += 2) {
           const k = t[i], v = t[i + 1];
+          if (k === 'couleurs') { p.colors = true; i--; continue; }
           if (k === 'cadence') p.every = n(v) || 1000; else if (k === 'hasard') p.rand = n(v); else if (k === 'max') p.max = n(v); else if (k === 'nom' && v && !p.name) p.name = U(v);
         }
         sc.parts.push(p);
@@ -175,6 +178,8 @@
       else if (t[0] === 'light') sc.parts.push({ t: 'light', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'deco') sc.parts.push({ t: 'deco', x: n(t[1]), y: n(t[2]), kind: DECOS.indexOf(t[3]) >= 0 ? t[3] : 'cone', d: D(t[4]) });
       else if (t[0] === 'aru') sc.parts.push({ t: 'aru', name: U(t[1]) });
+      else if (t[0] === 'door') sc.parts.push({ t: 'door', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
+      else if (t[0] === 'div') sc.parts.push({ t: 'div', x: n(t[1]), y: n(t[2]), name: U(t[3]), side: t[4] === 'gauche' ? 'gauche' : 'droite' });
       else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
       else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
       else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
@@ -194,7 +199,7 @@
     parts.forEach((p, i) => {
       if (p.x == null) return;
       const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop') stopAt[g] = i; else if (p.t === 'vfd') vfdAt[g] = i;
+      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop' || p.t === 'div') stopAt[g] = i; /* butée ou aiguillage : un seul par case */ else if (p.t === 'vfd') vfdAt[g] = i;
       else if (p.t === 'deco' && p.kind === 'marquage') markAt[g] = i; else grid[g] = i;
     });
     const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && lvlOf(parts[grid[y * w + x]]) === lvlOf({ up });
@@ -532,6 +537,27 @@
     const d = DV[p.d], a = 0.5 - r * Math.cos(th), l = cvs * (0.5 - r * Math.sin(th));
     return [p.x + 0.5 + a * d[0] - l * d[1], p.y + 0.5 + a * d[1] + l * d[0], z];
   }
+  // Couleurs lues par le capteur : 1 rouge, 2 vert, 3 bleu, 4 sans couleur
+  const COLS = [null, '#d64541', '#3fae5a', '#3f7fd6', '#c9a46a'], COL_TXT = ['', 'rouge', 'vert', 'bleu', 'sans couleur'];
+  const C_PAINT = [['#d64541', '#a8322f', '#8a2826', '#8a2826'], ['#3fae5a', '#2f8545', '#246a37', '#246a37'], ['#3f7fd6', '#2f62a8', '#254f88', '#254f88']];
+  // Aiguillage : bras le long du bord opposé (repos) ou en biais vers le côté de sortie (pivoté).
+  function drawDiv(x, y, hd, side, on, bad) {
+    const d = DV[hd] || DV.E, s = side === 'gauche' ? -1 : 1, q = [-d[1] * s, d[0] * s];
+    const px = x + 0.5 - d[0] * 0.42 - q[0] * 0.42, py = y + 0.5 - d[1] * 0.42 - q[1] * 0.42;
+    const tip = on ? [px + (d[0] + q[0]) * 0.55, py + (d[1] + q[1]) * 0.55] : [px + d[0] * 0.8, py + d[1] * 0.8];
+    box3(px - 0.08, py - 0.08, px + 0.08, py + 0.08, 1, 1.3, bad ? ['#ff6b5e', '#c0443a', '#99352d'] : ['#5f6873', '#4c545e', '#3d4754']);
+    seg([px, py, 1.15], [tip[0], tip[1], 1.15], bad ? '#ff6b5e' : on ? '#4ccb7f' : '#f2b53a', 6);
+  }
+  // Porte de sécurité, sur le bord de la case du côté de sa direction : fermée dans l'alignement, ouverte d'un quart de tour.
+  function drawDoor(p, open, bad) {
+    const d = DV[p.d] || DV.E, q = [-d[1], d[0]], ex = p.x + 0.5 + d[0] * 0.45, ey = p.y + 0.5 + d[1] * 0.45;
+    const A = [ex - q[0] * 0.5, ey - q[1] * 0.5], B = [ex + q[0] * 0.5, ey + q[1] * 0.5];
+    const hinge = A, far = open ? [A[0] - d[0] * 0.85, A[1] - d[1] * 0.85] : [A[0] + q[0] * 0.92, A[1] + q[1] * 0.92];
+    const post = bad ? '#ff6b5e' : '#3d4754', frame = bad ? '#ff6b5e' : open ? '#ff6b5e' : '#f2c200';
+    for (const pt of [A, B]) seg([pt[0], pt[1], 0], [pt[0], pt[1], 1.5], post, 4);
+    seg([hinge[0], hinge[1], 1.5], [B[0], B[1], 1.5], post, 3);
+    quad([[hinge[0], hinge[1], 0.1], [far[0], far[1], 0.1], [far[0], far[1], 1.35], [hinge[0], hinge[1], 1.35]], 'rgba(154,164,178,.35)', frame);
+  }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
   const C_BODY = ['#66727f', '#4a5564', '#3d4754'];
@@ -601,6 +627,10 @@
         const v = { r: on('_R'), o: on('_O'), g: on('_V'), s: on('_S') };
         B.push({ k: dk(cx, cy) + 0.1, f: () => drawLight(x, y, v, false) });
         labels.push({ t: p.name + (v.s ? ' ♪' : ''), p: P(cx, cy, 2.95), on: v.r || v.o || v.g || v.s, bad: v.r });
+      } else if (p.t === 'door') {
+        const op = !ioOn(ioIndex(p.name));
+        B.push({ k: dk(cx, cy) + 0.1, f: () => drawDoor(p, op, false) });
+        labels.push({ t: p.name + (op ? ' ouverte' : ' fermée'), p: P(cx, cy, 1.9), on: !op, bad: op });
       } else if (p.t === 'deco') {
         B.push({ k: dk(cx, cy) + 0.1, f: () => drawDeco(p, false) });
       } else if (p.t === 'turn') {
@@ -664,7 +694,7 @@
     }
     // Capteurs et butées
     parts.forEach((p) => {
-      if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd') return;
+      if (p.t !== 'sens' && p.t !== 'stop' && p.t !== 'vfd' && p.t !== 'div') return;
       const hi = grid[p.y * w + p.x], host = parts[hi];
       const mach = !!host && p.t === 'sens' && (host.t === 'lift' || host.t === 'turn');
       if (!host || (host.t !== 'conv' && !mach)) return;
@@ -689,6 +719,23 @@
           box3(bx - 0.17, by - 0.17, bx + 0.17, by + 0.17, 1, 1.75, faultOn ? ['#ff6b5e', '#c0443a', '#99352d', '#0c0f12'] : ['#d9a43a', '#a87c22', '#8a6519', '#0c0f12']);
         } });
         labels.push({ t: p.name + ' ' + (faultOn ? 'DÉFAUT' : Math.round(vit * 100) + ' %'), p: P(bx, by, 2.15), on: running && !faultOn, bad: faultOn });
+        return;
+      }
+      if (p.t === 'div') { // aiguillage : bras qui pivote au coin d'entrée
+        const on2 = ioOn(ioIndex(p.name));
+        B.push({ k: dk(p.x + 0.5, p.y + 0.5) + 0.3, f: () => drawDiv(p.x, p.y, host.d, p.side, on2, false) });
+        labels.push({ t: p.name, p: P(p.x + 0.5, p.y + 0.5, 1.7), on: on2 });
+        return;
+      }
+      if (p.t === 'sens' && p.kind === 'col') { // capteur de couleur au-dessus de la bande
+        const v = ioVal(ioIndex(p.name)), cxx = p.x + 0.5, cyy = p.y + 0.5, c2 = COLS[v] || '#9aa4b2';
+        B.push({ k: dk(ex, ey) + 0.3, f: () => {
+          seg([ex + q[0] * 0.55, ey + q[1] * 0.55, 1], [ex + q[0] * 0.55, ey + q[1] * 0.55, 1.9], '#9aa4b2', 3);
+          seg([ex + q[0] * 0.55, ey + q[1] * 0.55, 1.9], [cxx, cyy, 1.9], '#9aa4b2', 3);
+          box3(cxx - 0.1, cyy - 0.1, cxx + 0.1, cyy + 0.1, 1.75, 1.95, ['#2b3138', '#22272d', '#1b1f24']);
+          ctx.globalAlpha = 0.8; seg([cxx, cyy, 1.75], [cxx, cyy, 1.15], v > 0 ? c2 : '#e6e9ed', 2.5); ctx.globalAlpha = 1;
+        } });
+        labels.push({ t: p.name + ' ' + v + (v ? ' ' + COL_TXT[v] : ''), p: P(cxx, cyy, 2.35), on: v > 0 });
         return;
       }
       if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
@@ -752,10 +799,10 @@
     const hasCode = parts.some((p) => p.t === 'sens' && p.kind === 'code');
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
-      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][code >> 1] || 0.75;
+      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][(code >> 1) & 3] || 0.75, pc = (code >> 3) & 3;
       const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, hw = stacked ? 0.2 : 0.42, hh = stacked ? bh * 0.6 : bh;
       B.push({ k: dk(x, y), f: () => {
-        ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - hw, y - hw, x + hw, y + hw, z, z + hh, C_BOX[m]);
+        ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(x - hw, y - hw, x + hw, y + hw, z, z + hh, pc ? C_PAINT[pc - 1] : C_BOX[m]);
         if (hasCode && num && !stacked) { const t = P(x, y, z + hh); ctx.fillStyle = '#0c0f12'; ctx.font = 'bold ' + (12 / (view.scale * cam.zoom)).toFixed(2) + 'px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(num), t[0], t[1]); }
         ctx.globalAlpha = 1;
       } });
@@ -807,7 +854,9 @@
     if (tool === 'conv') r.ok = !host || belt;
     else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal' || tool === 'light') r.ok = !host;
     else if (tool === 'deco') { r.kind = decoKind; r.ok = decoKind === 'marquage' ? markAt[g] < 0 : !host; }
-    else if (tool === 'bal' || tool === 'code') r.ok = belt && !sensAt[g].length;
+    else if (tool === 'bal' || tool === 'code' || tool === 'col') r.ok = belt && !sensAt[g].length;
+    else if (tool === 'div') r.ok = belt && stopAt[g] < 0 && !curveAt[g];
+    else if (tool === 'door') r.ok = !host;
     else if (tool === 'vfd') r.ok = belt && vfdAt[g] < 0;
     else if (tool === 'stop') r.ok = belt && stopAt[g] < 0;
     else if (tool === 'opt' || tool === 'ind' || tool === 'las') {
@@ -835,7 +884,9 @@
     else if (t === 'lift') { for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 2.45], bad ? '#ff6b5e' : '#7d8793', 3); box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0.88, 1, col(C_CONV)); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'turn') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1, col(['#3d4754', '#2f3742', '#262d36', '#8f9aa7'])); chevron(cx, cy, 1, DV[sp.d], '#e6e9ed'); }
     else if (t === 'pal') box3(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 0.22, col(['#b88a4a', '#8a6634', '#6e5129', '#5c4422']));
-    else if ((t === 'bal' || t === 'code') && hostD) { if (t === 'bal') quad([[x + 0.04, y + 0.04, 1.02], [x + 0.96, y + 0.04, 1.02], [x + 0.96, y + 0.96, 1.02], [x + 0.04, y + 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f'); else box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835'])); }
+    else if (t === 'door') drawDoor(sp, false, bad);
+    else if (t === 'div' && hostD) drawDiv(x, y, hostD, 'droite', false, bad);
+    else if ((t === 'bal' || t === 'code' || t === 'col') && hostD) { if (t === 'bal') quad([[x + 0.04, y + 0.04, 1.02], [x + 0.96, y + 0.04, 1.02], [x + 0.96, y + 0.96, 1.02], [x + 0.04, y + 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f'); else box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835'])); }
     else if (t === 'push') {
       const d = DV[sp.d], q = [-d[1], d[0]];
       const a0 = [cx - d[0] * 0.45, cy - d[1] * 0.45], a1 = [cx + d[0] * 0.35, cy + d[1] * 0.35];
@@ -866,7 +917,7 @@
     cellFrame(c.x, c.y, !p.ok, true);
     if (p.t === 'erase') return;
     ctx.globalAlpha = 0.65;
-    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' ? 'sens' : p.t, kind: p.t === 'deco' ? p.kind : p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
+    drawShape({ t: p.t === 'opt' || p.t === 'ind' || p.t === 'las' || p.t === 'bal' || p.t === 'code' || p.t === 'col' ? 'sens' : p.t, kind: p.t === 'deco' ? p.kind : p.t, x: c.x, y: c.y, d: p.d, lvl: p.lvl }, !p.ok, p.host ? p.host.d : null);
     ctx.globalAlpha = 1;
   }
   // Un groupe de pièces (déplacement ou collage) : plan = { specs, ok } ; chaque spec a sa case d'arrivée.
@@ -881,7 +932,7 @@
   }
 
   // ---------- Sélection, déplacement, copier-coller ----------
-  const OVER = new Set(['sens', 'stop', 'vfd']); // pièces posées sur un convoyeur
+  const OVER = new Set(['sens', 'stop', 'vfd', 'div']); // pièces posées sur un convoyeur
   const isMark = (p) => !!p && p.t === 'deco' && p.kind === 'marquage'; // marquage au sol : peut passer sous une pièce
   let multi = [];       // sélection de plusieurs pièces (indices) ; sinon `sel` seule
   let moveDrag = null;  // déplacement en cours : { list, dx, dy, plan }
@@ -938,7 +989,7 @@
     return true;
   }
   function pastePlan(c) { return clip ? planFor(clip.map((p) => Object.assign({}, p, { x: p.x + c.x, y: p.y + c.y })), new Set()) : null; }
-  const PREFIX = (p) => (p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'door' ? 'PORTE' : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
   function doPaste(c) {
     const plan = pastePlan(c);
     if (!plan) return;
@@ -986,7 +1037,7 @@
   const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
     pfull: 'Palette pleine (4 caisses)', pn: 'Caisses sur la palette', lm: "Bande de l'ascenseur", lup: "Monter l'ascenseur (0 : descendre)", tm: 'Bande de la table tournante', trot: 'Tourner en position B (0 : position A)', pevac: 'Évacuer la palette', srcon: 'Autoriser les arrivées de caisses', tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
     dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre',
-    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
+    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", door: 'Porte de sécurité (1 fermée, 0 ouverte)', div: "Pivoter l'aiguillage (la caisse part sur le côté)", col: 'Couleur : 0 rien, 1 rouge, 2 vert, 3 bleu, 4 sans couleur', lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
     kr: 'Colonne lumineuse : rouge', ko: 'Colonne lumineuse : orange', kv: 'Colonne lumineuse : verte', ks: 'Colonne lumineuse : sonnerie' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
@@ -1124,7 +1175,14 @@
     $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = []; arus = [];
     let nb = 0, np = 0;
     scene.parts.forEach((p) => {
-      if (p.t === 'aru') {
+      if (p.t === 'door') {
+        // Porte de sécurité : un appui l'ouvre, un autre la referme (comme si on entrait dans la zone).
+        const k = nb++, box = mk('div', 'pb'), b = mk('button', 'door', 'Porte fermée');
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => X.set_button(k, b.classList.contains('down') ? 0 : 1));
+        box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
+        arus.push({ el: b, i: ioIndex(p.name), door: true });
+      } else if (p.t === 'aru') {
         // Arrêt d'urgence coup de poing : un appui l'enfonce et il y reste ; un second appui le réarme (on le tire).
         const k = nb++, box = mk('div', 'pb'), b = mk('button', 'aru');
         b.setAttribute('aria-label', "Arrêt d'urgence " + p.name + ' : appuyer pour enfoncer, appuyer encore pour réarmer');
@@ -1181,7 +1239,7 @@
   // ---------- Éditeur ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
-    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'],
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
     ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'sel', toolDir = 'E', decoKind = 'barriere';
   TOOLS.forEach(([id, label, color]) => {
@@ -1237,7 +1295,7 @@
     }
     return null;
   }
-  const TYPE_TXT = { light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
+  const TYPE_TXT = { door: 'Porte de sécurité', div: 'Aiguillage', light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
   function removeAt(g, overlaysOnly) {
     const ov = sensAt[g].concat([stopAt[g], vfdAt[g]]).filter((i) => i >= 0);
@@ -1271,11 +1329,21 @@
         if (dragging && from) { const pf = parts[grid[from.y * w + from.x]]; if (pf && pf.t === 'conv') pf.d = d; }
         if (fp >= 0) parts[fp].d = d; else parts.push({ t: 'conv', x: c.x, y: c.y, d });
       });
-    } else if (tool === 'bal' || tool === 'code') {
+    } else if (tool === 'div') {
+      if (dragging) return;
+      if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
+      if (stopAt[g] >= 0 || curveAt[g]) { edMsg(curveAt[g] ? "Pas d'aiguillage dans un virage." : 'Il y a déjà une butée ou un aiguillage sur cette case.', true); return; }
+      edit(() => { parts.push({ t: 'div', x: c.x, y: c.y, name: freeName('AIG'), side: 'droite' }); sel = parts.length - 1; });
+    } else if (tool === 'door') {
+      if (dragging) return;
+      if (fp >= 0) return occupied();
+      if (parts.filter((q) => q.t === 'door').length >= 4) { edMsg('Quatre portes de sécurité au maximum.', true); return; }
+      edit(() => { parts.push({ t: 'door', x: c.x, y: c.y, d: toolDir, name: freeName('PORTE') }); sel = parts.length - 1; });
+    } else if (tool === 'bal' || tool === 'code' || tool === 'col') {
       if (dragging) return;
       if (fp < 0 || parts[fp].t !== 'conv') return needBelt();
       if (sensAt[g].length) { edMsg('Une balance ou un lecteur de code se pose seul sur sa case.', true); return; }
-      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'bal' ? 'POIDS' : 'CODE'), lvl: 'bas' }); sel = parts.length - 1; });
+      edit(() => { parts.push({ t: 'sens', x: c.x, y: c.y, kind: tool, name: freeName(tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : 'CODE'), lvl: 'bas' }); sel = parts.length - 1; });
     } else if (tool === 'src' || tool === 'bin' || tool === 'push' || tool === 'tank' || tool === 'lift' || tool === 'turn' || tool === 'pal') {
       if (dragging) return;
       if (fp >= 0) return occupied();
@@ -1563,10 +1631,10 @@
     if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
     const g = p.y * scene.w + p.x;
     let type = TYPE_TXT[p.t] || '';
-    const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code');
-    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
+    const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
+    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'col' ? 'Capteur de couleur' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || (p.t === 'src' && !!p.name);
+    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
     if (named) {
       $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
@@ -1601,8 +1669,16 @@
       chipRow2('Hauteur', [['0', 'Au sol'], ['1', 'Étage 1'], ['2', 'Étage 2'], ['3', 'Étage 3']], String(lvlOf(p)), (v) => edit(() => { p.up = parseInt(v, 10) || 0; }) && refreshInspector());
     } else if (p.t === 'lift') {
       chipRow2('Étages', [['2', '2 (sol et étage 1)'], ['3', '3'], ['4', '4']], String(p.floors || 2), (v) => edit(() => { p.floors = parseInt(v, 10) || 2; }) && refreshInspector());
-    } else if (p.t === 'src') srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
-    $('inspNote').textContent = meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
+    } else if (p.t === 'div') {
+      chipRow2('Sortie', [['gauche', 'À gauche'], ['droite', 'À droite']], p.side === 'gauche' ? 'gauche' : 'droite', (v) => edit(() => { p.side = v; }) && refreshInspector());
+    } else if (p.t === 'src') {
+      srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
+      chipRow2('Couleurs', [['non', 'Sans'], ['oui', 'Rouge, vert, bleu au hasard']], p.colors ? 'oui' : 'non', (v) => edit(() => { p.colors = v === 'oui'; }) && refreshInspector());
+    }
+    $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
+      : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
+      : p.t === 'door' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte (contact à ouverture). Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence. On l\'ouvre et la referme sur le pupitre.'
+      : meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
       : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'
       : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur à l\'étage 1 ; 2 s de course. Choisissez 3 ou 4 étages pour aller plus haut.'
       : p.t === 'light' ? 'Sorties : ' + p.name + '_R (rouge), ' + p.name + '_O (orange), ' + p.name + '_V (vert) et ' + p.name + '_S (sonnerie). Elle reste alimentée pendant un arrêt d\'urgence.'
@@ -1815,6 +1891,7 @@
     sorti: ['Le capteur de position {n} reste à 0 : l\'automate ne voit jamais le vérin arriver au bout.', 'Le capteur de position {n} reste à 1, même vérin rentré.'],
     btn: ['Le bouton {n} ne transmet plus rien (contact ou fil coupé).', 'Le bouton {n} est resté collé à 1.'],
     aru: ["Le contact de l'arrêt d'urgence {n} reste ouvert : l'automate croit qu'il est enfoncé (fil coupé). C'est le bon côté : une coupure arrête l'usine.", "Le contact de l'arrêt d'urgence {n} reste fermé (contact soudé) : l'automate ne voit plus l'appui. Seule la coupure de puissance arrête encore les machines."],
+    door: ['Le contact de la porte {n} reste ouvert : l\'automate croit la porte ouverte (fil coupé).', 'Le contact de la porte {n} reste fermé : l\'automate ne voit plus la porte s\'ouvrir. Seule la coupure de puissance protège encore.'],
     lflr: ["Le capteur d'étage {n} reste à 0 : l'automate ne voit plus l'ascenseur arriver à cet étage.", "Le capteur d'étage {n} reste à 1, même quand l'ascenseur est ailleurs."],
     motor: ['Le moteur {n} ne tourne pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'Le moteur {n} tourne en permanence, même sortie à 0 (contacteur collé).'],
     push: ['Le vérin {n} ne sort pas alors que sa sortie est à 1 (distributeur ou air comprimé).', 'Le vérin {n} reste sorti, même sortie à 0 (distributeur bloqué).'],
@@ -2925,7 +3002,7 @@
     });
     return x.scene && x.labels.length ? x : null;
   }
-  const EXOS = [1, 2, 3, 4, 5, 6, 7].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
+  const EXOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => parseExo(files['exercices/' + n + '.txt'])).filter(Boolean);
   const exoSel = $('exoSel');
   EXOS.forEach((x, k) => { const o = mk('option', null, x.title); o.value = String(k); exoSel.appendChild(o); });
   let exoKey = '';
@@ -2988,7 +3065,7 @@
   // ---------- Schéma de câblage ----------
   // Schéma de principe, dessiné à partir des entrées/sorties de la scène. Les fils sous tension passent au vert.
   let wireKey = '', wireEls = [];
-  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie' };
+  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie', door: 'porte NF', div: 'électrovanne', col: 'capteur couleur' };
   function drawWire() {
     const key = IO.map((d) => d.name + d.kind).join('|');
     if (key === wireKey) return;
@@ -3019,7 +3096,7 @@
         const round = d.kind === 'motor' || d.kind === 'lamp' || d.kind === 'kr' || d.kind === 'ko' || d.kind === 'kv';
         const box = g.appendChild(svg(round ? 'circle' : 'rect', round
           ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
-        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪' }[d.kind] || '?';
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪', door: '┤/├', div: 'EV', col: 'RVB' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
         txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });
@@ -3780,7 +3857,7 @@
     if (!DET || document.body.classList.contains('detdesk')) for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
     // Arrêt d'urgence : enfoncé quand son contact (à ouverture) est à 0
-    for (const a of arus) { const dn = a.i >= 0 && !io(a.i); if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); } }
+    for (const a of arus) { const dn = a.i >= 0 && !io(a.i); if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); if (a.door) a.el.textContent = dn ? 'Porte ouverte' : 'Porte fermée'; } }
     buzzer(mode === 'sim' && !paused && !DET && IO.some((d, i) => d.kind === 'ks' && io(i)));
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés

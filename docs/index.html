@@ -134,6 +134,8 @@ body.fs-panel .under,body.detache .under{display:none}
 .push{width:76px;height:76px;min-height:76px;padding:0;border-radius:50%;border:4px solid #0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none;box-shadow:0 5px 0 #0c0f12}
 .push.down{transform:translateY(4px);box-shadow:0 1px 0 #0c0f12}
 .aru{width:84px;height:84px;min-height:84px;padding:0;border-radius:50%;background:radial-gradient(circle at 40% 35%,#ff7b6e,#d1271c 70%);border:11px solid #f2c200;box-shadow:0 7px 0 #6e140e,0 0 0 3px #0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.door{min-width:120px;min-height:64px;border-radius:8px;background:#f2c200;color:#0c0f12;font-weight:700;border:0;box-shadow:0 5px 0 #8a6f00}
+.door.down{background:#ff6b5e;color:#0c0f12;box-shadow:0 5px 0 #7a1a14}
 .aru.down{transform:translateY(6px);box-shadow:0 1px 0 #6e140e,0 0 0 3px #0c0f12;filter:brightness(.8)}
 .c-vert{background:#4ccb7f}.c-rouge{background:#ff6b5e}.c-jaune{background:#f2b53a}.c-bleu{background:#5aa9ff}.c-blanc{background:#e6e9ed}
 .lamp{width:38px;height:38px;border-radius:50%;border:3px solid #0c0f12;opacity:.22}
@@ -680,6 +682,9 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li><b>Arrêt d'urgence</b> (« + Arrêt d'urgence » sous le pupitre, en Édition) : un coup de poing rouge. Un appui l'enfonce et il y reste ; un second appui le réarme (comme quand on le tire). Son contact est <b>à ouverture</b> : l'entrée vaut 1 au repos et 0 quand il est enfoncé, pour qu'un fil coupé arrête aussi l'usine.</li>
 <li>Comme sur une vraie machine, il <b>coupe la puissance</b> même si le programme l'oublie : convoyeurs, variateurs et arrivées s'arrêtent, les vérins rentrent, les vannes se ferment, l'ascenseur et la table tournante restent freinés sur place, les butées gardent leur position. Voyants, colonnes et afficheurs restent allumés. Le programme doit quand même le voir, mémoriser le défaut et demander un réarmement avant de repartir (voir le modèle « Sécurité et étages »).</li>
 <li><b>Colonne lumineuse</b> : sorties <code>_V</code> (vert), <code>_O</code> (orange), <code>_R</code> (rouge) et <code>_S</code> (sonnerie, avec un bip ; « Son : oui / non » sur le pupitre).</li>
+<li><b>Porte de sécurité</b> : posée au bord d'une case, comme une barrière. Son contact <code>NOM</code> vaut 1 porte fermée, 0 ouverte ; un bouton du pupitre l'ouvre et la referme. Ouverte, elle coupe la puissance comme l'arrêt d'urgence.</li>
+<li><b>Aiguillage</b> : posé sur un convoyeur droit. Sa sortie à 1 fait pivoter le bras : la caisse qui arrive part sur le côté choisi (gauche ou droite), vers un convoyeur ou un bac.</li>
+<li><b>Capteur de couleur</b> : donne 1 (rouge), 2 (vert), 3 (bleu), 4 (sans couleur) ou 0 (rien). Réglez « Couleurs » sur une arrivée pour avoir des caisses peintes. Objectifs possibles : <code>bin 1 rouge &gt;= 2</code>.</li>
 <li><b>Décor</b> : barrière, rayonnage, armoire électrique, cône et marquage au sol. Il ne fait rien dans la simulation ; une caisse qui arrive sur un décor tombe. Le marquage au sol peut passer sous les machines.</li>
 </ul>
 <h3>Citernes</h3>
@@ -741,6 +746,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.16.0"></script>
+<script src="app.js?v=0.17.0"></script>
 </body>
 </html>
