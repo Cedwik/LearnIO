@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.0', BUILD = '22/12/2026 12:09'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.19.1', BUILD = '22/12/2026 12:18'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1629,6 +1629,7 @@
   }
   cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
   cv.addEventListener('contextmenu', (ev) => ev.preventDefault()); // le clic droit sert à déplacer la vue
+  for (const evn of ['mousedown', 'auxclick']) cv.addEventListener(evn, (ev) => { if (ev.button === 1) ev.preventDefault(); }); // molette enfoncée : pas de défilement automatique du navigateur
 
   // Petits boutons de choix (un seul enfoncé) ; pick(v) applique le choix.
   function chips(box, opts, cur, pick) {

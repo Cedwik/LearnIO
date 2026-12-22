@@ -153,6 +153,7 @@
   }
   cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
   cv.addEventListener('contextmenu', (ev) => ev.preventDefault()); // le clic droit sert à déplacer la vue
+  for (const evn of ['mousedown', 'auxclick']) cv.addEventListener(evn, (ev) => { if (ev.button === 1) ev.preventDefault(); }); // molette enfoncée : pas de défilement automatique du navigateur
 
   // Petits boutons de choix (un seul enfoncé) ; pick(v) applique le choix.
   function chips(box, opts, cur, pick) {

@@ -109,6 +109,8 @@ function setup() {
   renderer.domElement.addEventListener('pointercancel', () => { ed = null; touches.clear(); });
   renderer.domElement.addEventListener('pointerleave', () => { if (!ed) showMarks(null); });
   renderer.domElement.addEventListener('contextmenu', (e) => { if (editing()) e.preventDefault(); });
+  // Clic de la molette : il sert à la vue 3D, pas au défilement automatique du navigateur (Windows)
+  for (const ev of ['mousedown', 'auxclick']) renderer.domElement.addEventListener(ev, (e) => { if (e.button === 1) e.preventDefault(); });
   marks = new THREE.Group(); scene3.add(marks);
   setupGizmo();
   // Position à l'écran d'un point du sol (x, y en mètres), à la hauteur h (sert aux essais automatiques)
