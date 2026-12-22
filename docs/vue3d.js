@@ -423,6 +423,9 @@ function build() {
     // Le châssis : le modèle d'un mètre, répété (et étiré un peu si la longueur n'est pas un nombre entier de mètres)
     for (let k = 0; k < n; k++) {
       const o = models.conv.clone(true); o.scale.x = L / n; o.position.x = -L / 2 + (k + 0.5) * L / n; g.add(o);
+      // Les deux rouleaux d'extrémité du modèle d'un mètre affleurent la toile : entre deux mètres, ils dépassaient
+      // (dessus et bouts visibles). La toile continue (ou les rouleaux dessinés à part) les remplace.
+      const rl = o.getObjectByName(nameOf('Rouleaux')); if (rl) rl.visible = false;
       const mot = o.getObjectByName(nameOf('Moteur'));
       if (!mot) continue;
       // Un seul moteur dessiné par nom de moteur (sur la première bande), ou sous un variateur.
