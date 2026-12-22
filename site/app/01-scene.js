@@ -218,7 +218,7 @@
     fn();
     const e = sync();
     lastEditErr = e || '';
-    if (e) { scene = JSON.parse(snap); sel = selSnap; sync(); edMsg(e, true); return false; }
+    if (e) { scene = JSON.parse(snap); sel = selSnap; sync(); edMsg(String(e).replace(/^Scène, ligne \d+ : /, 'Impossible : ') + (/[.!]$/.test(e) ? '' : '.'), true); return false; }
     if (toText(scene) !== before) pushUndo(before);
     return true;
   }
