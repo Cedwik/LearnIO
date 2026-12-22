@@ -11,7 +11,7 @@
     $('tools').appendChild(b);
   });
   const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler, glissez-la pour la déplacer (elle emmène ses capteurs). Glissez sur le sol pour sélectionner une zone. Deux doigts ou clic droit : déplacer la vue. Clavier : flèches, R (tourner), Suppr, Ctrl+C, Ctrl+V, Ctrl+D.',
-    conv: 'Glissez du début à la fin du convoyeur : il prend la longueur tracée. Partez du bout d\'un convoyeur pour continuer la ligne (même moteur). Un simple toucher pose un convoyeur de 2 m.',
+    conv: 'Glissez du début à la fin du convoyeur : il prend la longueur tracée. Partez du bout d\'un convoyeur pour continuer la ligne (même moteur). Un simple toucher pose un convoyeur de 1 m (dans le prolongement, près du bout d\'un autre).',
     courbe: 'Touchez le bout d\'un convoyeur pour y accrocher une courbe (90° à droite, rayon 1 m), puis réglez le rayon et l\'angle dans la fiche de la pièce.',
     deco: 'Barrière, rayonnage, armoire, cône ou marquage au sol : choisissez dans le réglage de la pièce posée. Le marquage peut passer sous les machines.', erase: 'Touchez les pièces à retirer. Deux doigts : déplacer la vue.' };
   function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Angle » : tourner la pièce.'; }
@@ -74,9 +74,11 @@
     const P0 = { x: snapV(pt.x), y: snapV(pt.y) };
     if (tool === 'conv') {
       const e = convFrom ? convFrom.end : nearEnd(pt, true);
-      const S = convFrom ? convFrom.p : e ? { x: e.x, y: e.y } : P0;
+      // Un simple toucher : 1 m, centré sur le point (ou dans le prolongement d'un bout de bande tout proche).
+      const C = convFrom && !convFrom.end ? convFrom.p : P0; // point touché (déjà accroché)
+      const S = convFrom && (to || convFrom.end) ? convFrom.p : e ? { x: e.x, y: e.y } : { x: C.x - Math.cos(toolAng * D2R) * 0.5, y: C.y - Math.sin(toolAng * D2R) * 0.5 };
       const z = e ? e.z : 0, name = e ? e.name : freeName('M');
-      let a = e ? e.a : toolAng, len = 2;
+      let a = e ? e.a : toolAng, len = 1;
       if (to) {
         const vx = to.x - S.x, vy = to.y - S.y, d = Math.hypot(vx, vy);
         if (d >= 0.3) { a = snapA(Math.atan2(vy, vx) * R2D); len = Math.max(0.5, Math.min(20, snapLen > 0 ? Math.max(snapLen, Math.round((vx * Math.cos(a * D2R) + vy * Math.sin(a * D2R)) / snapLen) * snapLen) : Math.round((vx * Math.cos(a * D2R) + vy * Math.sin(a * D2R)) * 100) / 100)); }
@@ -88,11 +90,18 @@
       const e = nearEnd(pt, true);
       return { specs: [{ t: 'courbe', x: e ? e.x : P0.x, y: e ? e.y : P0.y, z: e ? e.z : 0, a: e ? e.a : toolAng, name: e ? e.name : freeName('M'), r: 1, sw: 90 }] };
     }
-    if (tool === 'erase') { const h = hitsAt(pt.x, pt.y); return h.length ? { specs: withRiders([h[0]]).map((i) => scene.parts[i]), erase: h[0] } : { specs: [] }; }
+    if (tool === 'erase') {
+      // Des capteurs, butées… à cet endroit : la gomme les retire tous d'un coup, et laisse la bande. Sinon la pièce et ce qui est posé dessus.
+      const h = hitsAt(pt.x, pt.y);
+      if (!h.length) return { specs: [] };
+      const kill = OVER.has(scene.parts[h[0]].t) ? h.filter((i) => OVER.has(scene.parts[i].t)) : withRiders([h[0]]);
+      return { specs: kill.map((i) => scene.parts[i]), kill };
+    }
     if (tool === 'paste') { const pl = pastePlan(P0); return pl ? { specs: pl.specs } : { specs: [] }; }
     if (SENS.has(tool) || tool === 'stop' || tool === 'div' || tool === 'vfd') {
       const machOk = tool === 'opt' || tool === 'ind', host = beltAt(pt.x, pt.y, machOk);
       const t = SENS.has(tool) ? 'sens' : tool;
+      if (!machOk && SENS.has(tool)) { const m = beltAt(pt.x, pt.y, true); if (m && m.mach) return { specs: [{ t, kind: tool, x: m.x, y: m.y, z: m.z, a: m.ang }], bad: 'Sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif.' }; }
       if (!host) return { specs: [{ t, kind: tool, x: pt.x, y: pt.y, z: 0, a: toolAng }], bad: tool === 'opt' || tool === 'ind' ? 'Ce capteur se pose sur un convoyeur, un ascenseur ou une table tournante.' : 'Cette pièce se pose sur un convoyeur.' };
       const x = snapAlong(host, pt), y = x[1];
       const sp = { t, x: Math.round(x[0] * 1000) / 1000, y: Math.round(y * 1000) / 1000, z: host.z, a: host.ang, mach: !!host.mach };
@@ -100,7 +109,14 @@
         sp.kind = tool; sp.nf = false; sp.lvl = 'bas'; sp.name = freeName(tool === 'las' ? 'LASER' : tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : tool === 'code' ? 'CODE' : 'S');
         // Cellules superposées : à la première hauteur libre
         const near = scene.parts.filter((q) => q.t === 'sens' && Math.abs(q.x - sp.x) < 0.3 && Math.abs(q.y - sp.y) < 0.3 && Math.abs((q.z || 0) - sp.z) < 0.3);
-        if (near.length && tool !== 'las' && !near.some((q) => q.kind === 'las')) { const l = LEVELS.find((v) => !near.some((q) => (q.lvl || 'bas') === v)); if (l) sp.lvl = l; }
+        const r0 = { specs: [sp] }, oneKind = near.length === 1 && near[0].kind !== tool && ['opt', 'ind', 'las'].indexOf(near[0].kind) >= 0 && ['opt', 'ind', 'las'].indexOf(tool) >= 0;
+        if (near.length && !oneKind) {
+          if (host.mach) r0.bad = 'Cette plate-forme a déjà son capteur.';
+          else if (['bal', 'code', 'col'].indexOf(tool) >= 0 || near.some((q) => ['bal', 'code', 'col'].indexOf(q.kind) >= 0)) r0.bad = 'Une balance, un lecteur de code ou un capteur de couleur se pose seul à son endroit.';
+          else if (tool === 'las' || near.some((q) => q.kind === 'las')) r0.bad = 'Le laser se pose seul à son endroit.';
+          else { const l = LEVELS.find((v) => !near.some((q) => (q.lvl || 'bas') === v)); if (l) sp.lvl = l; else r0.bad = 'Cet endroit a déjà ses trois cellules : basse, moyenne et haute.'; }
+        }
+        if (r0.bad) return r0;
       } else if (t === 'div') { sp.name = freeName('AIG'); sp.side = 'droite'; }
       else if (t === 'vfd') { sp.name = freeName('VF'); sp.ramp = 2000; }
       else sp.name = freeName('B');
@@ -138,7 +154,7 @@
       refreshInspector(); edMsg(''); return;
     }
     const r = specFor(pt, to);
-    if (tool === 'erase') { if (!r.specs.length) return; const kill = withRiders([r.erase]); edit(() => { kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1)); sel = -1; }); return; }
+    if (tool === 'erase') { if (!r.specs.length) return; const kill = r.kill.slice(); edit(() => { kill.sort((a, b) => b - a).forEach((i) => scene.parts.splice(i, 1)); sel = -1; }); return; }
     if (r.bad) { edMsg(r.bad, true); return; }
     const t = r.specs[0].t;
     if (MAXN[t] && scene.parts.filter((q) => q.t === t).length >= MAXN[t]) { edMsg('Pas plus de ' + MAXN[t] + ' pièces de ce genre.', true); return; }
@@ -191,7 +207,7 @@
   function setFlat(on) {
     cam.flat = !!on; cv.classList.toggle('flat', cam.flat);
     if (cam.flat) cam.ang = Math.round(cam.ang / (Math.PI / 2)) * (Math.PI / 2); // à plat : un quart de tour juste
-    const b = $('vFlat'); b.setAttribute('aria-pressed', String(cam.flat)); b.textContent = cam.flat ? 'Vue penchée' : 'Vue de dessus';
+    const b = $('vFlat'); b.setAttribute('aria-pressed', 'false'); // bouton caché : la vue 2D est toujours un plan
     cam.zoom = 1; cam.px = 0; cam.py = 0; if (started) layout();
   }
   $('vFlat').hidden = true;

@@ -53,7 +53,8 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | Dossier / fichier | Rôle |
 |---|---|
 | `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL, schéma ladder calculé |
-| `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 1`) et physique (convoyeurs, caisses, vérins, capteurs) |
+| `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 2`, en mètres ; l'ancien format 1 en cases est traduit) et pièces posées |
+| `core/src/motion.rs` | Mouvement des caisses sur les appuis (convoyeurs, courbes, plateaux), séparé pour un futur moteur physique |
 | `core/src/world.rs` | Relie la scène et l'automate : cycle de 10 ms, forçages, variateurs, historique, objectifs d'exercices |
 | `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |
 | `core/src/lib.rs` | Fonctions exportées vers WebAssembly (le seul `unsafe` du projet) |
@@ -105,7 +106,7 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 - Le variateur est un modèle simplifié inspiré du télégramme standard 1 PROFIdrive : le dire ainsi, sans prétendre reproduire un appareil précis.
 
 ### Modèles 3D
-- Une case = 1 × 1 m, origine au centre de la case au sol, axe Y vers le haut, la pièce regarde vers +X.
+- Une pièce de 1 × 1 m : origine au centre de la pièce au sol, axe Y vers le haut, la pièce regarde vers +X (la scène la tourne et la place).
 - Dessus de la bande des convoyeurs à y = 0,60 ; passage des caisses de z = -0,30 à 0,30 ; rien d'autre que la bande et les rouleaux au-dessus de y = 0,56 dans ce passage.
 - Modèles et textures originaux, ou repris d'un projet libre sous licence compatible (MIT) avec mention dans `THIRD_PARTY_NOTICES.md` (cas des textures d'Open Industry Project, sans leur nom ni leur logo) ; vérifier chaque fichier (dimensions, validateur glTF) avant de le livrer.
 

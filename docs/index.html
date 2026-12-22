@@ -627,13 +627,14 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </ul>
 <h3>Construire son usine (mode Édition)</h3>
 <ul>
-<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge ; glissez pour tracer des convoyeurs ou gommer. Avec « Sélection », touchez une pièce pour la régler, glissez-la pour la déplacer (ce qui est posé dessus suit). Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
-<li><b>Convoyeur</b> : choisissez la direction, puis touchez ou faites glisser sur les cases. Les cases alignées forment un tronçon avec un seul moteur.</li>
+<li><b>Placement libre, comme en CAO</b> : les pièces se posent n'importe où sur le sol (en mètres), à n'importe quel angle et à n'importe quelle hauteur. « Accrochage » règle le pas (libre, 10 cm, 25 cm, 50 cm ou 1 m) et celui des angles (5°, 15°, 45° ou 90°). La vue 2D est un plan vu de dessus ; la fiche d'une pièce donne sa position X, Y, sa hauteur et son angle, à taper au clavier. Flèches du clavier : déplacer la sélection d'un pas ; R : la tourner (Maj+R dans l'autre sens).</li>
+<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur ; « Tourner » change la poignée en anneau pour la faire pivoter. Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
+<li><b>Convoyeur</b> : glissez du début à la fin : il prend la longueur tracée (de 0,5 à 20 m). Partez du bout d'un convoyeur pour continuer la ligne. Les bandes qui portent le même nom de moteur (<code>M1</code>…) tournent ensemble ; changez le nom dans la fiche pour leur donner un moteur à part.</li>
 <li><b>Arrivée</b> : dépose des caisses sur le convoyeur placé devant elle (carton, métal ou mélange).</li>
 <li><b>Bac</b> : reçoit et compte les caisses.</li>
-<li><b>Vérin</b> : posé à côté d'un convoyeur, il pousse la caisse qui est devant lui jusqu'à la case suivante.</li>
-<li><b>Capteur optique</b> : voit toutes les caisses. <b>Capteur inductif</b> : ne voit que le métal. Ils passent à 1 quand une caisse est au milieu de leur case.</li>
-<li><b>Butée</b> : à 1, elle retient les caisses au milieu de sa case.</li>
+<li><b>Vérin</b> : posé à côté d'un convoyeur, il pousse la caisse qui est devant lui sur le côté, d'environ un mètre.</li>
+<li><b>Capteur optique</b> : voit toutes les caisses. <b>Capteur inductif</b> : ne voit que le métal. Ils passent à 1 quand une caisse passe à leur endroit.</li>
+<li><b>Butée</b> : à 1, elle retient les caisses à son endroit.</li>
 <li>Chaque pièce reçoit un nom (<code>S3</code>, <code>V2</code>, <code>M2</code>…) à utiliser dans le programme. Sélectionnez une pièce pour la renommer.</li>
 </ul>
 <h3>Variateurs et valeurs analogiques</h3>
@@ -677,12 +678,12 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <p>En vue 3D, touchez une pièce sans glisser : une fiche montre ses signaux (entrées et sorties) et leur valeur en direct. Glisser fait toujours tourner la vue.</p>
 <h3>Machines et arrivées de caisses</h3>
 <ul>
-<li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) et sa hauteur : au sol ou à l'étage 1, 2 ou 3 (sur pieds). Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas au même étage.</li>
-<li><b>Virage</b> : tracez un angle avec l'outil Convoyeur (ou posez un convoyeur qui arrive sur le côté d'un autre) : la case du coin devient un virage, et les caisses y suivent un quart de cercle. Le virage a son propre moteur. Pas de butée dans un virage.</li>
+<li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) et sa hauteur : au sol, à l'étage 1, 2 ou 3 (0,72 m par étage, sur pieds), ou une hauteur au choix. Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas à la même hauteur ; deux convoyeurs peuvent se croiser s'ils sont à un étage d'écart.</li>
+<li><b>Convoyeur courbe</b> : touchez le bout d'un convoyeur pour y accrocher une courbe, puis réglez dans sa fiche le rayon (0,5 à 5 m) et l'angle (5° à 180°, positif à droite, négatif à gauche). Les caisses y suivent l'arc. Pas de butée ni d'aiguillage dans une courbe. Les anciennes usines gardent leurs virages, devenus des courbes de 90°.</li>
 <li><b>Ascenseur</b> : relie le sol à un convoyeur en hauteur. Avec 2 étages (sol et étage 1) : <code>_MONTE</code> à 1 le fait monter (2 s), à 0 descendre ; <code>_BAS</code> et <code>_HAUT</code> disent où il est. Avec 3 ou 4 étages : <code>_MONTE</code> et <code>_DESCEND</code> (aucune ou les deux : frein serré, il reste où il est), un capteur par étage <code>_E0</code>, <code>_E1</code>… (2 s par étage). Dans les deux cas, <code>_M</code> fait tourner sa bande, seulement quand il est arrêté à un étage.</li>
 <li><b>Table tournante</b> : <code>_TOURNE</code> à 1 la met en position B (un quart de tour dans le sens des aiguilles d'une montre), à 0 en position A ; <code>_M</code> fait tourner sa bande ; <code>_A</code> et <code>_B</code> disent où elle est.</li>
 <li><b>Palettiseur</b> : reçoit 4 caisses ; <code>_PLEINE</code> et <code>_N</code> en entrée, <code>_EVAC</code> évacue la palette (2 s). Palette pleine : les caisses attendent.</li>
-<li><b>Balance</b> : donne le poids de la caisse posée sur sa case, en grammes. <b>Lecteur de code</b> : donne le code de la caisse (1, 2 ou 3, écrit sur la caisse), 0 sans caisse.</li>
+<li><b>Balance</b> : donne le poids de la caisse posée sur elle, en grammes. <b>Lecteur de code</b> : donne le code de la caisse (1, 2 ou 3, écrit sur la caisse), 0 sans caisse.</li>
 <li><b>Arrivées de caisses</b> : cadence, part au hasard et nombre maximal se règlent en Édition, et aussi en pleine simulation sous le pupitre, avec un bouton « Une caisse ». Cochez « Commandée par l'automate » pour qu'une sortie (<code>ARR1</code>…) décide quand les caisses viennent.</li>
 <li>Onglet Ladder, « Modifier en ladder » : quand le schéma est celui qui tourne, contacts passants et bobines à 1 s'allument en vert. En plein écran du programme, le pupitre reste à portée de main.</li>
 </ul>
@@ -691,7 +692,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li><b>Arrêt d'urgence</b> (« + Arrêt d'urgence » sous le pupitre, en Édition) : un coup de poing rouge. Un appui l'enfonce et il y reste ; un second appui le réarme (comme quand on le tire). Son contact est <b>à ouverture</b> : l'entrée vaut 1 au repos et 0 quand il est enfoncé, pour qu'un fil coupé arrête aussi l'usine.</li>
 <li>Comme sur une vraie machine, il <b>coupe la puissance</b> même si le programme l'oublie : convoyeurs, variateurs et arrivées s'arrêtent, les vérins rentrent, les vannes se ferment, l'ascenseur et la table tournante restent freinés sur place, les butées gardent leur position. Voyants, colonnes et afficheurs restent allumés. Le programme doit quand même le voir, mémoriser le défaut et demander un réarmement avant de repartir (voir le modèle « Sécurité et étages »).</li>
 <li><b>Colonne lumineuse</b> : sorties <code>_V</code> (vert), <code>_O</code> (orange), <code>_R</code> (rouge) et <code>_S</code> (sonnerie, avec un bip ; « Son : oui / non » sur le pupitre).</li>
-<li><b>Porte de sécurité</b> : posée au bord d'une case, comme une barrière. Son contact <code>NOM</code> vaut 1 porte fermée, 0 ouverte ; un bouton du pupitre l'ouvre et la referme. Ouverte, elle coupe la puissance comme l'arrêt d'urgence.</li>
+<li><b>Porte de sécurité</b> : posée comme une barrière, tournée comme on veut. Son contact <code>NOM</code> vaut 1 porte fermée, 0 ouverte ; un bouton du pupitre l'ouvre et la referme. Ouverte, elle coupe la puissance comme l'arrêt d'urgence.</li>
 <li><b>Aiguillage</b> : posé sur un convoyeur droit. Sa sortie à 1 fait pivoter le bras : la caisse qui arrive part sur le côté choisi (gauche ou droite), vers un convoyeur ou un bac.</li>
 <li><b>Capteur de couleur</b> : donne 1 (rouge), 2 (vert), 3 (bleu), 4 (sans couleur) ou 0 (rien). Réglez « Couleurs » sur une arrivée pour avoir des caisses peintes. Objectifs possibles : <code>bin 1 rouge &gt;= 2</code>.</li>
 <li><b>Décor</b> : barrière, rayonnage, armoire électrique, cône et marquage au sol. Il ne fait rien dans la simulation ; une caisse qui arrive sur un décor tombe. Le marquage au sol peut passer sous les machines.</li>
@@ -707,7 +708,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <ul>
 <li>En mode Édition, touchez une <b>arrivée de caisses</b> pour choisir la taille : petites, moyennes, grandes, ou variées au hasard.</li>
 <li>Une <b>cellule</b> se règle sur trois hauteurs. Basse : elle voit toutes les caisses. Moyenne : les moyennes et les grandes. Haute : les grandes seulement.</li>
-<li>On peut monter jusqu'à trois cellules sur la même case, une par hauteur : reposez un capteur sur une case qui en a déjà un. Avec l'outil Sélection, touchez plusieurs fois la case pour passer de l'une à l'autre.</li>
+<li>On peut monter jusqu'à trois cellules au même endroit, une par hauteur : reposez un capteur là où il y en a déjà un. Avec l'outil Sélection, touchez plusieurs fois l'endroit pour passer de l'une à l'autre.</li>
 </ul>
 <h3>Exercices et câblage</h3>
 <ul>
@@ -755,6 +756,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.18.1"></script>
+<script src="app.js?v=0.19.0"></script>
 </body>
 </html>

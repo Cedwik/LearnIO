@@ -236,6 +236,7 @@
         const l = mk('label', 'num'), inp = mk('input', 'mono'); inp.type = 'number'; inp.step = String(step); inp.min = String(min); inp.max = String(max); inp.value = fnum(val); inp.dataset.k = key; inp.inputMode = 'decimal';
         l.append(mk('span', null, lbl), inp);
         inp.addEventListener('change', () => {
+          if (!inp.isConnected) return; // champ déjà remplacé (fiche refaite)
           const v = parseFloat(String(inp.value).replace(',', '.'));
           if (!Number.isFinite(v) || v < min || v > max) { inp.value = fnum(val); edMsg(lbl + ' : de ' + fnum(min) + ' à ' + fnum(max) + '.', true); return; }
           apply(Math.round(v * 1000) / 1000); refreshInspector();
@@ -244,15 +245,16 @@
       });
       ex.appendChild(r);
     };
-    const over = OVER.has(p.t), move = (dx, dy, dz, da) => api3d.transform(dx, dy, dz, da);
-    numRow(p.t === 'courbe' ? 'Entrée' : 'Position', [['x', 'X (m)', p.x, 0, scene.w, 0.05, (v) => move(v - p.x, 0, 0, 0)], ['y', 'Y (m)', p.y, 0, scene.h, 0.05, (v) => move(0, v - p.y, 0, 0)]]
-      .concat(over ? [] : [['z', 'Hauteur (m)', p.z || 0, 0, 4, 0.01, (v) => move(0, 0, v - (p.z || 0), 0)], ['a', 'Angle (°)', p.a || 0, -360, 360, 1, (v) => move(0, 0, 0, wrapDeg(v - (p.a || 0)))]]));
+    // Les réglages relisent la pièce au moment du changement (elle a pu être remplacée entre-temps).
+    const over = OVER.has(p.t), cur = () => scene.parts[list[0]], move = (dx, dy, dz, da) => (dx || dy || dz || da ? api3d.transform(dx, dy, dz, da) : false);
+    numRow(p.t === 'courbe' ? 'Entrée' : 'Position', [['x', 'X (m)', p.x, 0, scene.w, 0.05, (v) => move(v - cur().x, 0, 0, 0)], ['y', 'Y (m)', p.y, 0, scene.h, 0.05, (v) => move(0, v - cur().y, 0, 0)]]
+      .concat(over ? [] : [['z', 'Hauteur (m)', p.z || 0, 0, 4, 0.01, (v) => move(0, 0, v - (cur().z || 0), 0)], ['a', 'Angle (°)', p.a || 0, -360, 360, 1, (v) => move(0, 0, 0, wrapDeg(v - (cur().a || 0)))]]));
     if (p.t === 'conv') {
       // La longueur change par le bout : le début reste en place
-      numRow('Taille', [['len', 'Longueur (m)', p.len || 1, 0.5, 20, 0.05, (v) => { const s0 = worldOf(p, -(p.len || 1) / 2, 0); edit(() => { p.len = v; p.x = Math.round((s0[0] + Math.cos((p.a || 0) * D2R) * v / 2) * 1000) / 1000; p.y = Math.round((s0[1] + Math.sin((p.a || 0) * D2R) * v / 2) * 1000) / 1000; }); }]]);
+      numRow('Taille', [['len', 'Longueur (m)', p.len || 1, 0.5, 20, 0.05, (v) => { const q = cur(), s0 = worldOf(q, -(q.len || 1) / 2, 0); edit(() => { q.len = v; q.x = Math.round((s0[0] + Math.cos((q.a || 0) * D2R) * v / 2) * 1000) / 1000; q.y = Math.round((s0[1] + Math.sin((q.a || 0) * D2R) * v / 2) * 1000) / 1000; }); }]]);
       chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
     } else if (p.t === 'courbe') {
-      numRow('Virage', [['r', 'Rayon (m)', p.r || 1, 0.5, 5, 0.05, (v) => edit(() => { p.r = v; })], ['sw', 'Angle (°, + à droite)', p.sw || 90, -180, 180, 5, (v) => { if (Math.abs(v) < 5) { edMsg('Angle du virage : au moins 5°.', true); return; } edit(() => { p.sw = v; }); }]]);
+      numRow('Virage', [['r', 'Rayon (m)', p.r || 1, 0.5, 5, 0.05, (v) => edit(() => { cur().r = v; })], ['sw', 'Angle (°, + à droite)', p.sw || 90, -180, 180, 5, (v) => { if (Math.abs(v) < 5) { edMsg('Angle du virage : au moins 5°.', true); return; } edit(() => { cur().sw = v; }); }]]);
     }
     if (BELTS.has(p.t)) {
       const lv = Math.round((p.z || 0) / LEVEL_M * 100) / 100;
