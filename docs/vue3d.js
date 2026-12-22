@@ -485,7 +485,7 @@ function build() {
     const own = (o, n) => { const m = node(o, n); if (!m) return null; m.material = m.material.clone(); return m.material; };
     if (p.t === 'lift') {
       // Ascenseur : montants et chaînes à la hauteur des étages, une traverse par étage, plateau à bande
-      const o = add(copie(models.ascenseur)), top = (p.floors || 2) - 1, H = BELT + top * UP + 0.25;
+      const o = add(copie(models.ascenseur)), top = (p.floors || 2) - 1, H = BELT + top * UP + BOX_H[2] + 0.14; // tête au-dessus de la plus grande caisse au dernier étage
       for (const n of ['Montants', 'Chaînes']) node(o, n).scale.y = H;
       for (const n of ['Tête', 'Moteur']) node(o, n).position.y = H;
       const tr = node(o, 'Traverse');

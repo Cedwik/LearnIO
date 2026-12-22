@@ -123,11 +123,16 @@ def ascenseur():
     g.noeud("Chaînes", g.maillage("Chaînes", chaine, m_chaine), extras={"learnio": {"mouvement": "échelle Y = hauteur"}})
     # Traverse d'étage (reprise à chaque étage par la vue 3D)
     g.noeud("Traverse", g.maillage("Traverse", fusion(*[boite(-0.45, -0.02, z - 0.02, 0.45, 0.02, z + 0.02) for z in (-0.45, 0.45)]), m_mont))
-    # Tête : poutre, motoréducteur, roues de chaîne (posée en haut par la vue 3D)
-    tete = fusion(boite(-0.48, 0, -0.48, 0.48, 0.06, 0.48), *[cylindre('z', (x, 0.0), 0.05, -0.47, -0.43) for x in (-0.41, 0.41)],
-                  *[cylindre('z', (x, 0.0), 0.05, 0.43, 0.47) for x in (-0.41, 0.41)])
+    # Tête : cadre ouvert (aucun plafond au-dessus des caisses), roues de chaîne aux coins (posée en haut par la vue 3D,
+    # assez haut pour laisser passer la plus grande caisse)
+    tete = fusion(boite(-0.48, 0, -0.48, 0.48, 0.06, -0.40), boite(-0.48, 0, 0.40, 0.48, 0.06, 0.48),
+                  boite(-0.48, 0, -0.40, -0.40, 0.06, 0.40), boite(0.40, 0, -0.40, 0.48, 0.06, 0.40),
+                  *[cylindre('z', (x, -0.03), 0.05, -0.47, -0.43) for x in (-0.41, 0.41)],
+                  *[cylindre('z', (x, -0.03), 0.05, 0.43, 0.47) for x in (-0.41, 0.41)],
+                  cylindre('z', (0.41, -0.03), 0.015, -0.47, 0.47))
     g.noeud("Tête", g.maillage("Tête", tete, m_mont))
-    g.noeud("Moteur", g.maillage("Moteur", fusion(boite(-0.12, 0.06, -0.10, 0.12, 0.22, 0.10), cylindre('x', (0.14, 0), 0.07, 0.12, 0.30)), m_mot))
+    # Motoréducteur posé sur le côté du cadre, hors du passage des caisses
+    g.noeud("Moteur", g.maillage("Moteur", fusion(boite(0.30, 0.06, -0.34, 0.48, 0.20, 0.34), cylindre('z', (0.39, 0.13), 0.07, 0.34, 0.50)), m_mot))
     # Plateau : une petite bande entre deux garde-corps ; origine au dessus de la bande moins 0,04 (comme avant)
     plat = fusion(boite(-0.42, -0.08, -0.40, 0.42, 0.00, 0.40), boite(-0.44, -0.10, -0.42, 0.44, -0.08, 0.42))
     k_pm = g.maillage("Châssis du plateau", plat, m_plat)
