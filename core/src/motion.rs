@@ -176,11 +176,7 @@ impl Sim {
                 continue;
             }
             let (h, ready, tb) = self.deck_of(lay, si);
-            // Les plateaux (ascenseur, table) bloquent à toute hauteur ; les convoyeurs seulement au même niveau.
-            let mach = matches!(lay.supports[si].kind, SupKind::Lift { .. } | SupKind::Turn { .. });
-            if !mach && (h - deck).abs() >= 0.6 {
-                continue;
-            }
+            // Un appui à une autre hauteur juste devant bloque aussi la caisse (elle ne tombe pas dans le vide entre deux étages).
             if lay.supports[si].locate(x, y, tb).is_some() {
                 let d = (h - deck).abs();
                 if best.map(|b| d < b.0).unwrap_or(true) {

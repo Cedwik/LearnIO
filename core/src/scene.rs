@@ -1203,7 +1203,8 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: 
         for &(pi, si) in belt_sup.iter() {
             // Tête de tronçon : aucun convoyeur droit ne la précède dans le même alignement
             let s = lay.supports[si];
-            let is_head = !belt_sup.iter().any(|&(_, sj)| sj != si && matches!(lay.supports[sj].kind, SupKind::Belt { .. }) && matches!(s.kind, SupKind::Belt { .. }) && feeds(&lay.supports[sj], &s));
+            // (un virage est toujours une tête : il est alimenté par le côté)
+            let is_head = matches!(s.kind, SupKind::Curve { .. }) || !belt_sup.iter().any(|&(_, sj)| sj != si && feeds(&lay.supports[sj], &s));
             if !is_head {
                 continue;
             }
@@ -1456,27 +1457,34 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: 
             }
         }
     }
+    // Noms automatiques M1, M2… : d'abord les tronçons à moteur tout ou rien (comme avant), puis ceux des variateurs
+    // (ces derniers servent seulement à écrire la scène au format 2).
     let mut motors: Vec<IoDef> = Vec::new();
     let mut auto = 1;
-    let mut run_motor: Vec<String> = Vec::new();
-    for (run, (name, head)) in run_names.into_iter().enumerate() {
-        let n = match name {
-            Some(n) => n,
-            None => loop {
-                let cand = format!("M{}", auto);
-                auto += 1;
-                if !used.contains(&cand) {
-                    used.push(cand.clone());
-                    break cand;
-                }
-            },
-        };
-        run_motor.push(n.clone());
-        if run_drive[run] {
-            continue;
+    let mut run_motor: Vec<String> = vec![String::new(); run_names.len()];
+    let mut next_auto = |used: &mut Vec<String>| loop {
+        let cand = format!("M{}", auto);
+        auto += 1;
+        if !used.contains(&cand) {
+            used.push(cand.clone());
+            break cand;
         }
-        lay.motor_runs.push(run);
-        motors.push(IoDef { name: n, input: false, kind: "motor", int: false, part: head });
+    };
+    for pass in 0..2 {
+        for (run, (name, head)) in run_names.iter().enumerate() {
+            if run_drive[run] != (pass == 1) {
+                continue;
+            }
+            let n = match name {
+                Some(n) => n.clone(),
+                None => next_auto(&mut used),
+            };
+            run_motor[run] = n.clone();
+            if pass == 0 {
+                lay.motor_runs.push(run);
+                motors.push(IoDef { name: n, input: false, kind: "motor", int: false, part: *head });
+            }
+        }
     }
     let mut pushes: Vec<IoDef> = Vec::new();
     let mut lamps: Vec<IoDef> = Vec::new();

@@ -75,6 +75,28 @@ pub extern "C" fn load_scene(len: usize) -> i32 {
     }
 }
 
+/// Traduit au format 2 (placement libre) la scène écrite dans le tampon d'entrée, sans la charger.
+/// Renvoie 0 et le texte au format 2, ou 1 et le message d'erreur.
+#[no_mangle]
+pub extern "C" fn scene_v2(len: usize) -> i32 {
+    let res = input_text(len).and_then(|s| learnio_core_scene_v2(&s));
+    let h = host();
+    match res {
+        Ok(t) => {
+            h.out = t;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
+}
+
+fn learnio_core_scene_v2(src: &str) -> Result<String, String> {
+    scene::Layout::parse(src).map(|l| l.v2)
+}
+
 /// Charge le programme écrit dans le tampon d'entrée. Renvoie 0 si tout va bien.
 /// Le message (succès ou erreur) se lit avec `out_ptr` / `out_len`.
 #[no_mangle]

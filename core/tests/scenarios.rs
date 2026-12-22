@@ -258,7 +258,7 @@ fn messages_d_erreur_de_la_scene() {
     assert!(e(&format!("{h}btn rose A")).contains("couleur"));
     assert!(e(&format!("{h}robot 1 1")).contains("inconnue"));
     assert!(e(&format!("{h}push 1 1 S V1\nbtn vert V1_SORTI")).contains("déjà utilisé"));
-    assert!(e(&format!("{h}{}", "# x\n".repeat(3000))).contains("trop grande"));
+    assert!(e(&format!("{h}{}", "# x\n".repeat(5000))).contains("trop grande"));
     let many: String = (0..70).map(|i| format!("btn vert B{}\n", i)).collect();
     assert!(e(&format!("{h}{many}")).contains("trop de boutons"));
 }
