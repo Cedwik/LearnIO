@@ -176,9 +176,14 @@ body.fs-panel .under,body.detache .under{display:none}
 .tools button:hover{background:#2a313b}
 .tools button[aria-pressed=true]{border-left-color:var(--amber);background:#2b2718;font-weight:600}
 .tools i{flex:none;width:14px;height:14px;border-radius:3px}
+.tools{user-select:none;-webkit-user-select:none}
+.tools button{touch-action:pan-y}
+.tools button.pic{padding:5px 8px;min-height:58px}
+.tools .thumb{flex:none;width:64px;height:48px;border-radius:5px;background:#0f1216}
+body.catdrag,body.catdrag *{cursor:grabbing!important}
 .stagein{flex:1;min-width:0;display:flex;justify-content:center;flex-direction:column;align-items:center}
 .stagein #scene3d{align-self:stretch}
-@media (max-width:600px){.tools{width:108px}.tools button{font-size:12px;gap:6px;padding:4px 6px;min-height:34px}.tools i{width:10px;height:10px}.tools h3{font-size:10px;padding:6px 6px 3px}}
+@media (max-width:600px){.tools button.pic{flex-direction:column;align-items:flex-start;gap:3px;min-height:0}.tools .thumb{width:92px;height:56px}.tools{width:108px}.tools button{font-size:12px;gap:6px;padding:4px 6px;min-height:34px}.tools i{width:10px;height:10px}.tools h3{font-size:10px;padding:6px 6px 3px}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
 .editor .card{background:var(--bg)}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
@@ -684,6 +689,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <h3>Machines et arrivées de caisses</h3>
 <ul>
 <li><b>Convoyeur</b> : en mode Édition, choisissez « Rouleaux » (dessin à rouleaux) et sa hauteur : au sol, à l'étage 1, 2 ou 3 (0,72 m par étage, sur pieds), ou une hauteur au choix. Une caisse ne passe pas d'un convoyeur à un autre qui n'est pas à la même hauteur ; deux convoyeurs peuvent se croiser s'ils sont à un étage d'écart.</li>
+<li><b>Catalogue</b> : en mode Édition, les pièces sont à gauche de l'usine, avec leur image. Glissez une pièce jusque dans l'usine pour la poser (elle s'affiche en transparence, avec son emprise verte si c'est permis, rouge sinon), ou touchez-la puis touchez l'usine. La pièce posée est sélectionnée : réglez-la avec les flèches ou l'anneau.</li>
 <li><b>Convoyeur courbe</b> : touchez la sortie d'un convoyeur pour qu'une courbe en parte, ou son entrée pour qu'une courbe y arrive ; touchez un peu à droite ou à gauche du bout pour le sens du virage. Dans sa fiche : le sens, le rayon (0,5 à 5 m) et l'angle (5° à 180°). Avec la grille, un bout de bande déplacé près d'un autre s'y raccorde tout seul. Les caisses y suivent l'arc. Pas de butée ni d'aiguillage dans une courbe. Les anciennes usines gardent leurs virages, devenus des courbes de 90°.</li>
 <li><b>Ascenseur</b> : relie le sol à un convoyeur en hauteur. Avec 2 étages (sol et étage 1) : <code>_MONTE</code> à 1 le fait monter (2 s), à 0 descendre ; <code>_BAS</code> et <code>_HAUT</code> disent où il est. Avec 3 ou 4 étages : <code>_MONTE</code> et <code>_DESCEND</code> (aucune ou les deux : frein serré, il reste où il est), un capteur par étage <code>_E0</code>, <code>_E1</code>… (2 s par étage). Dans les deux cas, <code>_M</code> fait tourner sa bande, seulement quand il est arrêté à un étage.</li>
 <li><b>Table tournante</b> : <code>_TOURNE</code> à 1 la met en position B (un quart de tour dans le sens des aiguilles d'une montre), à 0 en position A ; <code>_M</code> fait tourner sa bande ; <code>_A</code> et <code>_B</code> disent où elle est.</li>
@@ -761,6 +767,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.19.9"></script>
+<script src="app.js?v=0.19.10"></script>
 </body>
 </html>

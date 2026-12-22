@@ -58,6 +58,7 @@
       if (!v3d) v3d = await import('./vue3d.js?v=' + encodeURIComponent(VERSION));
       v3dOn = true; cv.hidden = true; $('scene3d').hidden = false; size3d();
       await v3d.start(api3d, $('scene3d'));
+      catalogThumbs();
       for (const id of ['zOut', 'zIn', 'rotL', 'rotR', 'viewInfo']) $(id).hidden = true; // zoom et quarts de tour : seulement en 2D
       $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
       viewSwitch(true);
@@ -66,6 +67,51 @@
       $('viewInfo').textContent = 'La vue 3D n\'a pas pu s\'ouvrir : ' + (e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue');
     } finally { v3dBusy = false; b.disabled = false; b.textContent = '3D'; }
   }
+  // ---------- Catalogue (mode Édition) : images des pièces, et glisser-déposer dans l'usine, en 3D comme en 2D ----------
+  let thumbsDone = false;
+  function catalogThumbs() {
+    if (thumbsDone || !v3d || !v3d.thumbnails) return;
+    thumbsDone = true;
+    try {
+      const ids = [...document.querySelectorAll('#tools button[data-tool]')].map((b) => b.dataset.tool), imgs = v3d.thumbnails(ids, 128, 96);
+      document.querySelectorAll('#tools button[data-tool]').forEach((b) => { const c = imgs[b.dataset.tool]; if (c) { c.className = 'thumb'; c.setAttribute('aria-hidden', 'true'); b.querySelector('i').replaceWith(c); b.classList.add('pic'); } });
+    } catch (e) { /* sans images : les pastilles de couleur restent */ }
+  }
+  let catDrag = null;
+  function catPoint(x, y) {
+    if (v3dOn && v3d) return v3d.floorAt(x, y);
+    const r = cv.getBoundingClientRect();
+    return x < r.left || x > r.right || y < r.top || y > r.bottom ? null : worldAt({ clientX: x, clientY: y });
+  }
+  function catShow(pt) { setGhost(pt); if (!pt) ghost = null; if (v3dOn && v3d) v3d.showGhost(ghost); }
+  function catEnd() { catDrag = null; document.body.classList.remove('catdrag'); }
+  $('tools').addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('button[data-tool]');
+    if (!b || mode !== 'edit' || ['sel', 'move', 'erase'].indexOf(b.dataset.tool) >= 0 || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    catDrag = { id: b.dataset.tool, x: e.clientX, y: e.clientY, on: false, pid: e.pointerId };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!catDrag || e.pointerId !== catDrag.pid) return;
+    if (!catDrag.on) {
+      const dx = e.clientX - catDrag.x, dy = e.clientY - catDrag.y;
+      if (Math.hypot(dx, dy) < 10) return;
+      if (e.pointerType !== 'mouse' && Math.abs(dy) > Math.abs(dx)) { catEnd(); return; } // au doigt, vers le haut ou le bas : la liste défile
+      catDrag.on = true; setTool(catDrag.id); document.body.classList.add('catdrag');
+    }
+    e.preventDefault();
+    catShow(catPoint(e.clientX, e.clientY));
+  }, { passive: false });
+  window.addEventListener('pointerup', (e) => {
+    if (!catDrag || e.pointerId !== catDrag.pid) return;
+    const d = catDrag; catEnd();
+    if (!d.on) return; // simple toucher : le bouton choisit l'outil (on pose ensuite en touchant l'usine)
+    const pt = catPoint(e.clientX, e.clientY), n = scene.parts.length;
+    catShow(null);
+    if (!pt) { edMsg('Lâchez la pièce sur le sol de l\'usine.', true); return; }
+    applyTool(pt);
+    if (scene.parts.length > n) { setTool('sel'); setSelection([scene.parts.length - 1]); } // posée : sélectionnée, prête à être ajustée
+  });
+  window.addEventListener('pointercancel', (e) => { if (catDrag && e.pointerId === catDrag.pid) { if (catDrag.on) catShow(null); catEnd(); } });
   const HINT_2D = $('viewHint').textContent;
   // Grille des cases : affichée ou non, en 2D comme en 3D (réglage gardé)
   let showGrid = store.get('learnio.grille') !== '0';

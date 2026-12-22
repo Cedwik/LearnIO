@@ -191,16 +191,16 @@ function edDown(e) {
   gizUsed = false;
   if (!pt) return;
   if (t === 'conv') { api.convStart(pt); showMarks(api.convTo(pt)); }
-  else if (t !== 'sel' && t !== 'move') showMarks(api.hover(pt));
+  else if (t !== 'sel' && t !== 'move') showGhost(api.hover(pt));
 }
 function edMove(e) {
-  if (!ed) { if (e.pointerType === 'mouse' && e.buttons === 0) { const pt = pointAt(e), t = api.tool(); showMarks(pt && t !== 'sel' && t !== 'move' ? api.hover(pt) : null); } return; }
+  if (!ed) { if (e.pointerType === 'mouse' && e.buttons === 0) { const pt = pointAt(e), t = api.tool(); showGhost(pt && t !== 'sel' && t !== 'move' ? api.hover(pt) : null); } return; }
   if (touches.size > 1) { ed = null; return; }
   if (Math.hypot(e.clientX - ed.x, e.clientY - ed.y) > 8) ed.moved = true;
   const pt = pointAt(e), t = api.tool();
   if (!pt) return;
   if (t === 'conv') showMarks(api.convTo(pt));
-  else if (t !== 'sel' && t !== 'move' && ed.touch) { ed.pt = pt; showMarks(api.hover(pt)); } // au doigt : l'aperçu suit, lâcher pose
+  else if (t !== 'sel' && t !== 'move' && ed.touch) { ed.pt = pt; showGhost(api.hover(pt)); } // au doigt : l'aperçu suit, lâcher pose
 }
 function edUp(e) {
   touches.delete(e.pointerId);
@@ -211,7 +211,7 @@ function edUp(e) {
   if (t === 'conv') api.convEnd(g.moved ? pt : null);
   else if (t === 'sel') { if (!g.moved) { const q = pointAt(e); api.pickPart(q ? q.part : -1, e.shiftKey); } }
   else if (t !== 'move' && pt && (!g.moved || g.touch)) api.tap(pt);
-  showMarks(e.pointerType === 'mouse' && pt && t !== 'sel' && t !== 'move' ? api.hover(pt) : null);
+  showGhost(e.pointerType === 'mouse' && pt && t !== 'sel' && t !== 'move' ? api.hover(pt) : null);
 }
 // Poignée de déplacement : posée au centre de la sélection, refaite quand la sélection ou la scène change.
 function syncGizmo() {
@@ -746,3 +746,70 @@ export async function start(a, el) {
 }
 
 export function stop() { running = false; cancelAnimationFrame(raf); }
+
+// ---------- Catalogue de l'éditeur : petites images des pièces, et pièce fantôme pendant un glisser-déposer ----------
+// Outil de l'éditeur → modèle, et les éléments à cacher (les têtes des autres capteurs).
+const CATA = { conv: ['conv'], courbe: ['conv'], src: ['arrivee'], bin: ['bac'], push: ['verin'], stop: ['butee'], vfd: ['variateur'], tank: ['citerne'],
+  lift: ['ascenseur'], turn: ['table'], pal: ['palette'], bal: ['balance'], code: ['code'], col: ['couleur'], div: ['aiguillage'], door: ['porte'],
+  light: ['colonne'], deco: ['rayonnage'], opt: ['capteurs', ['Tête inductive', 'Tête laser']], ind: ['capteurs', ['Tête optique', 'Réflecteur', 'Tête laser']],
+  las: ['capteurs', ['Tête optique', 'Réflecteur', 'Tête inductive']] };
+function catalogObject(id, kind) {
+  const c = id === 'deco' && kind ? [kind] : CATA[id]; if (!c || !models || !models[c[0]]) return null;
+  const o = models[c[0]].clone(true);
+  for (const n of c[1] || []) { const m = node(o, n); if (m) m.visible = false; }
+  const band = node(o, 'Bande transporteuse'); if (band) { band.visible = true; band.traverse((m) => { if (m.isMesh) m.material = MAT.belt; }); }
+  if (id === 'lift') { for (const n of ['Montants', 'Chaînes']) { const m = node(o, n); if (m) m.scale.y = 2.1; } for (const n of ['Tête', 'Moteur']) { const m = node(o, n); if (m) m.position.y = 2.1; } }
+  return o;
+}
+// Images des pièces (toiles 2D, sans adresse data: ni HTML) : rendues une fois, dans un petit rendu à part.
+export function thumbnails(ids, w, h) {
+  if (!models) return {};
+  const out = {}, r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1); r.setSize(w, h, false); r.outputColorSpace = renderer.outputColorSpace; r.toneMapping = renderer.toneMapping; r.toneMappingExposure = renderer.toneMappingExposure;
+  const sc = new THREE.Scene(); sc.environment = scene3.environment;
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 1.6));
+  const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(3, 5, 4); sc.add(dl);
+  const cam = new THREE.PerspectiveCamera(30, w / h, 0.01, 50), box = new THREE.Box3(), size = new THREE.Vector3(), mid = new THREE.Vector3();
+  for (const id of ids) {
+    const o = catalogObject(id); if (!o) continue;
+    if (CATA[id] && CATA[id][0] === 'capteurs') for (const n of ['Poteau', 'Pied']) { const m = node(o, n); if (m) m.visible = false; } // l'image montre la tête du capteur
+    sc.add(o); o.updateMatrixWorld(true);
+    box.makeEmpty(); o.traverseVisible((m) => { if (m.isMesh) box.expandByObject(m); });
+    box.getSize(size); box.getCenter(mid);
+    const d = Math.max(size.x, size.y * 1.2, size.z) * 2.1 + 0.2;
+    cam.position.set(mid.x + d * 0.62, mid.y + d * 0.5, mid.z + d * 0.6); cam.lookAt(mid); cam.updateProjectionMatrix();
+    r.render(sc, cam);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(r.domElement, 0, 0);
+    out[id] = c; sc.remove(o);
+  }
+  r.dispose(); r.forceContextLoss();
+  return out;
+}
+// Point du sol sous un point de l'écran (pour poser une pièce glissée depuis le catalogue), ou null hors de la vue.
+export function floorAt(x, y) {
+  if (!renderer || !running) return null;
+  const rc = renderer.domElement.getBoundingClientRect();
+  if (x < rc.left || x > rc.right || y < rc.top || y > rc.bottom) return null;
+  return pointAt({ clientX: x, clientY: y });
+}
+// Aperçu d'une pose : emprise verte ou rouge, et la pièce elle-même en transparence.
+const ghostCache = {};
+function ghostOf(id, kind) {
+  const k = id + ':' + (kind || '');
+  if (ghostCache[k] !== undefined) return ghostCache[k];
+  const o = id === 'conv' || id === 'courbe' ? null : catalogObject(id, kind);
+  if (o) o.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.55; m.material.depthWrite = false; m.castShadow = false; } });
+  return (ghostCache[k] = o);
+}
+export function showGhost(gh) {
+  if (!marks) return;
+  showMarks(gh);
+  const t = api.tool();
+  if (!gh || !gh.specs || t === 'erase' || t === 'sel') return;
+  const sc = api.scene;
+  for (const sp of gh.specs) {
+    const g = ghostOf(t, t === 'deco' ? sp.kind : ''); if (!g) continue;
+    g.position.set(sp.x - sc.w / 2, sp.z || 0, sp.y - sc.h / 2); g.rotation.set(0, -(sp.a || 0) * Math.PI / 180, 0);
+    marks.add(g);
+  }
+}
