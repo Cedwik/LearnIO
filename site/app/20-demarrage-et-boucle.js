@@ -2,7 +2,7 @@
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
   src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 16000) ? savedProg : progFile('tri');
-  let startErr = (typeof savedScene === 'string' && savedScene.length <= 8000) ? replaceScene(savedScene) : 'aucune';
+  let startErr = (typeof savedScene === 'string' && savedScene.length <= 16000) ? replaceScene(savedScene) : 'aucune';
   if (startErr) { startErr = replaceScene(sceneFile('tri')); }
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
   started = true;
@@ -82,7 +82,7 @@
       if (okStr(m.wmsg, 300) && m.wmsg) wMsg(m.wmsg, m.wbad === 1);
       detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
       try {
-        if (okStr(m.scene, 8000) && m.scene !== toText(scene)) replaceScene(m.scene);
+        if (okStr(m.scene, 16000) && m.scene !== toText(scene)) replaceScene(m.scene);
         if (okStr(m.src, 16000) && m.src !== loadedSrc) {
           if (src.value === loadedSrc || !src.value) { src.value = m.src; compile(false); }
           else { const lm = $('loadMsg'); lm.textContent = 'Le programme a changé dans la fenêtre principale. Vos modifications ici ne sont pas appliquées : « Charger » les enverra.'; lm.className = 'err'; }
@@ -109,7 +109,7 @@
     const io = (i) => i >= 0 && st[ST.IO + i] > 0.5;
     const run = st[0] > 0.5, error = st[1] > 0.5;
     // Défilement des bandes
-    runIo.forEach((d, r) => { if (!d) return; const sp = d.drive ? Math.max(0, Math.min(1, st[ST.IO + d.i] / 16384)) : (io(d.i) ? 1 : 0); if (sp > 0 && !(paused && mode === 'sim')) phase[r] = (phase[r] + 1.2 * sp * dt * (mode === 'sim' ? speed : 0) / 1000) % 1; });
+    Object.keys(runIo).forEach((r) => { const d = runIo[r]; const sp = d.drive ? Math.max(0, Math.min(1, st[ST.IO + d.i] / 16384)) : (io(d.i) ? 1 : 0); if (sp > 0 && !(paused && mode === 'sim')) phase[r] = (phase[r] + 1.2 * sp * dt * (mode === 'sim' ? speed : 0) / 1000) % 1; });
     if (!v3dOn && !DET) render(st);
     if (!DET || document.body.classList.contains('detdesk')) for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }

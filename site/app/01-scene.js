@@ -10,129 +10,160 @@
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
-  // ---------- Modèle de la scène ----------
-  const DIRS = ['E', 'S', 'O', 'N'];
-  const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] };
-  const DLBL = { E: '→ est', S: '↓ sud', O: '← ouest', N: '↑ nord' };
+  // ---------- Modèle de la scène (format 2 : placement libre) ----------
+  // Chaque pièce posée : x, y = centre en mètres (y vers le sud), z = hauteur en mètres, a = angle en degrés (0 est, 90 sud).
+  // Convoyeur droit : len (longueur) ; courbe : x, y = point d'entrée, a = direction d'entrée, r = rayon, sw = angle (+ à droite).
+  // Les anciennes scènes (format 1, en cases) sont traduites par le cœur à l'ouverture.
+  const LEVEL_M = 0.72; // un étage
+  const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] }; // repère d'une pièce dessinée « vers l'est »
   let scene = { w: 12, h: 8, parts: [] };
   let IO = [];           // entrées/sorties données par le cœur
-  let grid = [], sensAt = [], stopAt = [], vfdAt = [], runOf = [], headOf = [], markAt = [], curveAt = [];
   const DECOS = ['barriere', 'rayonnage', 'armoire', 'cone', 'marquage'];
-  // Étage d'un convoyeur (anciennes données : vrai = étage 1).
-  const lvlOf = (p) => (p.up === true ? 1 : Math.max(0, Math.min(3, p.up | 0)));
-  let runIo = []; // par tronçon : { i : entrée/sortie qui donne sa vitesse, drive : vrai si c'est un variateur }
-  let nRuns = 0, phase = [];
+  const BELTS = new Set(['conv', 'courbe']);
+  const POSED = (p) => !!p && p.x != null;
+  let runIo = {}; // par nom de moteur : { i : entrée/sortie qui donne sa vitesse, drive : vrai si c'est un variateur }
+  let phase = {};
+  const R2D = 180 / Math.PI, D2R = Math.PI / 180;
+  const wrapDeg = (a) => { let v = ((a % 360) + 360) % 360; if (v > 180) v -= 360; return Math.abs(v) < 1e-6 ? 0 : v; };
+  // Nombre court pour le texte de la scène : au millimètre, sans zéros inutiles.
+  const fnum = (v) => { const r = Math.round((Number(v) || 0) * 1000) / 1000; return String(Object.is(r, -0) ? 0 : r); };
+  const pose = (p) => fnum(p.x) + ' ' + fnum(p.y) + ' ' + fnum(p.z || 0) + ' ' + fnum(wrapDeg(p.a || 0));
 
   function toText(sc) {
-    const L = ['learnio-scene 1', 'grid ' + sc.w + ' ' + sc.h];
+    const L = ['learnio-scene 2', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
     for (const p of sc.parts) {
-      if (p.t === 'conv') L.push('conv ' + p.x + ' ' + p.y + ' ' + p.d + (p.name ? ' ' + p.name : '') + (p.rol ? ' rouleaux' : '') + (lvlOf(p) === 1 ? ' haut' : lvlOf(p) > 1 ? ' etage' + lvlOf(p) : ''));
-      else if (p.t === 'src') L.push('src ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
-      else if (p.t === 'lift' || p.t === 'turn') L.push(p.t + ' ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
-      else if (p.t === 'light') L.push('light ' + p.x + ' ' + p.y + ' ' + p.name);
-      else if (p.t === 'deco') L.push('deco ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.d);
-      else if (p.t === 'aru') L.push('aru ' + p.name);
-      else if (p.t === 'door') L.push('door ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
-      else if (p.t === 'div') L.push('div ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
-      else if (p.t === 'pal') L.push('pal ' + p.x + ' ' + p.y + ' ' + p.name);
-      else if (p.t === 'bin') L.push('bin ' + p.x + ' ' + p.y);
-      else if (p.t === 'push') L.push('push ' + p.x + ' ' + p.y + ' ' + p.d + ' ' + p.name);
-      else if (p.t === 'sens') L.push('sens ' + p.x + ' ' + p.y + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : '') + (p.lvl && p.lvl !== 'bas' && p.kind !== 'las' ? ' ' + p.lvl : ''));
-      else if (p.t === 'vfd') L.push('vfd ' + p.x + ' ' + p.y + ' ' + p.name + ' ' + (p.ramp || 2000));
-      else if (p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
-      else if (p.t === 'stop') L.push('stop ' + p.x + ' ' + p.y + ' ' + p.name);
-      else if (p.t === 'tank') L.push('tank ' + p.x + ' ' + p.y + ' ' + p.name + (p.prop ? ' prop' : '') + (p.pump ? ' pompe' : '') + (p.conso ? ' conso' : ''));
+      const at = POSED(p) ? p.t + ' ' + pose(p) : '';
+      if (p.t === 'conv') L.push(at + ' ' + p.name + ' long ' + fnum(p.len || 1) + (p.rol ? ' rouleaux' : ''));
+      else if (p.t === 'courbe') L.push(at + ' ' + p.name + ' rayon ' + fnum(p.r || 1) + ' angle ' + fnum(p.sw || 90));
+      else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
+      else if (p.t === 'lift' || p.t === 'turn') L.push(at + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
+      else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
+      else if (p.t === 'deco') L.push(at + ' ' + p.kind);
+      else if (p.t === 'div') L.push(at + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
+      else if (p.t === 'bin') L.push(at);
+      else if (p.t === 'sens') L.push(at + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : '') + (p.lvl && p.lvl !== 'bas' && p.kind !== 'las' ? ' ' + p.lvl : ''));
+      else if (p.t === 'vfd') L.push(at + ' ' + p.name + ' ' + (p.ramp || 2000));
+      else if (p.t === 'tank') L.push(at + ' ' + p.name + (p.prop ? ' prop' : '') + (p.pump ? ' pompe' : '') + (p.conso ? ' conso' : ''));
+      else if (p.t === 'aru' || p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
       else L.push(p.t + ' ' + p.color + ' ' + p.name);
     }
     return L.join('\n') + '\n';
   }
-  // Lit un texte déjà vérifié par le cœur.
+  // Une scène au format 1 (cases) est traduite au format 2 par le cœur. Renvoie [ok, texte ou message].
+  function upgradeScene(text) {
+    const first = String(text || '').split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#') || '';
+    if (!/^learnio-scene\s+1$/.test(first)) return [true, text];
+    return send(X.scene_v2, text);
+  }
+  // Lit un texte au format 2 déjà vérifié par le cœur.
   function fromText(text) {
     const sc = { w: 12, h: 8, parts: [] };
-    const n = (s) => parseInt(s, 10) || 0;
-    const D = (s) => (s === 'W' ? 'O' : s);
-    const U = (s) => String(s).toUpperCase();
+    const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
+    const U = (s) => String(s || '').toUpperCase();
     for (const line of text.split('\n')) {
       const t = line.trim().split(/\s+/);
-      if (!t[0] || t[0][0] === '#') continue;
-      if (t[0] === 'grid') { sc.w = n(t[1]); sc.h = n(t[2]); }
-      else if (t[0] === 'conv') {
-        // Dans l'ordre, comme le cœur : un mot-clé déjà lu redevient un nom (« rouleaux rouleaux »).
-        // up : étage (0 au sol, 1 à 3)
-        const p = { t: 'conv', x: n(t[1]), y: n(t[2]), d: D(t[3]), rol: false, up: 0 };
-        const LV = { haut: 1, etage1: 1, etage2: 2, etage3: 3 };
-        for (const v of t.slice(4)) { if (v === 'rouleaux' && !p.rol) p.rol = true; else if (LV[v] && !p.up) p.up = LV[v]; else if (!p.name) p.name = U(v); }
-        sc.parts.push(p);
-      }
-      else if (t[0] === 'src') {
-        const p = { t: 'src', x: n(t[1]), y: n(t[2]), d: D(t[3]), kind: t[4], size: 'moyen', every: 1000, rand: 0, max: 0 };
-        let i = 5;
-        if (['petit', 'moyen', 'grand', 'varie'].indexOf(t[5]) >= 0) { p.size = t[5]; i = 6; }
-        for (; i < t.length; i += 2) {
-          const k = t[i], v = t[i + 1];
+      if (!t[0] || t[0][0] === '#' || t[0] === 'learnio-scene') continue;
+      if (t[0] === 'sol') { sc.w = f(t[1]); sc.h = f(t[2]); continue; }
+      if (t[0] === 'btn' || t[0] === 'lamp') { sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) }); continue; }
+      if (t[0] === 'pot' || t[0] === 'disp' || t[0] === 'aru') { sc.parts.push({ t: t[0], name: U(t[1]) }); continue; }
+      const p = { t: t[0], x: f(t[1]), y: f(t[2]), z: f(t[3]), a: wrapDeg(f(t[4])) }, o = t.slice(5);
+      if (p.t === 'conv') { p.name = U(o[0]); p.len = f(o[2]) || 1; p.rol = o.indexOf('rouleaux') >= 0; }
+      else if (p.t === 'courbe') { p.name = U(o[0]); p.r = f(o[2]) || 1; p.sw = f(o[4]) || 90; }
+      else if (p.t === 'src') {
+        Object.assign(p, { kind: o[0], size: 'moyen', every: 1000, rand: 0, max: 0 });
+        let i = 1;
+        if (['petit', 'moyen', 'grand', 'varie'].indexOf(o[1]) >= 0) { p.size = o[1]; i = 2; }
+        for (; i < o.length; i += 2) {
+          const k = o[i], v = o[i + 1];
           if (k === 'couleurs') { p.colors = true; i--; continue; }
           if (k === 'cadence') p.every = n(v) || 1000; else if (k === 'hasard') p.rand = n(v); else if (k === 'max') p.max = n(v); else if (k === 'nom' && v && !p.name) p.name = U(v);
         }
-        sc.parts.push(p);
-      }
-      else if (t[0] === 'lift' || t[0] === 'turn') sc.parts.push(Object.assign({ t: t[0], x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) }, t[0] === 'lift' ? { floors: t[5] === 'etages' ? Math.max(2, Math.min(4, n(t[6]))) : 2 } : {}));
-      else if (t[0] === 'light') sc.parts.push({ t: 'light', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
-      else if (t[0] === 'deco') sc.parts.push({ t: 'deco', x: n(t[1]), y: n(t[2]), kind: DECOS.indexOf(t[3]) >= 0 ? t[3] : 'cone', d: D(t[4]) });
-      else if (t[0] === 'aru') sc.parts.push({ t: 'aru', name: U(t[1]) });
-      else if (t[0] === 'door') sc.parts.push({ t: 'door', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
-      else if (t[0] === 'div') sc.parts.push({ t: 'div', x: n(t[1]), y: n(t[2]), name: U(t[3]), side: t[4] === 'gauche' ? 'gauche' : 'droite' });
-      else if (t[0] === 'pal') sc.parts.push({ t: 'pal', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
-      else if (t[0] === 'bin') sc.parts.push({ t: 'bin', x: n(t[1]), y: n(t[2]) });
-      else if (t[0] === 'push') sc.parts.push({ t: 'push', x: n(t[1]), y: n(t[2]), d: D(t[3]), name: U(t[4]) });
-      else if (t[0] === 'sens') sc.parts.push({ t: 'sens', x: n(t[1]), y: n(t[2]), kind: t[3], name: U(t[4]), nf: t.slice(5).indexOf('nf') >= 0, lvl: t.slice(5).indexOf('haut') >= 0 ? 'haut' : t.slice(5).indexOf('milieu') >= 0 ? 'milieu' : 'bas' });
-      else if (t[0] === 'vfd') sc.parts.push({ t: 'vfd', x: n(t[1]), y: n(t[2]), name: U(t[3]), ramp: n(t[4]) || 2000 });
-      else if (t[0] === 'pot' || t[0] === 'disp') sc.parts.push({ t: t[0], name: U(t[1]) });
-      else if (t[0] === 'stop') sc.parts.push({ t: 'stop', x: n(t[1]), y: n(t[2]), name: U(t[3]) });
-      else if (t[0] === 'tank') { const o = t.slice(4); sc.parts.push({ t: 'tank', x: n(t[1]), y: n(t[2]), name: U(t[3]), prop: o.indexOf('prop') >= 0, pump: o.indexOf('pompe') >= 0, conso: o.indexOf('conso') >= 0 }); }
-      else if (t[0] === 'btn' || t[0] === 'lamp') sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) });
+      } else if (p.t === 'lift' || p.t === 'turn') { p.name = U(o[0]); if (p.t === 'lift') p.floors = o[1] === 'etages' ? Math.max(2, Math.min(4, n(o[2]))) : 2; }
+      else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') p.name = U(o[0]);
+      else if (p.t === 'deco') p.kind = DECOS.indexOf(o[0]) >= 0 ? o[0] : 'cone';
+      else if (p.t === 'div') { p.name = U(o[0]); p.side = o[1] === 'gauche' ? 'gauche' : 'droite'; }
+      else if (p.t === 'sens') { p.kind = o[0]; p.name = U(o[1]); const r = o.slice(2); p.nf = r.indexOf('nf') >= 0; p.lvl = r.indexOf('haut') >= 0 ? 'haut' : r.indexOf('milieu') >= 0 ? 'milieu' : 'bas'; }
+      else if (p.t === 'vfd') { p.name = U(o[0]); p.ramp = n(o[1]) || 2000; }
+      else if (p.t === 'tank') { p.name = U(o[0]); p.prop = o.indexOf('prop') >= 0; p.pump = o.indexOf('pompe') >= 0; p.conso = o.indexOf('conso') >= 0; }
+      else if (p.t !== 'bin') continue;
+      sc.parts.push(p);
     }
     return sc;
   }
+
+  // ---------- Géométrie (pour l'affichage et la main ; le cœur décide de ce qui est permis) ----------
+  // Point (x, y) dans le repère d'une pièce : [le long, sur le côté (+ à droite)].
+  function localOf(p, x, y) { const c = Math.cos((p.a || 0) * D2R), s = Math.sin((p.a || 0) * D2R), dx = x - p.x, dy = y - p.y; return [dx * c + dy * s, -dx * s + dy * c]; }
+  function worldOf(p, a, l) { const c = Math.cos((p.a || 0) * D2R), s = Math.sin((p.a || 0) * D2R); return [p.x + a * c - l * s, p.y + a * s + l * c]; }
+  // Courbe : centre, rayon, angle de départ (vu du centre) et balayage, en radians.
+  function curveGeo(p) {
+    const a = (p.a || 0) * D2R, sw = (p.sw || 90) * D2R, sg = sw >= 0 ? 1 : -1, r = p.r || 1;
+    const cx = p.x - sg * r * Math.sin(a), cy = p.y + sg * r * Math.cos(a);
+    return { cx, cy, r, sw, sg, phi0: a - sg * Math.PI / 2 };
+  }
+  // Point de la courbe à la fraction t (0 entrée, 1 sortie), décalé de l vers l'extérieur du virage.
+  function curvePt2(g, t, l) { const ph = g.phi0 + t * g.sw, rr = g.r + (l || 0); return [g.cx + rr * Math.cos(ph), g.cy + rr * Math.sin(ph)]; }
+  // Fraction t et décalage d'un point sur la courbe, ou null s'il est en dehors.
+  function onCurve(p, x, y) {
+    const g = curveGeo(p), d = Math.hypot(x - g.cx, y - g.cy);
+    if (Math.abs(d - g.r) > 0.5) return null;
+    let da = Math.atan2(y - g.cy, x - g.cx) - g.phi0;
+    while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    if (g.sg < 0) da = -da;
+    if (da < -0.02 && Math.abs(g.sw) < 2 * Math.PI - 0.1) { if (da + 2 * Math.PI <= Math.abs(g.sw)) da += 2 * Math.PI; else return null; }
+    const t = da / Math.abs(g.sw);
+    return t < -0.01 || t > 1.01 ? null : { t: Math.max(0, Math.min(1, t)), l: d - g.r };
+  }
+  const OVER = new Set(['sens', 'stop', 'vfd', 'div']); // pièces posées sur un convoyeur
+  const isMark = (p) => !!p && p.t === 'deco' && p.kind === 'marquage'; // marquage au sol : peut passer sous une pièce
+  // La pièce couvre-t-elle le point (x, y) ?
+  function covers(p, x, y) {
+    if (!POSED(p)) return false;
+    if (p.t === 'courbe') return !!onCurve(p, x, y);
+    const [a, l] = localOf(p, x, y);
+    if (p.t === 'conv') return Math.abs(a) <= (p.len || 1) / 2 && Math.abs(l) <= 0.5;
+    if (OVER.has(p.t)) return Math.abs(a) <= 0.3 && Math.abs(l) <= 0.5;
+    return Math.abs(a) <= 0.5 && Math.abs(l) <= 0.5;
+  }
+  // Pièces sous le point, de la plus visible à la moins visible : capteurs et butées, puis le plus haut, puis le marquage.
+  function hitsAt(x, y) {
+    const rank = (p) => (OVER.has(p.t) ? 3 : isMark(p) ? 0 : 1);
+    return scene.parts.map((p, i) => i).filter((i) => covers(scene.parts[i], x, y))
+      .sort((i, j) => rank(scene.parts[j]) - rank(scene.parts[i]) || (scene.parts[j].z || 0) - (scene.parts[i].z || 0));
+  }
+  // Bande sous le point : la pièce, le point ramené sur la ligne du milieu, la direction de la bande (degrés) et sa hauteur.
+  function beltAt(x, y, alsoMach) {
+    let best = null;
+    scene.parts.forEach((p, i) => {
+      if (!POSED(p)) return;
+      if (p.t === 'conv' && covers(p, x, y)) { const [a] = localOf(p, x, y), w = worldOf(p, a, 0); if (!best || (p.z || 0) > best.z) best = { i, p, x: w[0], y: w[1], ang: p.a || 0, z: p.z || 0 }; }
+      else if (p.t === 'courbe') { const o = onCurve(p, x, y); if (o) { const g = curveGeo(p), w = curvePt2(g, o.t, 0), ph = g.phi0 + o.t * g.sw; if (!best || (p.z || 0) > best.z) best = { i, p, x: w[0], y: w[1], ang: wrapDeg(ph * R2D + g.sg * 90), z: p.z || 0, curve: true }; } }
+      else if (alsoMach && (p.t === 'lift' || p.t === 'turn') && covers(p, x, y)) { if (!best || (p.z || 0) >= best.z) best = { i, p, x: p.x, y: p.y, ang: p.a || 0, z: p.z || 0, mach: true }; }
+    });
+    return best;
+  }
+  // Bouts de bande (pour continuer une ligne) : position, direction de sortie, hauteur et moteur.
+  function beltEnds() {
+    const out = [];
+    scene.parts.forEach((p) => {
+      if (p.t === 'conv') { const L = (p.len || 1) / 2, e = worldOf(p, L, 0), s = worldOf(p, -L, 0); out.push({ x: e[0], y: e[1], a: p.a || 0, z: p.z || 0, name: p.name, end: true }, { x: s[0], y: s[1], a: wrapDeg((p.a || 0) + 180), z: p.z || 0, name: p.name, end: false }); }
+      else if (p.t === 'courbe') { const g = curveGeo(p), e = curvePt2(g, 1, 0); out.push({ x: e[0], y: e[1], a: wrapDeg((p.a || 0) + (p.sw || 90)), z: p.z || 0, name: p.name, end: true }); }
+    });
+    return out;
+  }
   function indexScene() {
-    const { w, h, parts } = scene, N = w * h;
-    grid = new Array(N).fill(-1); sensAt = Array.from({ length: N }, () => []); stopAt = new Array(N).fill(-1); vfdAt = new Array(N).fill(-1);
-    runOf = new Array(N).fill(-1); headOf = new Array(N).fill(-1); markAt = new Array(N).fill(-1); curveAt = new Array(N).fill(0);
-    parts.forEach((p, i) => {
-      if (p.x == null) return;
-      const g = p.y * w + p.x;
-      if (p.t === 'sens') sensAt[g].push(i); else if (p.t === 'stop' || p.t === 'div') stopAt[g] = i; /* butée ou aiguillage : un seul par case */ else if (p.t === 'vfd') vfdAt[g] = i;
-      else if (p.t === 'deco' && p.kind === 'marquage') markAt[g] = i; else grid[g] = i;
-    });
-    const beltAt = (x, y, d, up) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 && parts[grid[y * w + x]].t === 'conv' && parts[grid[y * w + x]].d === d && lvlOf(parts[grid[y * w + x]]) === lvlOf({ up });
-    const partAt = (x, y) => (x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] >= 0 ? parts[grid[y * w + x]] : null);
-    // Virages, comme le cœur : rien derrière qui pousse tout droit, et un seul convoyeur sur le côté qui pointe vers la case.
-    // curveAt : +1 ou -1, côté d'où arrivent les caisses (repère de la case : l = -ox·dy + oy·dx).
-    parts.forEach((p) => {
-      if (p.t !== 'conv') return;
-      const v = DV[p.d], b = partAt(p.x - v[0], p.y - v[1]);
-      if (b && ((b.t === 'conv' && b.d === p.d && lvlOf(b) === lvlOf(p)) || b.t === 'lift' || b.t === 'turn' || b.t === 'src')) return;
-      let side = 0, feeds = 0;
-      for (const s of [1, -1]) {
-        const nx = p.x - v[1] * s, ny = p.y + v[0] * s, q = partAt(nx, ny);
-        if (q && q.t === 'conv' && lvlOf(q) === lvlOf(p) && nx + DV[q.d][0] === p.x && ny + DV[q.d][1] === p.y) { feeds++; side = s; }
-      }
-      if (feeds === 1) curveAt[p.y * w + p.x] = side;
-    });
-    nRuns = 0;
-    parts.forEach((p, i) => {
-      if (p.t !== 'conv') return;
-      const v = DV[p.d];
-      if (beltAt(p.x - v[0], p.y - v[1], p.d, p.up)) return;
-      let x = p.x, y = p.y;
-      while (beltAt(x, y, p.d, p.up)) { runOf[y * w + x] = nRuns; headOf[y * w + x] = i; x += v[0]; y += v[1]; }
-      nRuns++;
-    });
-    if (phase.length !== nRuns) phase = new Array(nRuns).fill(0);
-    runIo = new Array(nRuns).fill(null);
+    const parts = scene.parts;
+    runIo = {};
+    IO.forEach((d, i) => { if (d.kind === 'motor') runIo[d.name] = { i, drive: false }; });
+    // Variateur : il entraîne le moteur de la bande sur laquelle il est posé
     IO.forEach((d, i) => {
-      const pt = parts[d.part];
-      if ((d.kind === 'motor' || d.kind === 'dvit') && pt && pt.x != null) { const r = runOf[pt.y * w + pt.x]; if (r >= 0) runIo[r] = { i, drive: d.kind === 'dvit' }; }
+      const v = parts[d.part];
+      if (d.kind !== 'dvit' || !v || !POSED(v)) return;
+      const b = beltAt(v.x, v.y);
+      if (b && b.p.name) runIo[b.p.name] = { i, drive: true };
     });
+    for (const k of Object.keys(phase)) if (!runIo[k]) delete phase[k];
+    for (const k of Object.keys(runIo)) if (phase[k] == null) phase[k] = 0;
   }
   const ioIndex = (name) => IO.findIndex((d) => d.name === name);
 
@@ -158,15 +189,13 @@
     if (!ok) return msg;
     X.io_dump();
     IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10), int: f[4] === 'W' }; });
-    scene.parts.forEach((p) => { if (p.t === 'conv') delete p.name; });
-    IO.forEach((d) => { if (d.kind === 'motor' && scene.parts[d.part]) scene.parts[d.part].name = d.name; });
     indexScene(); layout(); buildTables(); buildDesk(); buildSrcPanel(); buildDeskList(); refreshInspector(); endFault('');
     // Le cœur oublie les objectifs à chaque changement de scène : on les lui redonne, ou l'exercice s'arrête.
     if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
     wireKey = '';
     const text = toText(scene);
     $('sceneText').value = text; store.set(K_SCENE, text);
-    $('gridW').value = String(scene.w); $('gridH').value = String(scene.h);
+    $('gridW').value = fnum(scene.w); $('gridH').value = fnum(scene.h);
     const [pok, pmsg] = compile(false);
     if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);
     return null;
@@ -210,14 +239,17 @@
     });
     saveLad(); saveGraf();
   }
-  const ioOfPart = (i) => IO.filter((d) => d.part === i).map((d) => d.name);
+  // Signaux d'une pièce ; pour une bande, ceux de son moteur (partagé par toutes les bandes du même nom).
+  const ioOfPart = (i) => { const p = scene.parts[i]; return p && BELTS.has(p.t) ? IO.filter((d) => d.name === p.name).map((d) => d.name) : IO.filter((d) => d.part === i).map((d) => d.name); };
   // Renomme la pièce n° i (et ses entrées/sorties dérivées : V1_RENTRE, VF1_CMD...) partout.
   function renamePart(i, raw, say) {
     const target = scene.parts[i], v = String(raw || '').trim().toUpperCase();
     if (!target || !v || v === target.name) return false;
     const before = ioOfPart(i), prog0 = src.value, snap = snapAll(toText(scene));
     const progWasOk = progOk;
-    if (!edit(() => { target.name = v; })) { say(lastEditErr, true); return false; }
+    const old = target.name;
+    // Une bande : toutes les bandes du même moteur changent de nom ensemble.
+    if (!edit(() => { if (BELTS.has(target.t)) scene.parts.forEach((q) => { if (BELTS.has(q.t) && q.name === old) q.name = v; }); else target.name = v; })) { say(lastEditErr, true); return false; }
     undo.pop(); // remplacé par une entrée qui garde aussi le programme
     const after = ioOfPart(i), pairs = before.map((a, k) => [a, after[k]]).filter((pr) => pr[1] && pr[0] !== pr[1]);
     if (pairs.length) {

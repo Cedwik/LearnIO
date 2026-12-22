@@ -7,7 +7,7 @@
   function cleanSave(o) {
     if (!o || typeof o !== 'object') return null;
     const n = okName(o.nom), s = o.scene, p = o.programme;
-    if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 8000 || p.length > 16000) return null;
+    if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > 16000) return null;
     if (!/^\s*learnio-scene 1\b/.test(s)) return null;
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
     return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables && typeof o.tables === 'object' && Array.isArray(o.tables.tables) ? cleanWatch(o.tables) : null };

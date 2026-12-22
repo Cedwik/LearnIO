@@ -1,37 +1,40 @@
   // ---------- Vue 3D ----------
   // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
   const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
-    // Avancée de la bande d'une case, en cases (0 à 1), la même que la vue 2D : elle suit le moteur ou le variateur.
-    beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
-    // Virage : +1 ou -1 (côté d'où arrivent les caisses), 0 pour une case droite. Même règle que le cœur.
-    curve: (x, y) => curveAt[y * scene.w + x] || 0,
-    grid: () => showGrid,
-    // Modifier en 3D : la vue 3D vise une case, le site applique l'outil avec les mêmes règles qu'en 2D.
-    editing: () => mode === 'edit', tool: () => tool, paints: () => paints(), preview: (c) => preview(c), selected: () => selection(),
-    tap: (c, dragging, from) => { applyTool(c, dragging, from); return true; },
-    // Glisser avec « Sélection » : la sélection si la case en fait partie, sinon la pièce de la case (elle devient la sélection).
-    grabAt: (c) => {
-      const cur = selection();
-      if (cur.some((i) => scene.parts[i].x === c.x && scene.parts[i].y === c.y)) return withRiders(cur);
-      const g = c.y * scene.w + c.x, i = grid[g] >= 0 ? grid[g] : [stopAt[g], vfdAt[g], markAt[g]].concat(sensAt[g]).find((k) => k >= 0);
-      if (i == null || i < 0) return null;
-      setSelection([i]); return withRiders([i]);
+    // Avancée de la bande d'un moteur, en mètres (modulo 1), la même que la vue 2D : elle suit le moteur ou le variateur.
+    beltPhase: (name) => phase[name] || 0,
+    grid: () => showGrid, curveGeo, worldOf, beltAt,
+    // Modifier en 3D : la vue 3D donne un point du sol (en mètres), le site applique l'outil avec les mêmes règles qu'en 2D.
+    editing: () => mode === 'edit', tool: () => tool, selected: () => selection(), snap: () => ({ len: snapLen, ang: snapAng }),
+    hover: (pt) => { setGhost(pt); return ghost; },
+    tap: (pt) => { applyTool(pt); return true; },
+    // Glisser pour tracer un convoyeur : début, puis fin.
+    convStart: (pt) => { const e = nearEnd(pt, true); convFrom = { p: e ? { x: e.x, y: e.y } : { x: snapV(pt.x), y: snapV(pt.y) }, end: e }; },
+    convTo: (pt) => { if (convFrom) setGhost(convFrom.p, pt); return ghost; },
+    convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
+    pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
+    // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
+    centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },
+    transform: (dx, dy, dz, da) => {
+      const base = selection(); if (!base.length) return false;
+      const list = withRiders(base), [cx, cy] = centerOf(base), plan = planOf(list, dx, dy, da, cx, cy);
+      if (dz) plan.specs.forEach((sp) => { sp.z = Math.max(0, Math.min(4, Math.round(((sp.z || 0) + dz) * 1000) / 1000)); });
+      if (dz) { const set = new Set(list), err = checkParts(scene.parts.map((p, i) => (set.has(i) ? plan.specs[list.indexOf(i)] : p))); plan.ok = !err; plan.err = err; }
+      return applyPlan(list, plan, base);
     },
-    movePlan: (list, dx, dy) => { const pl = movePlan(list, dx, dy); return { ok: pl.ok, cells: pl.specs.map((sp) => [sp.x, sp.y]) }; },
-    move: (list, dx, dy) => doMove(list, dx, dy),
     // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
     describe: (i) => {
       const p = scene.parts[i];
-      if (!p || p.x == null) return null;
+      if (!POSED(p)) return null;
       const st = state(), rows = [];
       IO.forEach((d, k) => {
-        if (d.part !== i) return;
+        if (BELTS.has(p.t) ? d.name !== p.name : d.part !== i) return;
         const v = st[ST.IO + k];
         rows.push({ name: d.name, dir: d.input ? 'entrée' : 'sortie', val: d.int ? String(Math.round(v)) : (v > 0.5 ? '1' : '0'), on: !d.int && v > 0.5, txt: KIND_TXT[d.kind] || '' });
       });
-      const nm = p.name || (rows[0] && p.t !== 'conv' ? rows[0].name.replace(/_.*$/, '') : '');
-      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'Case ' + (p.x + 1) + ', ' + (p.y + 1) + (lvlOf(p) ? ', étage ' + lvlOf(p) : ''), rows,
-        none: p.t === 'conv' ? 'Pas de signal : cette case est entraînée par le moteur du début du tronçon.' : 'Pas de signal pour l\'automate.' };
+      const nm = p.name || (rows[0] && !BELTS.has(p.t) ? rows[0].name.replace(/_.*$/, '') : '');
+      return { title: (TYPE_TXT[p.t] || 'Pièce') + (nm ? ' ' + nm : ''), where: 'x ' + fnum(p.x).replace('.', ',') + ' m, y ' + fnum(p.y).replace('.', ',') + ' m' + (p.z ? ', hauteur ' + fnum(p.z).replace('.', ',') + ' m' : '') + ', ' + fnum(p.a || 0) + '°', rows,
+        none: BELTS.has(p.t) ? 'Pas de signal : cette bande est entraînée par un variateur.' : 'Pas de signal pour l\'automate.' };
     } };
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
   async function set3d(on) {
@@ -71,13 +74,12 @@
 
   const pts = new Map();
   let g = null; // geste en cours
-  const one = (p, moved) => ({ kind: 'one', x0: p[0], y0: p[1], px0: cam.px, py0: cam.py, moved, fresh: !moved, painting: false, cell: null, last: null });
+  const one = (p, moved) => ({ kind: 'one', x0: p[0], y0: p[1], px0: cam.px, py0: cam.py, moved, fresh: !moved, pt: null });
   function two() {
     const [a, b] = [...pts.values()];
     return { kind: 'two', d0: Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1])), a0: Math.atan2(b[1] - a[1], b[0] - a[0]),
       mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, zoom0: cam.zoom, px0: cam.px, py0: cam.py, ang0: cam.ang };
   }
-  const paints = () => mode === 'edit' && (tool === 'conv' || tool === 'erase');
   cv.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     try { cv.setPointerCapture(ev.pointerId); } catch (x) { /* sans capture */ }
@@ -86,24 +88,21 @@
       g = one(local(ev), false);
       // Clic droit ou molette enfoncée : déplacer la vue, quel que soit l'outil.
       if (ev.pointerType === 'mouse' && ev.button !== 0) { g.pan = true; return; }
-      if (mode === 'edit') {
-        g.cell = cellAt(ev);
-        if (tool === 'sel') { // Sélection : glisser une pièce la déplace, glisser sur le sol trace un cadre
-          const c = g.cell, cur = selection();
-          if (!c) g.pan = true;
-          else if (cur.some((i) => scene.parts[i].x === c.x && scene.parts[i].y === c.y)) g.grab = { from: c, list: withRiders(cur) };
-          else if (scene.parts.some((p) => p.x === c.x && p.y === c.y)) g.grab = { from: c, list: null };
-          else rectSel = { a: c, b: null };
-        }
-        if (places() && ev.pointerType !== 'mouse') setGhost(g.cell); // au doigt : l'aperçu apparaît sous le doigt
-        // À la souris, l'outil agit tout de suite. Au doigt, on attend de savoir si c'est un toucher ou un geste à deux doigts.
-        if (ev.pointerType === 'mouse' && tool !== 'sel' && tool !== 'move' && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
-      }
-    } else if (pts.size === 2) { g = two(); moveDrag = null; rectSel = null; if (ev.pointerType !== 'mouse') setGhost(null); }
+      if (mode !== 'edit') return;
+      const pt = g.pt = worldAt(ev);
+      if (tool === 'sel') { // Sélection : glisser une pièce la déplace, glisser sur le sol trace un cadre
+        const here = pt ? hitsAt(pt.x, pt.y) : [], cur = selection();
+        if (!pt) g.pan = true;
+        else if (here.some((i) => cur.indexOf(i) >= 0)) g.grab = { from: pt, list: withRiders(cur), keep: cur };
+        else if (here.length) g.grab = { from: pt, list: null, hit: here[0] };
+        else rectSel = { a: pt, b: null };
+      } else if (tool === 'conv' && pt) { api3d.convStart(pt); setGhost(convFrom.p, pt); }
+      else if (places() && ev.pointerType !== 'mouse') setGhost(pt); // au doigt : l'aperçu apparaît sous le doigt
+    } else if (pts.size === 2) { g = two(); moveDrag = null; rectSel = null; convFrom = null; if (ev.pointerType !== 'mouse') ghost = null; }
   });
   // À la souris : l'aperçu suit le pointeur, sans cliquer.
-  cv.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) setGhost(places() ? cellAt(ev) : null); });
-  cv.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') setGhost(null); });
+  cv.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) setGhost(places() ? worldAt(ev) : null); });
+  cv.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) ghost = null; });
   cv.addEventListener('pointermove', (ev) => {
     if (!pts.has(ev.pointerId) || !g) return;
     const p = local(ev); pts.set(ev.pointerId, p);
@@ -114,52 +113,41 @@
       const nz = Math.min(5, Math.max(1, g.zoom0 * d / g.d0)), k = nz / g.zoom0;
       cam.zoom = nz; cam.px = mx - (g.mx - g.px0) * k; cam.py = my - (g.my - g.py0) * k; clampCam();
       let da = ang - g.a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
-      if (cam.flat) { if (Math.abs(da) > 0.55) { rotateView(da > 0 ? 1 : -1); g = two(); } } // à plat : un quart de tour par torsion des doigts
-      else { cam.ang = g.ang0 + da; fitView(); viewInfo(); } // penchée : on tourne en continu
+      if (Math.abs(da) > 0.55) { rotateView(da > 0 ? 1 : -1); g = two(); } // un quart de tour par torsion des doigts
     } else if (g.kind === 'one') {
       const dx = p[0] - g.x0, dy = p[1] - g.y0;
       if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
       if (g.pan) { if (g.moved) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); } return; }
       if (mode === 'edit' && tool === 'sel' && g.fresh && g.moved) {
-        const c = cellAt(ev);
+        const pt = worldAt(ev);
         if (g.grab) {
-          if (!g.grab.list) { // on attrape une pièce non sélectionnée : la pièce au sol de préférence
-            const here = scene.parts.map((q, i) => i).filter((i) => scene.parts[i].x === g.grab.from.x && scene.parts[i].y === g.grab.from.y);
-            const f = here.find((i) => !OVER.has(scene.parts[i].t));
-            setSelection([f != null ? f : here[0]]); g.grab.list = withRiders(selection());
-          }
-          if (c) { const ddx = c.x - g.grab.from.x, ddy = c.y - g.grab.from.y; moveDrag = { list: g.grab.list, dx: ddx, dy: ddy, plan: movePlan(g.grab.list, ddx, ddy) }; }
-        } else if (rectSel && c) rectSel.b = c;
+          if (!g.grab.list) { setSelection([g.grab.hit]); g.grab.keep = [g.grab.hit]; g.grab.list = withRiders([g.grab.hit]); }
+          if (pt) { const mx2 = snapV(pt.x - g.grab.from.x), my2 = snapV(pt.y - g.grab.from.y); if (!moveDrag || moveDrag.dx !== mx2 || moveDrag.dy !== my2) moveDrag = { list: g.grab.list, keep: g.grab.keep, dx: mx2, dy: my2, plan: mx2 || my2 ? movePlan(g.grab.list, mx2, my2) : null }; }
+        } else if (rectSel && pt) rectSel.b = pt;
         return;
       }
-      if (places() && !paints() && g.fresh && pts.size === 1) { // au doigt : glisser déplace l'aperçu, lâcher pose la pièce
-        const c = cellAt(ev); if (c) { g.cell = c; setGhost(c); }
-      } else if (paints()) {
-        if (!g.painting && g.moved && g.cell) { applyTool(g.cell, false, null); g.painting = true; g.last = g.cell; }
-        if (g.painting) { const c = cellAt(ev); if (c && !(g.last && c.x === g.last.x && c.y === g.last.y)) { applyTool(c, true, g.last); g.last = c; } }
-      } else if (g.moved && mode === 'sim' && !cam.flat && g.fresh) { orbit(p[0] - (g.lx == null ? g.x0 : g.lx), p[1] - (g.ly == null ? g.y0 : g.ly)); g.lx = p[0]; g.ly = p[1]; } // un doigt : tourner autour
-      else if (g.moved && (mode === 'sim' || tool === 'move' || (tool === 'sel' && !g.fresh))) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
+      if (mode === 'edit' && tool === 'conv' && convFrom && g.fresh) { const pt = worldAt(ev); if (pt) { g.pt = pt; setGhost(convFrom.p, pt); } return; }
+      if (places() && g.fresh && pts.size === 1 && ev.pointerType !== 'mouse') { const pt = worldAt(ev); if (pt) { g.pt = pt; setGhost(pt); } } // au doigt : glisser déplace l'aperçu, lâcher pose la pièce
+      else if (g.moved && (mode === 'sim' || tool === 'move' || !g.fresh)) { cam.px = g.px0 + dx; cam.py = g.py0 + dy; clampCam(); }
     }
   });
   function release(ev) {
     if (!pts.has(ev.pointerId)) return;
     pts.delete(ev.pointerId);
     if (!g) return;
-    if (g.kind === 'one' && mode === 'edit' && tool === 'sel' && g.fresh && !g.pan) {
-      if (ev.type === 'pointerup') {
-        if (moveDrag && (moveDrag.dx || moveDrag.dy)) doMove(moveDrag.list, moveDrag.dx, moveDrag.dy);
-        else if (g.grab && !g.moved) applyTool(g.cell, false, null); // toucher : choisir la pièce (plusieurs sur la case : chacune son tour)
+    const up = ev.type === 'pointerup';
+    if (g.kind === 'one' && mode === 'edit' && g.fresh && !g.pan && up) {
+      const pt = worldAt(ev) || g.pt;
+      if (tool === 'sel') {
+        if (moveDrag && (moveDrag.dx || moveDrag.dy)) doMove(moveDrag.list, moveDrag.dx, moveDrag.dy, moveDrag.keep);
+        else if (g.grab && !g.moved) applyTool(g.pt); // toucher : choisir la pièce (plusieurs au même endroit : chacune son tour)
         else if (rectSel && rectSel.b && g.moved) selectRect(rectSel.a, rectSel.b);
         else if (rectSel && !g.moved) { setSelection([]); edMsg(''); }
-      }
-      moveDrag = null; rectSel = null;
-      if (pts.size === 0) g = null; else if (pts.size === 1) g = one([...pts.values()][0], true);
-      return;
+      } else if (tool === 'conv' && convFrom) { api3d.convEnd(g.moved ? pt : null); }
+      else if (places() && pt && (!g.moved || ev.pointerType !== 'mouse')) applyTool(pt);
     }
-    // Un simple toucher (sans glisser) : l'outil agit sur la case.
-    const dragPlace = places() && !paints() && g.fresh && ev.pointerType !== 'mouse';
-    if (g.kind === 'one' && !g.pan && ev.type === 'pointerup' && mode === 'edit' && (!g.moved || dragPlace) && !g.painting && g.cell) applyTool(g.cell, false, null);
-    if (ev.pointerType !== 'mouse') setGhost(null); else if (places() && ev.type === 'pointerup') setGhost(cellAt(ev));
+    moveDrag = null; rectSel = null; if (tool === 'conv') convFrom = null;
+    if (ev.pointerType !== 'mouse') ghost = null; else if (places() && up) setGhost(worldAt(ev));
     if (pts.size === 0) g = null;
     else if (pts.size === 1) g = one([...pts.values()][0], true);
   }
@@ -202,21 +190,20 @@
     if (mode !== 'edit' || (!list.length && !clip)) { box.hidden = true; return; }
     box.hidden = false;
     $('selPaste').hidden = !clip; $('selCopy').hidden = $('selDup').hidden = $('inspDel').hidden = !list.length;
-    $('inspRot').hidden = !list.some((i) => scene.parts[i].d);
+    $('inspRot').hidden = !list.length;
     for (const id of ['inspNameRow', 'inspKindRow', 'inspLvlRow', 'inspNfRow']) $(id).hidden = true;
     $('inspNote').textContent = ''; $('inspExtra').textContent = '';
     if (!list.length) { $('inspType').textContent = 'Presse-papiers : ' + clip.length + (clip.length > 1 ? ' pièces' : ' pièce'); return; }
     if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
-    const g = p.y * scene.w + p.x;
     let type = TYPE_TXT[p.t] || '';
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
     if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'col' ? 'Capteur de couleur' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
-    $('inspType').textContent = type + (p.name ? ' ' + p.name : '') + (p.d ? ' · ' + DLBL[p.d] : '');
-    const named = (p.t === 'conv' && !!(scene.parts[headOf[g]] || {}).name) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
+    $('inspType').textContent = type + (p.name ? ' ' + p.name : '');
+    const named = BELTS.has(p.t) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
     if (named) {
-      $('inspName').value = p.t === 'conv' ? (scene.parts[headOf[g]] || {}).name || '' : p.name;
-      $('inspNameRow').firstChild.textContent = p.t === 'conv' ? 'Nom du moteur (tout le tronçon)' : 'Nom dans le programme';
+      $('inspName').value = p.name;
+      $('inspNameRow').firstChild.textContent = BELTS.has(p.t) ? 'Moteur (toutes les bandes de ce nom)' : 'Nom dans le programme';
     }
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
       : p.t === 'sens' && !meas ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
@@ -242,10 +229,36 @@
     // Réglages propres à certaines pièces
     const ex = $('inspExtra');
     const chipRow2 = (label, opts2, cur, pick) => { const r = mk('div', 'row'), c = mk('div', 'chips'); r.append(mk('span', 'lbl', label), c); chips(c, opts2, cur, pick); ex.appendChild(r); return r; };
+    // Position et angle, au clavier (comme en CAO) ; les pièces posées dessus suivent.
+    const numRow = (label, fields) => {
+      const r = mk('div', 'row poserow'); r.appendChild(mk('span', 'lbl', label));
+      fields.forEach(([key, lbl, val, min, max, step, apply]) => {
+        const l = mk('label', 'num'), inp = mk('input', 'mono'); inp.type = 'number'; inp.step = String(step); inp.min = String(min); inp.max = String(max); inp.value = fnum(val); inp.dataset.k = key; inp.inputMode = 'decimal';
+        l.append(mk('span', null, lbl), inp);
+        inp.addEventListener('change', () => {
+          const v = parseFloat(String(inp.value).replace(',', '.'));
+          if (!Number.isFinite(v) || v < min || v > max) { inp.value = fnum(val); edMsg(lbl + ' : de ' + fnum(min) + ' à ' + fnum(max) + '.', true); return; }
+          apply(Math.round(v * 1000) / 1000); refreshInspector();
+        });
+        r.appendChild(l);
+      });
+      ex.appendChild(r);
+    };
+    const over = OVER.has(p.t), move = (dx, dy, dz, da) => api3d.transform(dx, dy, dz, da);
+    numRow(p.t === 'courbe' ? 'Entrée' : 'Position', [['x', 'X (m)', p.x, 0, scene.w, 0.05, (v) => move(v - p.x, 0, 0, 0)], ['y', 'Y (m)', p.y, 0, scene.h, 0.05, (v) => move(0, v - p.y, 0, 0)]]
+      .concat(over ? [] : [['z', 'Hauteur (m)', p.z || 0, 0, 4, 0.01, (v) => move(0, 0, v - (p.z || 0), 0)], ['a', 'Angle (°)', p.a || 0, -360, 360, 1, (v) => move(0, 0, 0, wrapDeg(v - (p.a || 0)))]]));
     if (p.t === 'conv') {
+      // La longueur change par le bout : le début reste en place
+      numRow('Taille', [['len', 'Longueur (m)', p.len || 1, 0.5, 20, 0.05, (v) => { const s0 = worldOf(p, -(p.len || 1) / 2, 0); edit(() => { p.len = v; p.x = Math.round((s0[0] + Math.cos((p.a || 0) * D2R) * v / 2) * 1000) / 1000; p.y = Math.round((s0[1] + Math.sin((p.a || 0) * D2R) * v / 2) * 1000) / 1000; }); }]]);
       chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
-      chipRow2('Hauteur', [['0', 'Au sol'], ['1', 'Étage 1'], ['2', 'Étage 2'], ['3', 'Étage 3']], String(lvlOf(p)), (v) => edit(() => { p.up = parseInt(v, 10) || 0; }) && refreshInspector());
-    } else if (p.t === 'lift') {
+    } else if (p.t === 'courbe') {
+      numRow('Virage', [['r', 'Rayon (m)', p.r || 1, 0.5, 5, 0.05, (v) => edit(() => { p.r = v; })], ['sw', 'Angle (°, + à droite)', p.sw || 90, -180, 180, 5, (v) => { if (Math.abs(v) < 5) { edMsg('Angle du virage : au moins 5°.', true); return; } edit(() => { p.sw = v; }); }]]);
+    }
+    if (BELTS.has(p.t)) {
+      const lv = Math.round((p.z || 0) / LEVEL_M * 100) / 100;
+      chipRow2('Étage', [['0', 'Au sol'], ['1', 'Étage 1'], ['2', 'Étage 2'], ['3', 'Étage 3']], String(lv), (v) => move(0, 0, (parseInt(v, 10) || 0) * LEVEL_M - (p.z || 0), 0) && refreshInspector());
+    }
+    if (p.t === 'lift') {
       chipRow2('Étages', [['2', '2 (sol et étage 1)'], ['3', '3'], ['4', '4']], String(p.floors || 2), (v) => edit(() => { p.floors = parseInt(v, 10) || 2; }) && refreshInspector());
     } else if (p.t === 'div') {
       chipRow2('Sortie', [['gauche', 'À gauche'], ['droite', 'À droite']], p.side === 'gauche' ? 'gauche' : 'droite', (v) => edit(() => { p.side = v; }) && refreshInspector());
@@ -265,15 +278,15 @@
       : p.t === 'pal' ? 'Reçoit 4 caisses. Entrées : ' + p.name + '_PLEINE et ' + p.name + '_N (nombre de caisses). Sortie : ' + p.name + '_EVAC (évacue la palette, 2 s). Palette pleine : les caisses attendent sur le convoyeur.'
       : p.t === 'tank' ? 'Entrées : ' + p.name + '_NB (au-dessus de 10 %), ' + p.name + '_NH (au-dessus de 90 %), ' + p.name + '_NIV (0 à 27648). Sorties : ' + p.name + '_VE et ' + p.name + '_VS' + (p.prop ? ' (0 à 27648 = fermée à grande ouverte)' : '') + (p.pump ? ', ' + p.name + '_P (pompe)' : '') + '. 1000 litres ; entrée 50 l/s, sortie 35 l/s.'
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
-      : p.t === 'conv' && !named ? 'Ce tronçon est piloté par un variateur.'
+      : BELTS.has(p.t) && runIo[p.name] && runIo[p.name].drive ? 'Ce moteur est piloté par un variateur.'
+      : BELTS.has(p.t) ? 'Les bandes qui portent le même nom de moteur tournent ensemble. Changez le nom pour leur donner un moteur à part.'
       : p.t === 'sens' && p.kind !== 'las' ? 'Basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;
     const v = $('inspName').value.trim().toUpperCase();
-    const target = p.t === 'conv' ? scene.parts[headOf[p.y * scene.w + p.x]] : p;
-    if (!target || v === target.name) return;
-    renamePart(scene.parts.indexOf(target), v, edMsg);
+    if (v === p.name) return;
+    renamePart(sel, v, edMsg);
   });
   $('inspNf').addEventListener('change', () => { const p = scene.parts[sel]; if (p && p.t === 'sens') edit(() => { p.nf = $('inspNf').checked; }); else if (p && p.t === 'tank') edit(() => { p.conso = $('inspNf').checked; }); });
   $('inspRot').addEventListener('click', () => rotateSel());
@@ -281,15 +294,15 @@
   $('selCopy').addEventListener('click', () => copySel());
   $('selDup').addEventListener('click', () => { if (copySel()) setTool('paste'); });
   $('selPaste').addEventListener('click', () => { if (clip) setTool('paste'); });
-  // Taille de l'usine : de 4 × 4 à 24 × 16 cases (limites vérifiées aussi par le cœur).
-  for (let n = 4; n <= 24; n++) { const o = mk('option', null, String(n)); o.value = String(n); $('gridW').appendChild(o); }
-  for (let n = 4; n <= 16; n++) { const o = mk('option', null, String(n)); o.value = String(n); $('gridH').appendChild(o); }
+  // Taille du sol : de 4 × 4 à 60 × 40 mètres (limites vérifiées aussi par le cœur).
+  for (let n = 4; n <= 60; n++) { const o = mk('option', null, String(n)); o.value = String(n); $('gridW').appendChild(o); }
+  for (let n = 4; n <= 40; n++) { const o = mk('option', null, String(n)); o.value = String(n); $('gridH').appendChild(o); }
   function setGridSize() {
     const w = parseInt($('gridW').value, 10), h = parseInt($('gridH').value, 10);
-    if (!(w >= 4 && w <= 24 && h >= 4 && h <= 16)) return;
-    const out = scene.parts.filter((p) => p.x != null && (p.x >= w || p.y >= h)).length;
-    if (out) { edMsg(out + (out > 1 ? ' pièces dépasseraient' : ' pièce dépasserait') + ' de cette taille : déplacez-les ou effacez-les d\'abord.', true); $('gridW').value = String(scene.w); $('gridH').value = String(scene.h); return; }
-    if (edit(() => { scene.w = w; scene.h = h; sel = -1; multi = []; })) { edMsg('Usine de ' + w + ' × ' + h + ' cases.', false); cam.zoom = 1; cam.px = 0; cam.py = 0; layout(); }
+    if (!(w >= 4 && w <= 60 && h >= 4 && h <= 40)) return;
+    const out = scene.parts.filter((p) => POSED(p) && (p.x > w || p.y > h)).length;
+    if (out) { edMsg(out + (out > 1 ? ' pièces dépasseraient' : ' pièce dépasserait') + ' de cette taille : déplacez-les ou effacez-les d\'abord.', true); $('gridW').value = fnum(scene.w); $('gridH').value = fnum(scene.h); return; }
+    if (edit(() => { scene.w = w; scene.h = h; sel = -1; multi = []; })) { edMsg('Sol de ' + w + ' × ' + h + ' m.', false); cam.zoom = 1; cam.px = 0; cam.py = 0; layout(); }
   }
   $('gridW').addEventListener('change', setGridSize);
   $('gridH').addEventListener('change', setGridSize);
@@ -313,9 +326,11 @@
     return disarm;
   }
   function setScene(text) {
-    const [ok, msg] = send(X.load_scene, text);
+    const [uok, up] = upgradeScene(text);
+    if (!uok) { sync(); return up; }
+    const [ok, msg] = send(X.load_scene, up);
     if (!ok) { sync(); return msg; }
-    scene = fromText(text); sel = -1; multi = []; phase = [];
+    scene = fromText(up); sel = -1; multi = []; phase = {};
     return sync();
   }
   function replaceScene(text) {
@@ -339,7 +354,7 @@
   $('bRedo').addEventListener('click', () => stepHistory(redo, undo, 'Modification rétablie.'));
   undoBtns();
   twoStep($('clearAll'), 'Tout effacer', 'Confirmer : tout effacer', () => {
-    edit(() => { scene.parts = scene.parts.filter((p) => p.x == null); sel = -1; });
+    edit(() => { scene.parts = scene.parts.filter((p) => !POSED(p)); sel = -1; });
   });
   $('applyText').addEventListener('click', () => {
     const e = replaceScene($('sceneText').value);

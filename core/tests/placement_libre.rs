@@ -142,6 +142,8 @@ fn hauteurs_libres_et_recouvrements() {
     assert!(bad("conv 2 2 0 0 M1 long 25\n").contains("longueur"));
     assert!(bad("conv 2 2 0 0 M1\n").contains("longueur"));
     assert!(bad("conv 12 2 0 0 M1 long 2\n").contains("dehors"));
+    assert!(bad("conv 9.5 2 0 0 M1 long 2\n").contains("dépasse"));
+    assert!(bad("courbe 9.5 2 0 0 M1 rayon 1 angle 90\n").contains("dépasse"));
     assert!(bad("conv 2 2 9 0 M1 long 2\n").contains("hauteur"));
     assert!(bad("conv 2 2 0 x M1 long 2\n").contains("position"));
     assert!(bad("courbe 2 2 0 0 M1 rayon 0.2 angle 90\n").contains("rayon"));

@@ -1174,6 +1174,10 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: 
             _ => continue,
         }
         for nr in r {
+            // Toute la pièce reste sur le sol (pas seulement son centre)
+            if nr.samples().iter().any(|&(x, y)| x < -0.01 || y < -0.01 || x > lay.w + 0.01 || y > lay.h + 0.01) {
+                return err(*line, "la pièce dépasse du sol");
+            }
             for (o, l2, om) in rects.iter() {
                 if *l2 == *line || mark != *om {
                     continue;
