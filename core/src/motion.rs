@@ -1,0 +1,666 @@
+//! Le mouvement : caisses, vérins, plateaux, citernes. Tout se fait en positions réelles (mètres),
+//! sur les « appuis » de la scène (convoyeurs droits ou courbes, plateaux d'ascenseur, tables tournantes).
+//!
+//! Ce module est séparé de la description de la scène pour pouvoir, plus tard, le remplacer
+//! par un vrai moteur physique sans toucher au reste.
+
+use crate::scene::*;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum BoxState {
+    On,
+    /// Posée sur la palette n° `usize`
+    Stacked(usize),
+    ToBin(usize),
+    Lost,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Crate {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub mat: Mat,
+    /// Taille : 0 petite, 1 moyenne, 2 grande.
+    pub size: u8,
+    pub state: BoxState,
+    pub t: f32,
+    /// Code lu par le lecteur : 1 à 3
+    pub code: u8,
+    /// Couleur peinte : 0 aucune, 1 rouge, 2 vert, 3 bleu
+    pub col: u8,
+    pub vx: f32,
+    pub vy: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PalSt {
+    /// Caisses posées sur la palette, et temps restant de l'évacuation en cours
+    pub n: u32,
+    pub evac: f32,
+}
+
+/// L'état mobile de la scène.
+#[derive(Debug)]
+pub struct Sim {
+    pub boxes: Vec<Crate>,
+    /// Sortie de chaque vérin, de 0 (rentré) à 1 (sorti).
+    pub rods: Vec<f32>,
+    src_timers: Vec<f32>,
+    /// Par bac : nombre de caisses en carton et en métal reçues.
+    pub bins: Vec<[u32; 2]>,
+    /// Par bac : nombre de caisses petites, moyennes et grandes reçues.
+    pub bin_sizes: Vec<[u32; 3]>,
+    /// Caisses arrivées dans chaque bac, par couleur (0 aucune, 1 rouge, 2 vert, 3 bleu)
+    pub bin_cols: Vec<[u32; 4]>,
+    pub lost: u32,
+    /// Par citerne : volume (litres), demande de consommation (0,3 à 1), et ce qui s'est passé au dernier pas.
+    pub tanks: Vec<TankSt>,
+    /// Litres débordés et secondes de pompe à sec, toutes citernes confondues.
+    pub overflow: f32,
+    pub dry: f32,
+    /// Position des ascenseurs (en étages) et des tables tournantes (0 en A, 1 en B)
+    pub lift_pos: Vec<f32>,
+    pub turn_ang: Vec<f32>,
+    pub pals: Vec<PalSt>,
+    pub pallets: u32,
+    /// Par arrivée : caisses déjà sorties, prochaine sortie (s), demande « une caisse » du pupitre
+    pub src_count: Vec<u32>,
+    src_next: Vec<f32>,
+    pub drop_req: Vec<bool>,
+    /// Commandes écrites par l'automate avant chaque pas
+    /// Ascenseur : (moteur du plateau, monter, descendre)
+    pub cmd_lift: Vec<(bool, bool, bool)>,
+    pub cmd_turn: Vec<(bool, bool)>,
+    pub cmd_pal: Vec<bool>,
+    pub src_on: Vec<bool>,
+    /// Arrêt d'urgence enfoncé : la puissance est coupée (ascenseurs et tables freinés sur place).
+    pub halt: bool,
+    /// Aiguillages : bras pivoté (la caisse part sur le côté)
+    pub div_on: Vec<bool>,
+    rng: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TankSt {
+    pub vol: f32,
+    pub demand: f32,
+    /// Ouverture réelle des vannes (0 à 1) et pompe, après pannes.
+    pub open_in: f32,
+    pub open_out: f32,
+    pub pump: bool,
+    pub overflowing: bool,
+    pub dry: bool,
+}
+
+/// Ce qu'il y a devant une caisse qui avance
+enum Ahead {
+    Nothing,
+    Sup { deck: f32, ready: bool },
+    Pal(usize),
+}
+
+impl Sim {
+    pub fn new(lay: &Layout) -> Sim {
+        Sim {
+            boxes: Vec::new(),
+            rods: vec![0.0; lay.pushers.len()],
+            src_timers: vec![0.0; lay.srcs.len()],
+            bins: vec![[0, 0]; lay.bins.len()],
+            bin_sizes: vec![[0, 0, 0]; lay.bins.len()],
+            bin_cols: vec![[0; 4]; lay.bins.len()],
+            lost: 0,
+            tanks: vec![TankSt { demand: 1.0, ..TankSt::default() }; lay.tanks.len()],
+            overflow: 0.0,
+            dry: 0.0,
+            lift_pos: vec![0.0; lay.lifts.len()],
+            turn_ang: vec![0.0; lay.turns.len()],
+            pals: vec![PalSt::default(); lay.pals.len()],
+            pallets: 0,
+            src_count: vec![0; lay.srcs.len()],
+            src_next: vec![0.5; lay.srcs.len()],
+            drop_req: vec![false; lay.srcs.len()],
+            cmd_lift: vec![(false, false, false); lay.lifts.len()],
+            cmd_turn: vec![(false, false); lay.turns.len()],
+            cmd_pal: vec![false; lay.pals.len()],
+            src_on: vec![false; lay.srcs.len()],
+            halt: false,
+            div_on: vec![false; lay.n_div],
+            rng: 0x2545_F491,
+        }
+    }
+
+    pub fn sorted(&self) -> u32 {
+        self.bins.iter().map(|b| b[0].saturating_add(b[1])).fold(0u32, |a, b| a.saturating_add(b))
+    }
+
+    /// Hauteur d'un appui, s'il est prêt à recevoir une caisse, et si une table tournante est en position B.
+    fn deck_of(&self, lay: &Layout, si: usize) -> (f32, bool, bool) {
+        let s = &lay.supports[si];
+        match s.kind {
+            SupKind::Belt { .. } | SupKind::Curve { .. } => (s.p.deck(), true, false),
+            SupKind::Lift { idx } => {
+                let p = self.lift_pos.get(idx).copied().unwrap_or(0.0);
+                (s.p.deck() + DECK_UP * p, (p - p.round()).abs() <= 0.001, false)
+            }
+            SupKind::Turn { idx } => {
+                let a = self.turn_ang.get(idx).copied().unwrap_or(0.0);
+                (s.p.deck(), a <= 0.001 || a >= 0.999, a >= 0.5)
+            }
+        }
+    }
+
+    /// L'appui sous le point (x, y), à la hauteur la plus proche de `z` (à moins de `dz`).
+    fn sup_at(&self, lay: &Layout, x: f32, y: f32, z: f32, dz: f32, tol: f32) -> Option<(usize, OnSup)> {
+        let mut best: Option<(usize, OnSup, f32)> = None;
+        for si in 0..lay.supports.len() {
+            let (deck, _, tb) = self.deck_of(lay, si);
+            let d = (deck - z).abs();
+            if d >= dz {
+                continue;
+            }
+            if let Some(o) = lay.supports[si].locate_tol(x, y, tb, tol) {
+                if best.map(|b| d < b.2).unwrap_or(true) {
+                    best = Some((si, o, d));
+                }
+            }
+        }
+        best.map(|b| (b.0, b.1))
+    }
+
+    /// Ce qu'il y a au point (x, y) devant une caisse à la hauteur `deck`, en dehors de l'appui `cur`.
+    fn ahead(&self, lay: &Layout, cur: usize, x: f32, y: f32, deck: f32) -> Ahead {
+        let mut best: Option<(f32, f32, bool)> = None; // écart de hauteur, hauteur, prêt
+        for si in 0..lay.supports.len() {
+            if si == cur {
+                continue;
+            }
+            let (h, ready, tb) = self.deck_of(lay, si);
+            // Les plateaux (ascenseur, table) bloquent à toute hauteur ; les convoyeurs seulement au même niveau.
+            let mach = matches!(lay.supports[si].kind, SupKind::Lift { .. } | SupKind::Turn { .. });
+            if !mach && (h - deck).abs() >= 0.6 {
+                continue;
+            }
+            if lay.supports[si].locate(x, y, tb).is_some() {
+                let d = (h - deck).abs();
+                if best.map(|b| d < b.0).unwrap_or(true) {
+                    best = Some((d, h, ready));
+                }
+            }
+        }
+        if let Some((_, h, ready)) = best {
+            return Ahead::Sup { deck: h, ready };
+        }
+        for (k, p) in lay.pals.iter().enumerate() {
+            let (a, l) = p.local(x, y);
+            if a.abs() <= 0.5 && l.abs() <= 0.5 {
+                return Ahead::Pal(k);
+            }
+        }
+        Ahead::Nothing
+    }
+
+    /// Mesure du capteur laser n° `k` : distance jusqu'à la caisse la plus proche en amont,
+    /// de 0 (au contact) à 27648 (rien à moins de 5 mètres).
+    pub fn laser(&self, lay: &Layout, k: usize) -> i32 {
+        let s = lay.sensors[k];
+        let (dx, dy) = s.p.u();
+        let (ex, ey) = s.p.at(0.5, 0.0);
+        let mut best = LASER_RANGE;
+        let h = self.deck_of(lay, s.host).0;
+        for b in self.boxes.iter() {
+            // Le faisceau passe à la hauteur de sa bande : les caisses d'un autre étage ne le coupent pas.
+            if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
+                continue;
+            }
+            let (rx, ry) = (ex - b.x, ey - b.y);
+            let a = rx * dx + ry * dy - 0.42;
+            let l = -rx * dy + ry * dx;
+            if l.abs() < 0.6 && a > -0.84 && a < best {
+                best = a.max(0.0);
+            }
+        }
+        (best / LASER_RANGE * ANALOG_MAX as f32).round() as i32
+    }
+
+    /// Après un réglage en marche : la prochaine caisse ne tarde pas plus que la nouvelle cadence.
+    pub fn retime(&mut self, k: usize, every_ms: u32) {
+        if let Some(n) = self.src_next.get_mut(k) {
+            *n = n.min(every_ms as f32 / 1000.0);
+        }
+    }
+
+    /// Balance (poids en grammes), lecteur de code (1 à 3) ou capteur de couleur n° `k` (0 sans caisse).
+    pub fn reading(&self, lay: &Layout, k: usize) -> i32 {
+        let s = lay.sensors[k];
+        let mut tot = 0i32;
+        let h = self.deck_of(lay, s.host).0;
+        for b in self.boxes.iter() {
+            if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
+                continue;
+            }
+            let (a, l) = s.p.local(b.x, b.y);
+            if a.abs() < 0.45 && l.abs() < 0.6 {
+                if s.kind == SensKind::Code {
+                    return b.code as i32;
+                }
+                if s.kind == SensKind::Col {
+                    return if b.col == 0 { 4 } else { b.col as i32 };
+                }
+                tot = tot.saturating_add(WEIGHTS[(b.mat == Mat::Metal) as usize][(b.size as usize).min(2)]);
+            }
+        }
+        if matches!(s.kind, SensKind::Code | SensKind::Col) { 0 } else { tot.min(32_767) }
+    }
+
+    /// État du capteur tout ou rien n° `k` (avant inversion éventuelle).
+    pub fn sensor(&self, lay: &Layout, k: usize) -> bool {
+        let s = lay.sensors[k];
+        let h = self.deck_of(lay, s.host).0;
+        self.boxes.iter().any(|b| {
+            // Un capteur monté plus haut ne voit que les caisses assez grandes pour l'atteindre.
+            if b.state != BoxState::On || b.size < s.lvl || (s.kind == SensKind::Ind && b.mat != Mat::Metal) {
+                return false;
+            }
+            // Pas une caisse d'un autre étage
+            if (b.z - h).abs() > 0.5 {
+                return false;
+            }
+            let (a, l) = s.p.local(b.x, b.y);
+            if s.on_mach { a.abs() < 0.25 && l.abs() < 0.25 } else { a > -0.02 && a < 1.0 && l.abs() < 0.6 }
+        })
+    }
+
+    /// Avance les citernes de `dt` secondes. `cmd` : par citerne (vanne d'entrée, vanne de sortie, pompe).
+    pub fn step_tanks(&mut self, lay: &Layout, dt: f32, cmd: &[(f32, f32, bool)]) {
+        for (k, t) in self.tanks.iter_mut().enumerate() {
+            let def = lay.tanks[k];
+            let (vin, vout, pump) = cmd.get(k).copied().unwrap_or((0.0, 0.0, false));
+            let (vin, vout) = (vin.clamp(0.0, 1.0), vout.clamp(0.0, 1.0));
+            // Consommation variable : la demande dérive lentement entre 30 % et 100 %.
+            if def.conso {
+                self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let r = ((self.rng >> 8) & 0xffff) as f32 / 65_535.0 - 0.5;
+                t.demand = (t.demand + r * 0.6 * dt).clamp(0.3, 1.0);
+            }
+            let mut q_out = TANK_Q_OUT * vout * if def.conso { t.demand } else { 1.0 };
+            if def.pump && !pump {
+                q_out = 0.0;
+            }
+            let q_in = TANK_Q_IN * vin;
+            t.vol += q_in * dt;
+            t.vol -= (q_out * dt).min(t.vol);
+            t.overflowing = false;
+            if t.vol > TANK_CAP {
+                self.overflow += t.vol - TANK_CAP;
+                t.vol = TANK_CAP;
+                t.overflowing = q_in > 0.0;
+            }
+            t.vol = t.vol.max(0.0);
+            // Pompe qui tourne sans liquide : elle s'abîme.
+            t.dry = def.pump && pump && t.vol < TANK_CAP * 0.02;
+            if t.dry {
+                self.dry += dt;
+            }
+            t.open_in = vin;
+            t.open_out = vout;
+            t.pump = pump;
+        }
+    }
+
+    /// Avance la scène de `dt` secondes.
+    /// `motors` : la vitesse de chaque tronçon (de 0 à 1), `push` : par vérin, `stops` : par butée.
+    pub fn step(&mut self, lay: &Layout, dt: f32, motors: &[f32], push: &[bool], stops: &[bool]) {
+        // Vérins
+        for (k, r) in self.rods.iter_mut().enumerate() {
+            let dir = if push.get(k).copied().unwrap_or(false) { 1.0 } else { -1.0 };
+            *r = (*r + dir * dt / ROD_TIME).clamp(0.0, 1.0);
+        }
+        // Ascenseurs, tables tournantes, palettiseurs
+        let halt = self.halt;
+        for (k, p) in self.lift_pos.iter_mut().enumerate() {
+            if halt {
+                break;
+            }
+            let top = lay.lift_n.get(k).copied().unwrap_or(2).saturating_sub(1) as f32;
+            let (up, down) = self.cmd_lift.get(k).map(|c| (c.1, c.2)).unwrap_or((false, false));
+            if top <= 1.0 {
+                // Deux étages : monte tant que la sortie est à 1, redescend sinon.
+                *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, 1.0);
+            } else if up != down {
+                *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, top);
+            } else {
+                // Arrêté : le plateau se recale sur l'étage s'il en est tout près.
+                let r = p.round();
+                if (*p - r).abs() < 0.05 {
+                    *p = r;
+                }
+            }
+        }
+        for (k, a) in self.turn_ang.iter_mut().enumerate() {
+            if halt {
+                break;
+            }
+            let rot = self.cmd_turn.get(k).map(|c| c.1).unwrap_or(false);
+            *a = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
+        }
+        // Ascenseur ou table en mouvement : une caisse à moins de 0,25 du centre est tenue au centre de la plate-forme ;
+        // une caisse plus décalée (en train d'entrer ou de sortir) est posée juste de l'autre côté du bord,
+        // sur l'appui voisin s'il est à la même hauteur, sinon tenue au centre.
+        let mut fix: Vec<(usize, f32, f32)> = Vec::new();
+        for (i, b) in self.boxes.iter().enumerate() {
+            if b.state != BoxState::On {
+                continue;
+            }
+            let si = match self.sup_at(lay, b.x, b.y, b.z, 0.6, 1e-4) {
+                Some((si, _)) => si,
+                None => continue,
+            };
+            let s = lay.supports[si];
+            let moving = match s.kind {
+                SupKind::Lift { idx } => self.lift_pos.get(idx).map(|p| (*p - p.round()).abs() > 0.001).unwrap_or(false),
+                SupKind::Turn { idx } => self.turn_ang.get(idx).map(|a| *a > 0.001 && *a < 0.999).unwrap_or(false),
+                _ => false,
+            };
+            if !moving {
+                continue;
+            }
+            let (a, l) = s.p.local(b.x, b.y);
+            if a.abs().max(l.abs()) < 0.25 {
+                fix.push((i, s.p.x, s.p.y));
+                continue;
+            }
+            // Côté par lequel la caisse dépasse : le long (a) ou en travers (l)
+            let (na, nl) = if a.abs() >= l.abs() { (a.signum(), 0.0) } else { (0.0, l.signum()) };
+            let probe = s.p.at(na * 0.75, nl * 0.75);
+            let side = (0..lay.supports.len()).any(|sj| {
+                if sj == si {
+                    return false;
+                }
+                let (h, _, tb) = self.deck_of(lay, sj);
+                (h - b.z).abs() < 0.3 && lay.supports[sj].locate(probe.0, probe.1, tb).is_some()
+            });
+            if side {
+                // Juste de l'autre côté du bord, sur l'appui voisin
+                let (ka, kl) = if na != 0.0 { (na * 0.52, l) } else { (a, nl * 0.52) };
+                let q = s.p.at(ka, kl);
+                fix.push((i, q.0, q.1));
+            } else {
+                fix.push((i, s.p.x, s.p.y));
+            }
+        }
+        for (i, x, y) in fix {
+            self.boxes[i].x = x;
+            self.boxes[i].y = y;
+        }
+        for k in 0..self.pals.len() {
+            let ev = self.cmd_pal.get(k).copied().unwrap_or(false);
+            let p = &mut self.pals[k];
+            if halt {
+                continue;
+            }
+            if ev && p.n > 0 && p.evac <= 0.0 {
+                p.evac = PAL_TIME;
+            }
+            if p.evac > 0.0 {
+                p.evac -= dt;
+                if p.evac <= 0.0 {
+                    p.evac = 0.0;
+                    p.n = 0;
+                    self.pallets = self.pallets.saturating_add(1);
+                    self.boxes.retain(|b| b.state != BoxState::Stacked(k));
+                }
+            }
+        }
+        // Caisses posées
+        let n = self.boxes.len();
+        for i in 0..n {
+            let b = self.boxes[i];
+            if b.state != BoxState::On {
+                continue;
+            }
+            match self.sup_at(lay, b.x, b.y, b.z, 0.6, 0.05) {
+                Some((si, o)) => {
+                    let s = lay.supports[si];
+                    let (deck, _, _) = self.deck_of(lay, si);
+                    // Vitesse de l'appui : moteur du tronçon, ou bande du plateau arrêté en fin de course
+                    let speed = match s.kind {
+                        SupKind::Belt { run, .. } | SupKind::Curve { run, .. } => motors.get(run).copied().unwrap_or(0.0),
+                        SupKind::Lift { idx } => {
+                            let p = self.lift_pos[idx];
+                            if self.cmd_lift.get(idx).map(|c| c.0).unwrap_or(false) && (p - p.round()).abs() <= 0.001 { 1.0 } else { 0.0 }
+                        }
+                        SupKind::Turn { idx } => {
+                            let a = self.turn_ang[idx];
+                            if self.cmd_turn.get(idx).map(|c| c.0).unwrap_or(false) && (a <= 0.001 || a >= 0.999) { 1.0 } else { 0.0 }
+                        }
+                    };
+                    let mut nb = b;
+                    nb.vx = 0.0;
+                    nb.vy = 0.0;
+                    nb.z = deck;
+                    let speed = speed.clamp(0.0, 1.0);
+                    if speed > 0.001 {
+                        let mut step = BELT_SPEED * speed * dt;
+                        let (d0x, d0y) = (o.tx, o.ty);
+                        // Aiguillage pivoté sur cet appui : la caisse part en biais jusqu'au bras, puis droit sur le côté.
+                        let divert = lay.divs.iter().enumerate().find_map(|(k, g)| {
+                            if g.host == si && self.div_on.get(k).copied().unwrap_or(false) && (o.a - g.at).abs() < 0.5 {
+                                Some((g.side as f32, o.a - g.at))
+                            } else {
+                                None
+                            }
+                        });
+                        let (dx, dy) = match divert {
+                            Some((sd, rel)) => {
+                                let (ta, tl) = if rel < 0.0 { (std::f32::consts::FRAC_1_SQRT_2, sd * std::f32::consts::FRAC_1_SQRT_2) } else { (0.0, sd) };
+                                (ta * d0x - tl * d0y, ta * d0y + tl * d0x)
+                            }
+                            None => (d0x, d0y),
+                        };
+                        // Butée levée sur cet appui : la caisse s'arrête à son niveau.
+                        for (k, g) in lay.stops.iter().enumerate() {
+                            if g.host == si && stops.get(k).copied().unwrap_or(false) {
+                                let rel = o.a - g.at;
+                                if rel <= 0.0 && rel + step > 0.0 {
+                                    step = -rel;
+                                }
+                            }
+                        }
+                        // Une caisse juste devant (à la même hauteur) bloque le passage.
+                        let mut blocked = self.boxes.iter().enumerate().any(|(j, ob)| {
+                            if j == i || ob.state != BoxState::On || (ob.z - deck).abs() > 0.5 {
+                                return false;
+                            }
+                            let (rx, ry) = (ob.x - b.x, ob.y - b.y);
+                            let ra = rx * dx + ry * dy;
+                            let rl = -rx * dy + ry * dx;
+                            ra > 0.0 && ra < 1.0 && rl.abs() < 0.8
+                        });
+                        // Passage sur l'appui suivant : même hauteur, machine arrêtée en fin de course, palette qui accepte.
+                        let (fx, fy) = (b.x + dx * (step + 0.42), b.y + dy * (step + 0.42));
+                        let tb = self.deck_of(lay, si).2;
+                        if s.locate(fx, fy, tb).is_none() {
+                            match self.ahead(lay, si, fx, fy, deck) {
+                                Ahead::Sup { deck: h, ready } => blocked |= !ready || (h - deck).abs() > 0.05,
+                                Ahead::Pal(k) => {
+                                    let p = self.pals[k];
+                                    blocked |= p.n >= PAL_CAP || p.evac > 0.0 || deck > DECK0 + 0.05;
+                                }
+                                Ahead::Nothing => {}
+                            }
+                        }
+                        if !blocked && step > 0.0 {
+                            if let SupKind::Curve { r, sweep, cx, cy, a0, w, .. } = s.kind {
+                                // Sur la courbe : avance le long de l'arc, se recentre sur la ligne médiane
+                                let th = o.a / r + step / r;
+                                let d = r + o.l - o.l.clamp(-step, step);
+                                if th <= sweep.abs() {
+                                    let ang = a0 + w * th;
+                                    nb.x = cx + d * ang.cos();
+                                    nb.y = cy + d * ang.sin();
+                                } else {
+                                    // Au-delà de la fin : tout droit dans la direction de sortie
+                                    let ang = a0 + w * sweep.abs();
+                                    let over = (th - sweep.abs()) * r;
+                                    let (tx, ty) = (-ang.sin() * w, ang.cos() * w);
+                                    nb.x = cx + d * ang.cos() + tx * over;
+                                    nb.y = cy + d * ang.sin() + ty * over;
+                                }
+                            } else {
+                                let lat = if divert.is_some() { 0.0 } else { -o.l.clamp(-step, step) };
+                                nb.x += dx * step - dy * lat;
+                                nb.y += dy * step + dx * lat;
+                            }
+                            nb.vx = dx * BELT_SPEED * speed;
+                            nb.vy = dy * BELT_SPEED * speed;
+                        }
+                    }
+                    self.boxes[i] = nb;
+                }
+                None => {
+                    // Plus d'appui sous la caisse : bac, palette ou sol.
+                    let bin = lay.bins.iter().position(|p| {
+                        let (a, l) = p.local(b.x, b.y);
+                        a.abs() <= 0.5 && l.abs() <= 0.5
+                    });
+                    let pal = lay.pals.iter().position(|p| {
+                        let (a, l) = p.local(b.x, b.y);
+                        a.abs() <= 0.5 && l.abs() <= 0.5
+                    });
+                    if let Some(idx) = bin {
+                        let m = if b.mat == Mat::Metal { 1 } else { 0 };
+                        self.bins[idx][m] = self.bins[idx][m].saturating_add(1);
+                        let sz = (b.size as usize).min(2);
+                        self.bin_sizes[idx][sz] = self.bin_sizes[idx][sz].saturating_add(1);
+                        let c = (b.col as usize).min(3);
+                        self.bin_cols[idx][c] = self.bin_cols[idx][c].saturating_add(1);
+                        self.boxes[i].state = BoxState::ToBin(idx);
+                        self.boxes[i].t = 0.0;
+                    } else if let Some(idx) = pal.filter(|k| self.pals[*k].n < PAL_CAP && self.pals[*k].evac <= 0.0) {
+                        // Posée sur la palette : 2 × 2 places
+                        let k = self.pals[idx].n as usize;
+                        self.pals[idx].n += 1;
+                        let o = [(-0.22, -0.22), (0.22, -0.22), (-0.22, 0.22), (0.22, 0.22)][k.min(3)];
+                        let q = lay.pals[idx].at(o.0, o.1);
+                        let bb = &mut self.boxes[i];
+                        bb.state = BoxState::Stacked(idx);
+                        bb.x = q.0;
+                        bb.y = q.1;
+                        bb.z = 0.25;
+                        bb.t = 0.0;
+                    } else {
+                        self.lost = self.lost.saturating_add(1);
+                        self.boxes[i].state = BoxState::Lost;
+                        self.boxes[i].t = 0.0;
+                    }
+                }
+            }
+        }
+        // Les vérins poussent les caisses devant eux.
+        for (k, c) in lay.pushers.iter().enumerate() {
+            let p = self.rods[k] * ROD_STROKE;
+            if p <= 0.02 {
+                continue;
+            }
+            let (dx, dy) = c.u();
+            let front = c.at(0.5, 0.0);
+            let h = c.deck();
+            for b in self.boxes.iter_mut() {
+                // Un vérin ne touche que les caisses à sa hauteur.
+                if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
+                    continue;
+                }
+                let (rx, ry) = (b.x - front.0, b.y - front.1);
+                let a = rx * dx + ry * dy;
+                let l = -rx * dy + ry * dx;
+                if l.abs() < 0.75 && a > -0.1 && a < p + 0.45 {
+                    let m = p + 0.45 - a;
+                    b.x += dx * m;
+                    b.y += dy * m;
+                }
+            }
+        }
+        // Caisses qui tombent
+        for b in self.boxes.iter_mut() {
+            match b.state {
+                BoxState::On => {}
+                BoxState::Stacked(k) => {
+                    // Évacuation : la palette part en glissant
+                    if self.pals[k].evac > 0.0 {
+                        b.t = 1.0 - self.pals[k].evac / PAL_TIME;
+                    }
+                }
+                BoxState::ToBin(idx) => {
+                    b.t += dt;
+                    let (tx, ty) = (lay.bins[idx].x, lay.bins[idx].y);
+                    let s = 1.5 * dt;
+                    b.x += (tx - b.x).clamp(-s, s);
+                    b.y += (ty - b.y).clamp(-s, s);
+                    b.z = (1.0 - 4.0 * b.t * b.t).max(0.1);
+                }
+                BoxState::Lost => {
+                    b.t += dt;
+                    b.x += b.vx * 0.6 * dt;
+                    b.y += b.vy * 0.6 * dt;
+                    b.z = (1.0 - 4.0 * b.t * b.t).max(0.0);
+                }
+            }
+        }
+        self.boxes.retain(|b| matches!(b.state, BoxState::On | BoxState::Stacked(_)) || b.t < 1.2);
+        // Arrivées de caisses : selon la cadence, si l'automate l'autorise et sans dépasser le maximum.
+        for k in 0..lay.srcs.len() {
+            let def = lay.srcs[k];
+            let (fx, fy) = def.p.at(1.0, 0.0);
+            let h = def.p.deck();
+            let ok = match self.sup_at(lay, fx, fy, h, 0.06, 1e-4) {
+                Some((si, _)) => self.deck_of(lay, si).1,
+                None => false,
+            };
+            let free = !self.boxes.iter().any(|b| {
+                let (a, l) = def.p.local(b.x, b.y);
+                b.state == BoxState::On && (b.z - h).abs() < 0.5 && (a - 1.0).abs() < 1.2 && l.abs() < 1.2
+            });
+            let manual = self.drop_req[k] && !halt;
+            let allowed = !halt && (!def.named || self.src_on.get(k).copied().unwrap_or(false)) && (def.max == 0 || self.src_count[k] < def.max);
+            if ok && free && self.boxes.len() < MAX_BOXES && (allowed || manual) {
+                self.src_timers[k] += dt;
+                if self.src_timers[k] >= self.src_next[k] || manual {
+                    self.src_timers[k] = 0.0;
+                    self.drop_req[k] = false;
+                    if !manual {
+                        self.src_count[k] = self.src_count[k].saturating_add(1);
+                    }
+                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let r01 = ((self.rng >> 8) & 0xffff) as f32 / 65_535.0;
+                    self.src_next[k] = (def.every as f32 + def.rand as f32 * r01) / 1000.0;
+                    let mat = match def.kind {
+                        SrcKind::Carton => Mat::Carton,
+                        SrcKind::Metal => Mat::Metal,
+                        SrcKind::Mix => {
+                            self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                            if (self.rng >> 16) & 1 == 1 { Mat::Metal } else { Mat::Carton }
+                        }
+                    };
+                    let size = if def.size >= 3 {
+                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        ((self.rng >> 20) % 3) as u8
+                    } else {
+                        def.size
+                    };
+                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let code = 1 + ((self.rng >> 18) % 3) as u8;
+                    let col = if def.colors {
+                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        1 + ((self.rng >> 17) % 3) as u8
+                    } else {
+                        0
+                    };
+                    self.boxes.push(Crate { x: fx, y: fy, z: h, mat, size, state: BoxState::On, t: 0.0, code, col, vx: 0.0, vy: 0.0 });
+                }
+            } else if !(ok && free) {
+                self.src_timers[k] = 0.0;
+            }
+        }
+    }
+}

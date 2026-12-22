@@ -5,6 +5,7 @@
 //! que dans le tampon d'entrée, et toute donnée reçue est vérifiée ici.
 
 pub mod export;
+pub mod motion;
 pub mod plc;
 pub mod scenario;
 pub mod scene;
