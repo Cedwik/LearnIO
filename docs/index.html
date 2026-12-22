@@ -53,7 +53,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .pick3d td{padding:4px 6px}.pick3d tr:nth-child(even) td{background:rgba(255,255,255,.05)}
 .pick3d td.val{text-align:center;font-weight:700;min-width:44px}.pick3d td.val.on{color:#0c0f12;background:#4ccb7f;border-radius:6px}
 #scene3d canvas{display:block}
-#v3d[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
+#vGrid[aria-pressed=true]{border-color:var(--amber);background:#2b2718;font-weight:600}
+.viewseg button{min-width:52px;font-size:16px}
 #split{display:none}
 @media (min-width:960px){
 .left{flex:1 1 0}
@@ -80,7 +81,6 @@ body.fs-panel .right>[id^=tab-]{grid-column:2;grid-row:1 / span 8;min-height:cal
 /* Boutons pour agrandir : bien visibles */
 .big{border:2px solid var(--amber);color:var(--amber);font-weight:700;background:#221f16}
 .big:hover{background:#2b2718}
-#fsScene{border:2px solid var(--amber);color:var(--amber);font-weight:700}
 .bigacts{gap:8px;flex-wrap:wrap}
 /* Fenêtre de programmation détachée */
 body.detache header .seg,body.detache .left,body.detache #split,body.detache footer,body.detache .fs-hide,body.detache #plcCard,body.detache #fsRow,body.detache #detInfo,body.detache #srcPanel,
@@ -364,7 +364,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <button id="rotL" aria-label="Tourner la vue vers la gauche">⟲</button>
 <button id="rotR" aria-label="Tourner la vue vers la droite">⟳</button>
 <button id="vFlat" aria-pressed="false">Vue de dessus</button>
-<button id="v3d" aria-pressed="false">Vue 3D</button>
+<span class="seg viewseg" role="group" aria-label="Vue de l'usine"><button id="v2d" aria-pressed="true">2D</button><button id="v3d" aria-pressed="false">3D</button></span>
 <button id="vGrid" aria-pressed="true">Grille</button>
 <button id="vReset">Recentrer</button>
 <button id="fsScene" aria-pressed="false">⛶ Plein écran</button>
@@ -628,7 +628,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <h3>Construire son usine (mode Édition)</h3>
 <ul>
 <li><b>Placement libre, comme en CAO</b> : les pièces se posent n'importe où sur le sol (en mètres), à n'importe quel angle et à n'importe quelle hauteur. « Accrochage » règle le pas (libre, 10 cm, 25 cm, 50 cm ou 1 m) et celui des angles (5°, 15°, 45° ou 90°). La vue 2D est un plan vu de dessus ; la fiche d'une pièce donne sa position X, Y, sa hauteur et son angle, à taper au clavier. Flèches du clavier : déplacer la sélection d'un pas ; R : la tourner (Maj+R dans l'autre sens).</li>
-<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur : elle suit en direct, et son emplacement d'arrivée s'affiche en vert (permis) ou en rouge (refusé) ; « Rotation » change la poignée en anneau pour la faire pivoter, et ↺ ↻ la tournent d'un cran (le pas d'accrochage des angles). Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
+<li><b>En 3D aussi</b> : en mode Édition, choisissez « 3D » dans l'interrupteur « 2D | 3D » sous l'usine (la 3D s'ouvre d'ailleurs au chargement). Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur : elle suit en direct, et son emplacement d'arrivée s'affiche en vert (permis) ou en rouge (refusé) ; « Rotation » change la poignée en anneau pour la faire pivoter, et ↺ ↻ la tournent d'un cran (le pas d'accrochage des angles). Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
 <li><b>Convoyeur</b> : glissez du début à la fin : il prend la longueur tracée (de 0,5 à 20 m). Partez du bout d'un convoyeur pour continuer la ligne. Les bandes qui portent le même nom de moteur (<code>M1</code>…) tournent ensemble ; changez le nom dans la fiche pour leur donner un moteur à part.</li>
 <li><b>Arrivée</b> : dépose des caisses sur le convoyeur placé devant elle (carton, métal ou mélange).</li>
 <li><b>Bac</b> : reçoit et compte les caisses.</li>
@@ -756,6 +756,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.19.5"></script>
+<script src="app.js?v=0.19.6"></script>
 </body>
 </html>

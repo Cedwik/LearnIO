@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.5', BUILD = '22/12/2026 13:39'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.19.6', BUILD = '22/12/2026 13:43'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1517,40 +1517,42 @@
         none: BELTS.has(p.t) ? 'Pas de signal : cette bande est entraînée par un variateur.' : 'Pas de signal pour l\'automate.' };
     } };
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
+  // Interrupteur « 2D | 3D » : la vue affichée est la case colorée.
+  function viewSwitch(is3d) { $('v2d').setAttribute('aria-pressed', String(!is3d)); $('v3d').setAttribute('aria-pressed', String(is3d)); }
   async function set3d(on) {
     if (v3dBusy || on === v3dOn) return;
     const b = $('v3d');
     if (!on) {
       v3dOn = false; if (v3d) v3d.stop();
       $('scene3d').hidden = true; cv.hidden = false;
-      for (const id of ['zOut', 'zIn', 'rotL', 'rotR']) $(id).hidden = false;
-      $('viewHint').textContent = HINT_2D; b.setAttribute('aria-pressed', 'false'); b.textContent = 'Vue 3D';
+      for (const id of ['zOut', 'zIn', 'rotL', 'rotR', 'viewInfo']) $(id).hidden = false;
+      $('viewHint').textContent = HINT_2D; viewSwitch(false);
       layout(); return;
     }
-    v3dBusy = true; b.textContent = 'Chargement…'; b.disabled = true;
+    v3dBusy = true; b.textContent = '3D…'; b.disabled = true;
     try {
       if (!v3d) v3d = await import('./vue3d.js?v=' + encodeURIComponent(VERSION));
       v3dOn = true; cv.hidden = true; $('scene3d').hidden = false; size3d();
       await v3d.start(api3d, $('scene3d'));
-      for (const id of ['zOut', 'zIn', 'rotL', 'rotR']) $(id).hidden = true;
+      for (const id of ['zOut', 'zIn', 'rotL', 'rotR', 'viewInfo']) $(id).hidden = true; // zoom et quarts de tour : seulement en 2D
       $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
-      b.setAttribute('aria-pressed', 'true'); b.textContent = 'Vue 2D';
+      viewSwitch(true);
     } catch (e) {
-      v3dOn = false; $('scene3d').hidden = true; cv.hidden = false;
+      v3dOn = false; $('scene3d').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false;
       $('viewInfo').textContent = 'La vue 3D n\'a pas pu s\'ouvrir : ' + (e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue');
-      b.textContent = 'Vue 3D';
-    } finally { v3dBusy = false; b.disabled = false; }
+    } finally { v3dBusy = false; b.disabled = false; b.textContent = '3D'; }
   }
   const HINT_2D = $('viewHint').textContent;
   // Grille des cases : affichée ou non, en 2D comme en 3D (réglage gardé)
   let showGrid = store.get('learnio.grille') !== '0';
-  const gridBtn = () => { $('vGrid').setAttribute('aria-pressed', String(showGrid)); $('vGrid').textContent = showGrid ? 'Grille : oui' : 'Grille : non'; };
+  const gridBtn = () => { $('vGrid').setAttribute('aria-pressed', String(showGrid)); $('vGrid').title = showGrid ? 'Quadrillage affiché : toucher pour le cacher' : 'Quadrillage caché : toucher pour l\'afficher'; };
   gridBtn();
   $('vGrid').addEventListener('click', () => { showGrid = !showGrid; store.set('learnio.grille', showGrid ? '1' : '0'); gridBtn(); });
   const HINT_3D = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Touchez une pièce pour voir ses signaux.';
-  const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi ; avec « Sélection », glissez une pièce pour la déplacer. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
+  const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi. Avec « Sélection », touchez une pièce : tirez les flèches pour la déplacer, ou choisissez « Rotation » (anneau, ou ↺ ↻ d\'un cran) pour la faire pivoter. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
   // Vue choisie gardée dans ce navigateur : la 3D à l'ouverture, sauf si l'on a choisi la 2D
-  $('v3d').addEventListener('click', () => { store.set('learnio.vue', v3dOn ? '2d' : '3d'); set3d(!v3dOn); });
+  $('v2d').addEventListener('click', () => { store.set('learnio.vue', '2d'); set3d(false); });
+  $('v3d').addEventListener('click', () => { store.set('learnio.vue', '3d'); set3d(true); });
   cv.addEventListener('wheel', (ev) => { ev.preventDefault(); const l = local(ev); zoomAt(l[0], l[1], cam.zoom * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)); }, { passive: false });
 
   const pts = new Map();
