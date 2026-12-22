@@ -35,10 +35,34 @@
     q.x = Math.round((q.x + dx) * 1000) / 1000; q.y = Math.round((q.y + dy) * 1000) / 1000;
     return q;
   }
+  // Entrée et sortie d'une bande : point et direction de marche (degrés).
+  function beltIO(p) {
+    if (p.t === 'conv') { const L = (p.len || 1) / 2; return [{ pt: worldOf(p, -L, 0), a: p.a || 0, inn: true }, { pt: worldOf(p, L, 0), a: p.a || 0, inn: false }]; }
+    if (p.t === 'courbe') return [{ pt: [p.x, p.y], a: p.a || 0, inn: true }, { pt: curvePt2(curveGeo(p), 1, 0), a: wrapDeg((p.a || 0) + (p.sw || 90)), inn: false }];
+    return [];
+  }
+  // Aimant des bouts de bande (avec la grille) : une entrée déplacée tout près d'une sortie fixe (ou l'inverse), dans à peu près
+  // la même direction, vient s'y raccorder exactement (position et angle). Renvoie les pièces corrigées, ou null.
+  function beltMagnet(list, specs) {
+    if (!(snapLen > 0)) return null;
+    const set = new Set(list), fixed = [];
+    scene.parts.forEach((p, i) => { if (!set.has(i)) beltIO(p).forEach((e) => fixed.push(Object.assign({ z: p.z || 0 }, e))); });
+    let best = null;
+    specs.forEach((sp) => beltIO(sp).forEach((m) => fixed.forEach((f) => {
+      if (f.inn === m.inn || Math.abs(f.z - (sp.z || 0)) > 0.05) return;
+      const d = Math.hypot(f.pt[0] - m.pt[0], f.pt[1] - m.pt[1]), da = wrapDeg(f.a - m.a);
+      if (d < 0.3 && Math.abs(da) <= 30 && (d > 0.001 || Math.abs(da) > 0.05) && (!best || d < best.d)) best = { d, da, m, f };
+    })));
+    if (!best) return null;
+    return specs.map((sp) => { const q = placed(sp, 0, 0, best.da, best.m.pt[0], best.m.pt[1]); q.x = Math.round((q.x + best.f.pt[0] - best.m.pt[0]) * 1000) / 1000; q.y = Math.round((q.y + best.f.pt[1] - best.m.pt[1]) * 1000) / 1000; return q; });
+  }
   function planOf(list, dx, dy, da, cx, cy) {
-    const set = new Set(list), specs = list.map((i) => placed(scene.parts[i], dx, dy, da, cx, cy));
-    const parts = scene.parts.map((p, i) => (set.has(i) ? specs[list.indexOf(i)] : p));
-    const err = checkParts(parts);
+    const set = new Set(list);
+    let specs = list.map((i) => placed(scene.parts[i], dx, dy, da, cx, cy));
+    const make = (sp) => scene.parts.map((p, i) => (set.has(i) ? sp[list.indexOf(i)] : p));
+    const mag = beltMagnet(list, specs);
+    if (mag && !checkParts(make(mag))) specs = mag;
+    const parts = make(specs), err = checkParts(parts);
     return { specs, ok: !err, err, parts };
   }
   const movePlan = (list, dx, dy) => planOf(list, dx, dy, 0, 0, 0);
@@ -52,10 +76,11 @@
     return done;
   }
   const doMove = (list, dx, dy, keep) => applyPlan(list, movePlan(list, dx, dy), keep);
-  // Centre d'un groupe : le centre des pièces au sol (une courbe tourne autour de son entrée).
+  // Centre d'un groupe : le centre des pièces au sol (le milieu du virage pour une courbe).
   function centerOf(list) {
     const fl = list.filter((i) => !OVER.has(scene.parts[i].t)), use = fl.length ? fl : list;
-    return [use.reduce((s, i) => s + scene.parts[i].x, 0) / use.length, use.reduce((s, i) => s + scene.parts[i].y, 0) / use.length];
+    const c = use.map((i) => { const p = scene.parts[i]; return p.t === 'courbe' ? curvePt2(curveGeo(p), 0.5, 0) : [p.x, p.y]; });
+    return [c.reduce((s, q) => s + q[0], 0) / c.length, c.reduce((s, q) => s + q[1], 0) / c.length];
   }
   function rotateSel(dir) {
     const base = selection();

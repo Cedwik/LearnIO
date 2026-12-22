@@ -262,6 +262,7 @@
       numRow('Taille', [['len', 'Longueur (m)', p.len || 1, 0.5, 20, 0.05, (v) => { const q = cur(), s0 = worldOf(q, -(q.len || 1) / 2, 0); edit(() => { q.len = v; q.x = Math.round((s0[0] + Math.cos((q.a || 0) * D2R) * v / 2) * 1000) / 1000; q.y = Math.round((s0[1] + Math.sin((q.a || 0) * D2R) * v / 2) * 1000) / 1000; }); }]]);
       chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
     } else if (p.t === 'courbe') {
+      chipRow2('Sens', [['gauche', 'À gauche'], ['droite', 'À droite']], (p.sw || 90) < 0 ? 'gauche' : 'droite', (v) => { const q = cur(), s2 = v === 'gauche' ? -1 : 1; if (Math.sign(q.sw || 90) === s2) return; edit(() => { q.sw = -(q.sw || 90); }) && refreshInspector(); });
       numRow('Virage', [['r', 'Rayon (m)', p.r || 1, 0.5, 5, 0.05, (v) => edit(() => { cur().r = v; })], ['sw', 'Angle (°, + à droite)', p.sw || 90, -180, 180, 5, (v) => { if (Math.abs(v) < 5) { edMsg('Angle du virage : au moins 5°.', true); return; } edit(() => { cur().sw = v; }); }]]);
     }
     if (BELTS.has(p.t)) {

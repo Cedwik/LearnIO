@@ -197,7 +197,7 @@
     if (!v3dOn) setFlat(flatPref(m)); // la vue 3D reste ouverte : on peut aussi modifier l'usine en 3D
     if (v3dOn) $('viewHint').textContent = m === 'edit' ? HINT_3D_EDIT : HINT_3D;
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
-    $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
+    $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit'; $('tools').hidden = m !== 'edit';
     if (started) layout();
     cv.classList.toggle('edit', m === 'edit');
     X.set_run(0); X.reset();
@@ -208,5 +208,5 @@
   $('mSim').addEventListener('click', () => setMode('sim'));
   $('mEdit').addEventListener('click', () => setMode('edit'));
   window.addEventListener('resize', layout);
-  if (window.ResizeObserver) { let lastW = 0; new ResizeObserver(() => { const w = $('stage').clientWidth; if (w !== lastW) { lastW = w; layout(); } }).observe($('stage')); }
+  if (window.ResizeObserver) { let lastW = 0; new ResizeObserver(() => { const w = $('stageIn').clientWidth; if (w !== lastW) { lastW = w; layout(); } }).observe($('stageIn')); }
 

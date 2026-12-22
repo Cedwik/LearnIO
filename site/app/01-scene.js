@@ -147,7 +147,7 @@
     const out = [];
     scene.parts.forEach((p) => {
       if (p.t === 'conv') { const L = (p.len || 1) / 2, e = worldOf(p, L, 0), s = worldOf(p, -L, 0); out.push({ x: e[0], y: e[1], a: p.a || 0, z: p.z || 0, name: p.name, end: true }, { x: s[0], y: s[1], a: wrapDeg((p.a || 0) + 180), z: p.z || 0, name: p.name, end: false }); }
-      else if (p.t === 'courbe') { const g = curveGeo(p), e = curvePt2(g, 1, 0); out.push({ x: e[0], y: e[1], a: wrapDeg((p.a || 0) + (p.sw || 90)), z: p.z || 0, name: p.name, end: true }); }
+      else if (p.t === 'courbe') { const g = curveGeo(p), e = curvePt2(g, 1, 0); out.push({ x: e[0], y: e[1], a: wrapDeg((p.a || 0) + (p.sw || 90)), z: p.z || 0, name: p.name, end: true }, { x: p.x, y: p.y, a: wrapDeg((p.a || 0) + 180), z: p.z || 0, name: p.name, end: false }); }
     });
     return out;
   }

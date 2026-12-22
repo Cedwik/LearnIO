@@ -4,15 +4,22 @@
     ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
     ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'sel', toolAng = 0, decoKind = 'barriere';
-  TOOLS.forEach(([id, label, color]) => {
-    const b = mk('button'); const sw = mk('i'); sw.style.background = color;
-    b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
-    b.addEventListener('click', () => setTool(id));
-    $('tools').appendChild(b);
+  // Liste des composants à gauche de l'usine (mode Édition), rangée par familles ; une ligne sur deux un peu plus claire.
+  const GROUPS = [['Outils', ['sel', 'move', 'erase']], ['Convoyeurs', ['conv', 'courbe', 'src', 'bin', 'div', 'lift', 'turn', 'pal']],
+    ['Capteurs', ['opt', 'ind', 'las', 'bal', 'code', 'col']], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
+  const TOOL_BY = {}; TOOLS.forEach((t) => { TOOL_BY[t[0]] = t; });
+  GROUPS.forEach(([title, ids]) => {
+    $('tools').appendChild(mk('h3', null, title));
+    ids.forEach((id, k) => {
+      const [, label, color] = TOOL_BY[id], b = mk('button', k % 2 ? 'alt' : null), sw = mk('i'); sw.style.background = color;
+      b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
+      b.addEventListener('click', () => setTool(id));
+      $('tools').appendChild(b);
+    });
   });
   const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler, glissez-la pour la déplacer (elle emmène ses capteurs). Glissez sur le sol pour sélectionner une zone. Deux doigts ou clic droit : déplacer la vue. Clavier : flèches, R (tourner), Suppr, Ctrl+C, Ctrl+V, Ctrl+D.',
     conv: 'Glissez du début à la fin du convoyeur : il prend la longueur tracée. Partez du bout d\'un convoyeur pour continuer la ligne (même moteur). Un simple toucher pose un convoyeur de 1 m (dans le prolongement, près du bout d\'un autre).',
-    courbe: 'Touchez le bout d\'un convoyeur pour y accrocher une courbe (90° à droite, rayon 1 m), puis réglez le rayon et l\'angle dans la fiche de la pièce.',
+    courbe: 'Touchez le bout d\'un convoyeur pour y accrocher une courbe de 90° (rayon 1 m) : touchez un peu à droite ou à gauche du bout pour le sens du virage. Elle peut partir de la sortie ou arriver à l\'entrée. Rayon, angle et sens se règlent dans la fiche.',
     deco: 'Barrière, rayonnage, armoire, cône ou marquage au sol : choisissez dans le réglage de la pièce posée. Le marquage peut passer sous les machines.', erase: 'Touchez les pièces à retirer. Deux doigts : déplacer la vue.' };
   function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Angle » : tourner la pièce.'; }
   toolHint();
@@ -87,8 +94,15 @@
       return { specs: [{ t: 'conv', x: Math.round(c.x * 1000) / 1000, y: Math.round(c.y * 1000) / 1000, z, a, name, len, rol: false }], note: 'Convoyeur de ' + fnum(len).replace('.', ',') + ' m à ' + fnum(a) + '°' };
     }
     if (tool === 'courbe') {
-      const e = nearEnd(pt, true);
-      return { specs: [{ t: 'courbe', x: e ? e.x : P0.x, y: e ? e.y : P0.y, z: e ? e.z : 0, a: e ? e.a : toolAng, name: e ? e.name : freeName('M'), r: 1, sw: 90 }] };
+      // Près de la sortie d'une bande : la courbe part de là ; près de son entrée : la courbe y arrive.
+      // Le côté touché (à gauche ou à droite du bout) choisit le sens du virage.
+      const e = nearEnd(pt, false), name = e ? e.name : freeName('M');
+      if (!e) return { specs: [{ t: 'courbe', x: P0.x, y: P0.y, z: 0, a: toolAng, name, r: 1, sw: 90 }] };
+      const run = e.end ? e.a : wrapDeg(e.a + 180), side = -(pt.x - e.x) * Math.sin(run * D2R) + (pt.y - e.y) * Math.cos(run * D2R);
+      const sw = side < -0.08 ? -90 : 90;
+      if (e.end) return { specs: [{ t: 'courbe', x: e.x, y: e.y, z: e.z, a: run, name, r: 1, sw }], note: 'Virage à ' + (sw > 0 ? 'droite' : 'gauche') + ' (touchez de l\'autre côté du bout pour l\'autre sens)' };
+      const a0 = wrapDeg(run - sw), q = { x: 0, y: 0, a: a0, r: 1, sw }, ex = curvePt2(curveGeo(q), 1, 0);
+      return { specs: [{ t: 'courbe', x: Math.round((e.x - ex[0]) * 1000) / 1000, y: Math.round((e.y - ex[1]) * 1000) / 1000, z: e.z, a: a0, name, r: 1, sw }], note: 'Virage à ' + (sw > 0 ? 'droite' : 'gauche') + ' qui arrive sur ce convoyeur' };
     }
     if (tool === 'erase') {
       // Des capteurs, butées… à cet endroit : la gomme les retire tous d'un coup, et laisse la bande. Sinon la pièce et ce qui est posé dessus.

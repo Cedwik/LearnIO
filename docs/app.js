@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.8', BUILD = '22/12/2026 18:41'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.19.9', BUILD = '22/12/2026 21:15'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -246,7 +246,7 @@
     const out = [];
     scene.parts.forEach((p) => {
       if (p.t === 'conv') { const L = (p.len || 1) / 2, e = worldOf(p, L, 0), s = worldOf(p, -L, 0); out.push({ x: e[0], y: e[1], a: p.a || 0, z: p.z || 0, name: p.name, end: true }, { x: s[0], y: s[1], a: wrapDeg((p.a || 0) + 180), z: p.z || 0, name: p.name, end: false }); }
-      else if (p.t === 'courbe') { const g = curveGeo(p), e = curvePt2(g, 1, 0); out.push({ x: e[0], y: e[1], a: wrapDeg((p.a || 0) + (p.sw || 90)), z: p.z || 0, name: p.name, end: true }); }
+      else if (p.t === 'courbe') { const g = curveGeo(p), e = curvePt2(g, 1, 0); out.push({ x: e[0], y: e[1], a: wrapDeg((p.a || 0) + (p.sw || 90)), z: p.z || 0, name: p.name, end: true }, { x: p.x, y: p.y, a: wrapDeg((p.a || 0) + 180), z: p.z || 0, name: p.name, end: false }); }
     });
     return out;
   }
@@ -449,7 +449,7 @@
     const t0 = cam.tilt; if (!cam.flat) { cam.tilt = TILT0; applyTilt(); } // taille du canevas : celle de l'inclinaison par défaut
     const [minX, maxX, minY, maxY] = bounds();
     if (!cam.flat) { cam.tilt = t0; applyTilt(); }
-    const avail = Math.max(240, $('stage').clientWidth);
+    const avail = Math.max(200, $('stageIn').clientWidth);
     let scale = avail / (maxX - minX);
     // En plein écran (mode Simulation), l'usine prend toute la hauteur laissée par les barres et le pupitre.
     const full = document.body.classList.contains('fs-scene') && !$('desk').hidden;
@@ -464,6 +464,7 @@
     fitView();
     clampCam();
     size3d();
+    $('tools').style.maxHeight = Math.max(260, $('stageIn').offsetHeight) + 'px'; // la liste des composants suit la hauteur de l'usine
   }
   function path(a, proj, fill, stroke) {
     ctx.beginPath();
@@ -971,10 +972,34 @@
     q.x = Math.round((q.x + dx) * 1000) / 1000; q.y = Math.round((q.y + dy) * 1000) / 1000;
     return q;
   }
+  // Entrée et sortie d'une bande : point et direction de marche (degrés).
+  function beltIO(p) {
+    if (p.t === 'conv') { const L = (p.len || 1) / 2; return [{ pt: worldOf(p, -L, 0), a: p.a || 0, inn: true }, { pt: worldOf(p, L, 0), a: p.a || 0, inn: false }]; }
+    if (p.t === 'courbe') return [{ pt: [p.x, p.y], a: p.a || 0, inn: true }, { pt: curvePt2(curveGeo(p), 1, 0), a: wrapDeg((p.a || 0) + (p.sw || 90)), inn: false }];
+    return [];
+  }
+  // Aimant des bouts de bande (avec la grille) : une entrée déplacée tout près d'une sortie fixe (ou l'inverse), dans à peu près
+  // la même direction, vient s'y raccorder exactement (position et angle). Renvoie les pièces corrigées, ou null.
+  function beltMagnet(list, specs) {
+    if (!(snapLen > 0)) return null;
+    const set = new Set(list), fixed = [];
+    scene.parts.forEach((p, i) => { if (!set.has(i)) beltIO(p).forEach((e) => fixed.push(Object.assign({ z: p.z || 0 }, e))); });
+    let best = null;
+    specs.forEach((sp) => beltIO(sp).forEach((m) => fixed.forEach((f) => {
+      if (f.inn === m.inn || Math.abs(f.z - (sp.z || 0)) > 0.05) return;
+      const d = Math.hypot(f.pt[0] - m.pt[0], f.pt[1] - m.pt[1]), da = wrapDeg(f.a - m.a);
+      if (d < 0.3 && Math.abs(da) <= 30 && (d > 0.001 || Math.abs(da) > 0.05) && (!best || d < best.d)) best = { d, da, m, f };
+    })));
+    if (!best) return null;
+    return specs.map((sp) => { const q = placed(sp, 0, 0, best.da, best.m.pt[0], best.m.pt[1]); q.x = Math.round((q.x + best.f.pt[0] - best.m.pt[0]) * 1000) / 1000; q.y = Math.round((q.y + best.f.pt[1] - best.m.pt[1]) * 1000) / 1000; return q; });
+  }
   function planOf(list, dx, dy, da, cx, cy) {
-    const set = new Set(list), specs = list.map((i) => placed(scene.parts[i], dx, dy, da, cx, cy));
-    const parts = scene.parts.map((p, i) => (set.has(i) ? specs[list.indexOf(i)] : p));
-    const err = checkParts(parts);
+    const set = new Set(list);
+    let specs = list.map((i) => placed(scene.parts[i], dx, dy, da, cx, cy));
+    const make = (sp) => scene.parts.map((p, i) => (set.has(i) ? sp[list.indexOf(i)] : p));
+    const mag = beltMagnet(list, specs);
+    if (mag && !checkParts(make(mag))) specs = mag;
+    const parts = make(specs), err = checkParts(parts);
     return { specs, ok: !err, err, parts };
   }
   const movePlan = (list, dx, dy) => planOf(list, dx, dy, 0, 0, 0);
@@ -988,10 +1013,11 @@
     return done;
   }
   const doMove = (list, dx, dy, keep) => applyPlan(list, movePlan(list, dx, dy), keep);
-  // Centre d'un groupe : le centre des pièces au sol (une courbe tourne autour de son entrée).
+  // Centre d'un groupe : le centre des pièces au sol (le milieu du virage pour une courbe).
   function centerOf(list) {
     const fl = list.filter((i) => !OVER.has(scene.parts[i].t)), use = fl.length ? fl : list;
-    return [use.reduce((s, i) => s + scene.parts[i].x, 0) / use.length, use.reduce((s, i) => s + scene.parts[i].y, 0) / use.length];
+    const c = use.map((i) => { const p = scene.parts[i]; return p.t === 'courbe' ? curvePt2(curveGeo(p), 0.5, 0) : [p.x, p.y]; });
+    return [c.reduce((s, q) => s + q[0], 0) / c.length, c.reduce((s, q) => s + q[1], 0) / c.length];
   }
   function rotateSel(dir) {
     const base = selection();
@@ -1265,15 +1291,22 @@
     ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
     ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
   let tool = 'sel', toolAng = 0, decoKind = 'barriere';
-  TOOLS.forEach(([id, label, color]) => {
-    const b = mk('button'); const sw = mk('i'); sw.style.background = color;
-    b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
-    b.addEventListener('click', () => setTool(id));
-    $('tools').appendChild(b);
+  // Liste des composants à gauche de l'usine (mode Édition), rangée par familles ; une ligne sur deux un peu plus claire.
+  const GROUPS = [['Outils', ['sel', 'move', 'erase']], ['Convoyeurs', ['conv', 'courbe', 'src', 'bin', 'div', 'lift', 'turn', 'pal']],
+    ['Capteurs', ['opt', 'ind', 'las', 'bal', 'code', 'col']], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
+  const TOOL_BY = {}; TOOLS.forEach((t) => { TOOL_BY[t[0]] = t; });
+  GROUPS.forEach(([title, ids]) => {
+    $('tools').appendChild(mk('h3', null, title));
+    ids.forEach((id, k) => {
+      const [, label, color] = TOOL_BY[id], b = mk('button', k % 2 ? 'alt' : null), sw = mk('i'); sw.style.background = color;
+      b.append(sw, mk('span', null, label)); b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool);
+      b.addEventListener('click', () => setTool(id));
+      $('tools').appendChild(b);
+    });
   });
   const HINTS = { move: 'Un doigt déplace la vue. Deux doigts : zoomer et tourner.', sel: 'Touchez une pièce pour la régler, glissez-la pour la déplacer (elle emmène ses capteurs). Glissez sur le sol pour sélectionner une zone. Deux doigts ou clic droit : déplacer la vue. Clavier : flèches, R (tourner), Suppr, Ctrl+C, Ctrl+V, Ctrl+D.',
     conv: 'Glissez du début à la fin du convoyeur : il prend la longueur tracée. Partez du bout d\'un convoyeur pour continuer la ligne (même moteur). Un simple toucher pose un convoyeur de 1 m (dans le prolongement, près du bout d\'un autre).',
-    courbe: 'Touchez le bout d\'un convoyeur pour y accrocher une courbe (90° à droite, rayon 1 m), puis réglez le rayon et l\'angle dans la fiche de la pièce.',
+    courbe: 'Touchez le bout d\'un convoyeur pour y accrocher une courbe de 90° (rayon 1 m) : touchez un peu à droite ou à gauche du bout pour le sens du virage. Elle peut partir de la sortie ou arriver à l\'entrée. Rayon, angle et sens se règlent dans la fiche.',
     deco: 'Barrière, rayonnage, armoire, cône ou marquage au sol : choisissez dans le réglage de la pièce posée. Le marquage peut passer sous les machines.', erase: 'Touchez les pièces à retirer. Deux doigts : déplacer la vue.' };
   function toolHint() { $('toolHint').textContent = HINTS[tool] || 'Un aperçu montre la pièce avant de la poser : vert, c\'est possible ; rouge, non. Au doigt, glissez puis lâchez pour poser. Touche R ou bouton « Angle » : tourner la pièce.'; }
   toolHint();
@@ -1348,8 +1381,15 @@
       return { specs: [{ t: 'conv', x: Math.round(c.x * 1000) / 1000, y: Math.round(c.y * 1000) / 1000, z, a, name, len, rol: false }], note: 'Convoyeur de ' + fnum(len).replace('.', ',') + ' m à ' + fnum(a) + '°' };
     }
     if (tool === 'courbe') {
-      const e = nearEnd(pt, true);
-      return { specs: [{ t: 'courbe', x: e ? e.x : P0.x, y: e ? e.y : P0.y, z: e ? e.z : 0, a: e ? e.a : toolAng, name: e ? e.name : freeName('M'), r: 1, sw: 90 }] };
+      // Près de la sortie d'une bande : la courbe part de là ; près de son entrée : la courbe y arrive.
+      // Le côté touché (à gauche ou à droite du bout) choisit le sens du virage.
+      const e = nearEnd(pt, false), name = e ? e.name : freeName('M');
+      if (!e) return { specs: [{ t: 'courbe', x: P0.x, y: P0.y, z: 0, a: toolAng, name, r: 1, sw: 90 }] };
+      const run = e.end ? e.a : wrapDeg(e.a + 180), side = -(pt.x - e.x) * Math.sin(run * D2R) + (pt.y - e.y) * Math.cos(run * D2R);
+      const sw = side < -0.08 ? -90 : 90;
+      if (e.end) return { specs: [{ t: 'courbe', x: e.x, y: e.y, z: e.z, a: run, name, r: 1, sw }], note: 'Virage à ' + (sw > 0 ? 'droite' : 'gauche') + ' (touchez de l\'autre côté du bout pour l\'autre sens)' };
+      const a0 = wrapDeg(run - sw), q = { x: 0, y: 0, a: a0, r: 1, sw }, ex = curvePt2(curveGeo(q), 1, 0);
+      return { specs: [{ t: 'courbe', x: Math.round((e.x - ex[0]) * 1000) / 1000, y: Math.round((e.y - ex[1]) * 1000) / 1000, z: e.z, a: a0, name, r: 1, sw }], note: 'Virage à ' + (sw > 0 ? 'droite' : 'gauche') + ' qui arrive sur ce convoyeur' };
     }
     if (tool === 'erase') {
       // Des capteurs, butées… à cet endroit : la gomme les retire tous d'un coup, et laisse la bande. Sinon la pièce et ce qui est posé dessus.
@@ -1738,6 +1778,7 @@
       numRow('Taille', [['len', 'Longueur (m)', p.len || 1, 0.5, 20, 0.05, (v) => { const q = cur(), s0 = worldOf(q, -(q.len || 1) / 2, 0); edit(() => { q.len = v; q.x = Math.round((s0[0] + Math.cos((q.a || 0) * D2R) * v / 2) * 1000) / 1000; q.y = Math.round((s0[1] + Math.sin((q.a || 0) * D2R) * v / 2) * 1000) / 1000; }); }]]);
       chipRow2('Bande', [['bande', 'Bande'], ['rouleaux', 'Rouleaux']], p.rol ? 'rouleaux' : 'bande', (v) => edit(() => { p.rol = v === 'rouleaux'; }) && refreshInspector());
     } else if (p.t === 'courbe') {
+      chipRow2('Sens', [['gauche', 'À gauche'], ['droite', 'À droite']], (p.sw || 90) < 0 ? 'gauche' : 'droite', (v) => { const q = cur(), s2 = v === 'gauche' ? -1 : 1; if (Math.sign(q.sw || 90) === s2) return; edit(() => { q.sw = -(q.sw || 90); }) && refreshInspector(); });
       numRow('Virage', [['r', 'Rayon (m)', p.r || 1, 0.5, 5, 0.05, (v) => edit(() => { cur().r = v; })], ['sw', 'Angle (°, + à droite)', p.sw || 90, -180, 180, 5, (v) => { if (Math.abs(v) < 5) { edMsg('Angle du virage : au moins 5°.', true); return; } edit(() => { cur().sw = v; }); }]]);
     }
     if (BELTS.has(p.t)) {
@@ -3265,7 +3306,7 @@
     if (!v3dOn) setFlat(flatPref(m)); // la vue 3D reste ouverte : on peut aussi modifier l'usine en 3D
     if (v3dOn) $('viewHint').textContent = m === 'edit' ? HINT_3D_EDIT : HINT_3D;
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
-    $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit';
+    $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit'; $('tools').hidden = m !== 'edit';
     if (started) layout();
     cv.classList.toggle('edit', m === 'edit');
     X.set_run(0); X.reset();
@@ -3276,7 +3317,7 @@
   $('mSim').addEventListener('click', () => setMode('sim'));
   $('mEdit').addEventListener('click', () => setMode('edit'));
   window.addEventListener('resize', layout);
-  if (window.ResizeObserver) { let lastW = 0; new ResizeObserver(() => { const w = $('stage').clientWidth; if (w !== lastW) { lastW = w; layout(); } }).observe($('stage')); }
+  if (window.ResizeObserver) { let lastW = 0; new ResizeObserver(() => { const w = $('stageIn').clientWidth; if (w !== lastW) { lastW = w; layout(); } }).observe($('stageIn')); }
 
   // ---------- Largeur réglable du panneau de droite (grand écran) ----------
   const K_SPLIT = 'learnio.panneau.v1', split = $('split');

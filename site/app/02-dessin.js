@@ -63,7 +63,7 @@
     const t0 = cam.tilt; if (!cam.flat) { cam.tilt = TILT0; applyTilt(); } // taille du canevas : celle de l'inclinaison par défaut
     const [minX, maxX, minY, maxY] = bounds();
     if (!cam.flat) { cam.tilt = t0; applyTilt(); }
-    const avail = Math.max(240, $('stage').clientWidth);
+    const avail = Math.max(200, $('stageIn').clientWidth);
     let scale = avail / (maxX - minX);
     // En plein écran (mode Simulation), l'usine prend toute la hauteur laissée par les barres et le pupitre.
     const full = document.body.classList.contains('fs-scene') && !$('desk').hidden;
@@ -78,6 +78,7 @@
     fitView();
     clampCam();
     size3d();
+    $('tools').style.maxHeight = Math.max(260, $('stageIn').offsetHeight) + 'px'; // la liste des composants suit la hauteur de l'usine
   }
   function path(a, proj, fill, stroke) {
     ctx.beginPath();
