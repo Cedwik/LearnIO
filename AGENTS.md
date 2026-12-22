@@ -64,7 +64,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `docs/app.js` | Le code du site **assemblé** par `./assemble-site.sh` à partir de `site/app/` : ne jamais le modifier directement |
 | `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
 | `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |
-| `docs/modeles3d/` | Modèles 3D (.glb). `fabrique/fabrique.py` fabrique convoyeur, vérin et citerne : modifier le script puis le relancer, jamais le .glb à la main |
+| `docs/modeles3d/` | Modèles 3D (.glb). `fabrique/fabrique.py` (convoyeur, vérin, citerne) et `fabrique/pieces.py` (toutes les autres pièces) les fabriquent : modifier le script puis le relancer, jamais le .glb à la main. Toute nouvelle pièce : un vrai modèle du même niveau de détail, pas des blocs simples |
 | `docs/textures/` | Textures de la vue 3D, reprises d'Open Industry Project (MIT) : voir `THIRD_PARTY_NOTICES.md` |
 | `docs/learnio_core.wasm` | Le cœur compilé (ne pas modifier à la main) |
 | `docs/modeles/`, `docs/exemples/`, `docs/exercices/` | Scènes, programmes et exercices en texte ; plusieurs sont lus par les tests Rust |

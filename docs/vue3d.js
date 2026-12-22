@@ -61,11 +61,23 @@ function restyle(o, map) {
   o.traverse((m) => { if (m.isMesh && byName[m.name]) m.material = byName[m.name]; });
 }
 
+// Modèles fabriqués par docs/modeles3d/fabrique (fabrique.py et pieces.py)
+const MODELES = { conv: 'convoyeur', verin: 'verin', citerne: 'citerne', arrivee: 'arrivee', bac: 'bac', ascenseur: 'ascenseur', table: 'table', palette: 'palette',
+  butee: 'butee', variateur: 'variateur', aiguillage: 'aiguillage', porte: 'porte', colonne: 'colonne', capteurs: 'capteurs', balance: 'balance',
+  code: 'capteur-code', couleur: 'capteur-couleur', barriere: 'barriere', rayonnage: 'rayonnage', armoire: 'armoire', cone: 'cone' };
 async function loadModels(v) {
-  const ld = new GLTFLoader(), q = '?v=' + encodeURIComponent(v);
-  const [conv, verin, citerne] = await Promise.all(['convoyeur', 'verin', 'citerne'].map((n) => ld.loadAsync('modeles3d/' + n + '.glb' + q)));
-  return { conv: conv.scene, verin: verin.scene, citerne: citerne.scene };
+  const ld = new GLTFLoader(), q = '?v=' + encodeURIComponent(v), keys = Object.keys(MODELES);
+  const list = await Promise.all(keys.map((k) => ld.loadAsync('modeles3d/' + MODELES[k] + '.glb' + q)));
+  const out = {}; keys.forEach((k, j) => { out[k] = list[j].scene; });
+  return out;
 }
+// Copie d'un modèle (ou d'un de ses éléments), avec ses propres matières pour celles qui changent de couleur
+function copie(o, own) {
+  const c = o.clone(true);
+  if (own) c.traverse((m) => { if (m.isMesh && own.indexOf(m.name) >= 0) m.material = m.material.clone(); });
+  return c;
+}
+const node = (o, n) => o.getObjectByName(nameOf(n));
 
 function setup() {
   renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -468,179 +480,102 @@ function build() {
     void i;
   }
   function part3d(p, i) {
-    const cx = 0, cz = 0, rot = 0, dv = [1, 0], q = [0, 1];
+    const cx = 0, cz = 0, q = [0, 1];
+    const add = (o, x, y, z) => { o.position.set(x || 0, y || 0, z || 0); tgt.add(o); return o; };
+    const own = (o, n) => { const m = node(o, n); if (!m) return null; m.material = m.material.clone(); return m.material; };
     if (p.t === 'lift') {
-      // Ascenseur : quatre montants et un plateau à bande qui monte d'un étage
-      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; tgt.add(g);
-      const top = (p.floors || 2) - 1, H = BELT + top * UP + 0.25;
-      for (const [a2, b2] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) g.add(mesh(geoBox(0.06, H, 0.06), M.post, a2, H / 2, b2));
-      for (let k = 1; k <= top; k++) for (const b2 of [-0.45, 0.45]) g.add(mesh(geoBox(0.9, 0.04, 0.04), M.post, 0, BELT + k * UP + 0.12, b2)); // traverses à chaque étage
-      const plat = mesh(geoBox(0.8, 0.08, 0.8), MAT.tread.clone(), 0, BELT - 0.04, 0); g.add(plat);
-      live.push({ t: 'lift', k: kLift++, top, plat, im: ioOf(i, 'lm'), name: p.name, tg: tag(p.name, cx, H + 0.3, cz) });
+      // Ascenseur : montants et chaînes à la hauteur des étages, une traverse par étage, plateau à bande
+      const o = add(copie(models.ascenseur)), top = (p.floors || 2) - 1, H = BELT + top * UP + 0.25;
+      for (const n of ['Montants', 'Chaînes']) node(o, n).scale.y = H;
+      for (const n of ['Tête', 'Moteur']) node(o, n).position.y = H;
+      const tr = node(o, 'Traverse');
+      for (let k = 1; k <= top; k++) { const t = k === 1 ? tr : tr.clone(true); t.position.y = BELT + k * UP + 0.12; if (k > 1) o.add(t); }
+      const plat = node(o, 'Plateau'), pm = own(o, 'Châssis du plateau');
+      live.push({ t: 'lift', k: kLift++, top, plat, pm, im: ioOf(i, 'lm'), name: p.name, tg: tag(p.name, cx, H + 0.4, cz) });
     } else if (p.t === 'light') {
       // Colonne lumineuse : vert, orange, rouge, et la sonnerie au sommet
-      const g = new THREE.Group(); g.position.set(cx, 0, cz); tgt.add(g);
-      g.add(mesh(geoBox(0.3, 0.06, 0.3), MAT.dark, 0, 0.03, 0));
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.3, 12), MAT.steel); pole.position.y = 0.68; g.add(pole);
-      const cyl = new THREE.CylinderGeometry(0.075, 0.075, 0.16, 24), ms = [];
-      [0x4ccb7f, 0xf2a23a, 0xff6b5e].forEach((c, k) => {
-        const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, transparent: true, opacity: 0.9, emissive: c, emissiveIntensity: 0 });
-        const o = new THREE.Mesh(cyl, m); o.position.y = 1.42 + k * 0.17; g.add(o); ms.push(m);
-      });
-      const bz = new THREE.MeshStandardMaterial({ color: 0x2b3138, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 });
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.1, 24), bz); cap.position.y = 1.97; g.add(cap);
+      const o = add(copie(models.colonne));
+      const ms = ['Feu vert', 'Feu orange', 'Feu rouge'].map((n) => { const m = own(o, n); m.emissive = m.color.clone(); m.emissiveIntensity = 0; return m; });
+      const bz = own(o, 'Sonnerie'); bz.emissive = new THREE.Color(0xffffff); bz.emissiveIntensity = 0;
       const io = (s2) => IO.findIndex((dd) => dd.name === p.name + s2);
-      live.push({ t: 'light', ms, bz, ios: [io('_V'), io('_O'), io('_R')], is: io('_S'), name: p.name, tg: tag(p.name, cx, 2.2, cz) });
+      live.push({ t: 'light', ms, bz, ios: [io('_V'), io('_O'), io('_R')], is: io('_S'), name: p.name, tg: tag(p.name, cx, 2.25, cz) });
     } else if (p.t === 'deco') {
-      deco3d(p, cx, cz, rot, dv, q);
+      if (p.kind === 'marquage') {
+        const t = hatchTex(), m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 });
+        const o = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), m); o.rotation.x = -Math.PI / 2; o.position.y = 0.004; o.userData.floor = true; tgt.add(o);
+      } else add(copie(models[p.kind] || models.cone));
     } else if (p.t === 'turn') {
-      // Table tournante : un socle et un plateau carré qui tourne d'un quart de tour
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, BELT - 0.06, 32), MAT.dark); base.position.set(cx, (BELT - 0.06) / 2, cz); tgt.add(base);
-      const top = new THREE.Group(); top.position.set(cx, BELT - 0.04, cz); tgt.add(top);
-      top.add(mesh(geoBox(0.9, 0.06, 0.9), MAT.tread, 0, 0, 0));
-      top.add(mesh(geoBox(0.3, 0.02, 0.08), mat(0xe6e9ed), 0.2, 0.04, 0)); // flèche du sens de la bande
-      live.push({ t: 'turn', k: kTurn++, top, rot, im: ioOf(i, 'tm'), name: p.name, tg: tag(p.name, cx, BELT + 0.6, cz) });
+      const o = add(copie(models.table)), top = node(o, 'Plateau');
+      live.push({ t: 'turn', k: kTurn++, top, rot: 0, im: ioOf(i, 'tm'), name: p.name, tg: tag(p.name, cx, BELT + 0.6, cz) });
     } else if (p.t === 'pal') {
-      const g = new THREE.Group(); g.position.set(cx, 0, cz); tgt.add(g);
-      const wood = MAT.wood;
-      g.add(mesh(geoBox(0.9, 0.03, 0.9), wood, 0, 0.13, 0));
-      for (const b2 of [-0.38, 0, 0.38]) g.add(mesh(geoBox(0.9, 0.1, 0.1), wood, 0, 0.06, b2));
+      const g = add(copie(models.palette));
       live.push({ t: 'pal', k: kPal++, g, name: p.name, tg: tag(p.name, cx, 0.9, cz) });
     } else if (p.t === 'push') {
-      const o = models.verin.clone(true); o.position.set(cx, 0, cz); o.rotation.y = rot; tgt.add(o);
+      const o = models.verin.clone(true); tgt.add(o);
       const et = o.getObjectByName(nameOf('Etage 1')), tige = o.getObjectByName(nameOf('Tige'));
       const fr = o.getObjectByName(nameOf('Fin de course rentré')), fs = o.getObjectByName(nameOf('Fin de course sorti'));
       [fr, fs].forEach((f) => { if (f && f.material) f.material = f.material.clone(); });
       live.push({ t: 'push', k: kPush++, et, tige, fr, fs, ir: ioOf(i, 'rentre'), is: ioOf(i, 'sorti'), iv: ioOf(i, 'push'), tg: tag(p.name, ...world(o, -0.12, 1.02, 0).toArray()) });
     } else if (p.t === 'src') {
-      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
-      g.add(mesh(geoBox(0.8, 0.75, 0.8), M.src, 0, 0.83, 0));
-      for (const [a2, b2] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]]) g.add(mesh(geoBox(0.06, 0.46, 0.06), MAT.steel, a2, 0.23, b2));
-      g.add(mesh(geoBox(0.7, 0.04, 0.7), MAT.steel, 0, 0.47, 0));
-      g.add(mesh(geoBox(0.04, 0.42, 0.56), M.srcDark, 0.40, 0.84, 0)); // ouverture de sortie, vers le convoyeur
-      tgt.add(g);
+      add(copie(models.arrivee));
     } else if (p.t === 'bin') {
-      const g = new THREE.Group(); g.position.set(cx, 0, cz);
-      g.add(mesh(geoBox(0.9, 0.03, 0.9), MAT.tread, 0, 0.015, 0));
-      for (const [x, z, w, dd] of [[0, -0.435, 0.9, 0.03], [0, 0.435, 0.9, 0.03], [-0.435, 0, 0.03, 0.9], [0.435, 0, 0.03, 0.9]]) g.add(mesh(geoBox(w, 0.36, dd), M.bin, x, 0.18, z));
-      tgt.add(g);
+      add(copie(models.bac));
     } else if (p.t === 'sens' && p.kind === 'col') {
       // Capteur de couleur : tête au-dessus de la bande, sa diode prend la couleur lue
-      tgt.add(mesh(geoBox(0.04, 1.05, 0.04), M.post, cx + q[0] * 0.45, 0.52, cz + q[1] * 0.45));
-      tgt.add(mesh(geoBox(0.04, 0.04, 0.45), M.post, cx + q[0] * 0.22, 1.03, cz + q[1] * 0.22).rotateY(rot));
-      tgt.add(mesh(geoBox(0.14, 0.1, 0.14), mat(0x2b3138), cx, 0.98, cz));
-      const led = new THREE.MeshStandardMaterial({ color: 0xe6e9ed, emissive: 0xffffff, emissiveIntensity: 0 });
-      tgt.add(mesh(geoBox(0.08, 0.02, 0.08), led, cx, 0.92, cz));
-      live.push({ t: 'colsens', io: ioOf(i), led, name: p.name, tg: tag(p.name, cx + q[0] * 0.45, 1.2, cz + q[1] * 0.45) });
+      const o = add(copie(models.couleur)), led = own(o, 'Diode'); led.emissive = new THREE.Color(0xffffff); led.emissiveIntensity = 0;
+      live.push({ t: 'colsens', io: ioOf(i), led, name: p.name, tg: tag(p.name, cx + q[0] * 0.45, 1.25, cz + q[1] * 0.45) });
     } else if (p.t === 'div') {
-      // Aiguillage : bras pivotant au coin d'entrée, du côté opposé à la sortie
-      const s2 = p.side === 'gauche' ? -1 : 1, qs = [q[0] * s2, q[1] * s2];
-      const px = cx - dv[0] * 0.42 - qs[0] * 0.42, pz = cz - dv[1] * 0.42 - qs[1] * 0.42;
-      tgt.add(mesh(geoBox(0.1, BELT + 0.12, 0.1), MAT.dark, px, (BELT + 0.12) / 2, pz));
-      const arm = new THREE.Group(); arm.position.set(px, BELT + 0.07, pz); tgt.add(arm);
-      const bar = mesh(geoBox(0.8, 0.09, 0.03), mat(0xf2b53a, { roughness: 0.5 }), 0.4, 0, 0); arm.add(bar);
-      const a0 = Math.atan2(-dv[1], dv[0]), a1 = Math.atan2(-(dv[1] + qs[1]), dv[0] + qs[0]); // repos : le long de la bande ; pivoté : en biais
-      live.push({ t: 'div', io: ioOf(i), arm, a0, a1, m: bar.material, name: p.name, tg: tag(p.name, px, BELT + 0.45, pz) });
+      // Aiguillage : bras pivotant au coin d'entrée, du côté opposé à la sortie (modèle retourné pour un aiguillage à gauche)
+      const o = add(copie(models.aiguillage)), left = p.side === 'gauche';
+      if (left) o.scale.z = -1;
+      const arm = node(o, 'Bras');
+      live.push({ t: 'div', io: ioOf(i), arm, a0: 0, a1: -Math.PI / 4, name: p.name, tg: tag(p.name, -0.42, BELT + 0.5, left ? 0.42 : -0.42) });
     } else if (p.t === 'door') {
-      // Porte de sécurité : deux montants et un panneau grillagé qui pivote d'un quart de tour
-      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; tgt.add(g);
-      const dk2 = mat(0x2b3138), yl = mat(0xf2c200, { roughness: 0.5 });
-      for (const b2 of [-0.48, 0.48]) g.add(mesh(geoBox(0.06, 1.6, 0.06), dk2, 0.45, 0.8, b2));
-      g.add(mesh(geoBox(0.06, 0.06, 1.0), dk2, 0.45, 1.6, 0));
-      const hinge = new THREE.Group(); hinge.position.set(0.45, 0, -0.45); g.add(hinge);
-      const pm = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.5, metalness: 0.4, transparent: true, opacity: 0.45 });
-      hinge.add(mesh(geoBox(0.02, 1.3, 0.88), pm, 0, 0.75, 0.45));
-      for (const [y2, h2] of [[0.1, 0.04], [1.4, 0.04]]) hinge.add(mesh(geoBox(0.035, h2, 0.9), yl, 0, y2, 0.45));
-      for (const z2 of [0.02, 0.88]) hinge.add(mesh(geoBox(0.035, 1.34, 0.04), yl, 0, 0.75, z2));
-      live.push({ t: 'door', io: ioOf(i), hinge, name: p.name, tg: tag(p.name, cx + dv[0] * 0.45, 1.85, cz + dv[1] * 0.45) });
+      const o = add(copie(models.porte)), hinge = node(o, 'Battant');
+      live.push({ t: 'door', io: ioOf(i), hinge, name: p.name, tg: tag(p.name, cx + 0.45, 1.9, cz) });
     } else if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
-      const io = ioOf(i);
-      if (p.kind === 'bal') { // plateau de pesée et petit afficheur sur le côté
-        tgt.add(mesh(geoBox(0.96, 0.02, 0.96), mat(0x9aa4b2, { metalness: 0.6 }), cx, 0.02, cz));
-        tgt.add(mesh(geoBox(0.04, 0.5, 0.04), M.post, cx + q[0] * 0.48, 0.25, cz + q[1] * 0.48));
-        tgt.add(mesh(geoBox(0.16, 0.1, 0.06), mat(0x1c2128), cx + q[0] * 0.48, 0.55, cz + q[1] * 0.48));
-      } else { // lecteur au-dessus de la bande
-        tgt.add(mesh(geoBox(0.04, 1.2, 0.04), M.post, cx + q[0] * 0.45, 0.6, cz + q[1] * 0.45));
-        tgt.add(mesh(geoBox(0.04, 0.04, 0.45), M.post, cx + q[0] * 0.22, 1.18, cz + q[1] * 0.22).rotateY(rot));
-        tgt.add(mesh(geoBox(0.18, 0.1, 0.18), mat(0x2b3a48), cx, 1.12, cz));
-      }
-      live.push({ t: 'meas', io, name: p.name, bal: p.kind === 'bal', tg: tag(p.name, cx + q[0] * 0.48, p.kind === 'bal' ? 0.75 : 1.35, cz + q[1] * 0.48) });
+      add(copie(p.kind === 'bal' ? models.balance : models.code));
+      live.push({ t: 'meas', io: ioOf(i), name: p.name, bal: p.kind === 'bal', tg: tag(p.name, cx + q[0] * 0.48, p.kind === 'bal' ? 0.8 : 1.4, cz + q[1] * 0.48) });
     } else if (p.t === 'sens') {
-      const ex = cx, ez = cz, y = p.kind === 'las' ? 0.85 : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
+      // Cellules : poteau et pied de chaque côté de la bande, têtes tournées vers la bande
+      const y = p.kind === 'las' ? 0.85 : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
       const hm = api.beltAt(p.x, p.y, true), off = hm && hm.mach ? 0.47 : 0.38; // sur une plate-forme : les montants passent à côté du plateau
-      const side = (s) => [ex + q[0] * off * s, ez + q[1] * off * s];
+      const piece = (n) => copie(node(models.capteurs, n));
+      const post = (s, h) => { const po = piece('Poteau'); po.scale.y = h; add(po, 0, 0, off * s); add(piece('Pied'), 0, 0, off * s); };
+      const head = (n, s, own2) => { const h = copie(node(models.capteurs, n), own2); h.rotation.y = s > 0 ? 0 : Math.PI; add(h, 0, y, off * s); const e = piece('Équerre'); e.rotation.y = h.rotation.y; add(e, 0, y, off * s); return h; };
       if (p.kind === 'opt') {
-        for (const s of [-1, 1]) { const [x, z] = side(s); tgt.add(mesh(geoBox(0.04, y + 0.08, 0.04), M.post, x, (y + 0.08) / 2, z)); }
+        for (const s of [-1, 1]) post(s, y + 0.08);
+        head('Tête optique', 1); head('Réflecteur', -1);
         const bm = new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, opacity: 0.8 });
-        const beam = mesh(geoBox(0.012, 0.012, 0.76), bm, ex, y, ez); beam.rotation.y = rot;
-        tgt.add(beam); const [lx, lz] = side(1); live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, lx, y + 0.16, lz, LV[p.lvl] || 0) });
+        tgt.add(mesh(geoBox(0.012, 0.012, off * 2 - 0.2), bm, cx, y, cz));
+        live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, cx, y + 0.16, off, LV[p.lvl] || 0) });
       } else if (p.kind === 'ind') {
-        const [x, z] = side(1);
-        tgt.add(mesh(geoBox(0.04, y, 0.04), M.post, x, y / 2, z));
-        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 16), M.ind.clone());
-        head.rotation.x = Math.PI / 2; const hold = new THREE.Group(); hold.add(head);
-        hold.position.set(ex + q[0] * 0.33, y, ez + q[1] * 0.33); hold.rotation.y = rot; tgt.add(hold);
-        live.push({ t: 'ind', io, m: head.material, nf: !!p.nf, tg: tag(p.name, x, y + 0.16, z, LV[p.lvl] || 0) });
+        post(1, y + 0.04);
+        const h = head('Tête inductive', 1, [nameOf('Bout inductif')]);
+        const tip = h.getObjectByName(nameOf('Bout inductif')), m = tip.material; m.emissive = new THREE.Color(0x000000);
+        live.push({ t: 'ind', io, m, nf: !!p.nf, tg: tag(p.name, cx, y + 0.16, off, LV[p.lvl] || 0) });
       } else {
-        // Laser : il vise vers l'amont du convoyeur, sur 5 cases au plus.
-        const [x, z] = side(1);
-        tgt.add(mesh(geoBox(0.05, y + 0.06, 0.05), M.post, x, (y + 0.06) / 2, z));
+        // Laser : il vise vers l'amont du convoyeur, sur 5 m au plus.
+        post(1, y + 0.06); head('Tête laser', 1);
         const bm = new THREE.MeshBasicMaterial({ color: 0xff3b2e, transparent: true, opacity: 0.85 });
         const beam = new THREE.Mesh(geoBox(1, 0.01, 0.01), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
-        const g = new THREE.Group(); g.position.set(ex, y, ez); g.rotation.y = rot; g.add(beam); tgt.add(g);
-        live.push({ t: 'las', io, beam, name: p.name, tg: tag(p.name, x, y + 0.16, z) });
+        const g = new THREE.Group(); g.position.set(cx - 0.05, y + 0.005, cz); g.add(beam); tgt.add(g);
+        live.push({ t: 'las', io, beam, name: p.name, tg: tag(p.name, cx, y + 0.16, off) });
       }
     } else if (p.t === 'stop') {
-      const io = ioOf(i);
-      const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot;
-      for (const s of [-1, 1]) g.add(mesh(geoBox(0.05, 0.62, 0.05), M.post, 0, 0.31, 0.36 * s));
-      const bar = mesh(geoBox(0.05, 0.12, 0.66), M.stop, 0, 0.5, 0); g.add(bar); tgt.add(g);
-      live.push({ t: 'stop', io, bar, tg: tag(p.name, ...world(g, 0, 0.95, 0.36).toArray()) });
+      const o = add(copie(models.butee)), bar = node(o, 'Lame');
+      live.push({ t: 'stop', io: ioOf(i), bar, tg: tag(p.name, ...world(o, 0, 0.95, 0.36).toArray()) });
     } else if (p.t === 'tank') {
       // Citerne : le liquide suit le niveau (échelle Y), les vannes s'allument quand elles laissent passer.
-      const o = models.citerne.clone(true); o.position.set(cx, 0, cz); o.scale.setScalar(0.92); tgt.add(o);
+      const o = models.citerne.clone(true); o.scale.setScalar(0.92); tgt.add(o);
       const liq = o.getObjectByName('Liquide');
       const vm = (n) => { const v = o.getObjectByName(n); if (!v || !v.material) return null; v.material = v.material.clone(); return v.material; };
       live.push({ t: 'tank', k: kTank++, liq, vin: vm('Vanne remplissage'), vout: vm('Vanne vidange'), name: p.name, tg: tag(p.name, cx, 2.25, cz) });
     } else if (p.t === 'vfd') {
-      const g = new THREE.Group(); g.position.set(cx + q[0] * 0.43, 0, cz + q[1] * 0.43); g.rotation.y = rot;
-      const box = mesh(geoBox(0.3, 0.5, 0.12), M.vfd.clone(), 0, 0.8, 0); g.add(box);
-      g.add(mesh(geoBox(0.04, 0.55, 0.04), M.post, 0, 0.275, 0)); tgt.add(g);
-      live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), iv: IO.findIndex((dd) => dd.name === p.name + '_VIT'), m: box.material, name: p.name, tg: tag(p.name, ...world(g, 0, 1.18, 0).toArray()) });
+      // Variateur : boîtier au bord de la bande ; sa couleur dit son état
+      const o = add(copie(models.variateur)), m = own(o, 'Boîtier');
+      live.push({ t: 'vfd', io: IO.findIndex((dd) => dd.name === p.name + '_ETAT'), iv: IO.findIndex((dd) => dd.name === p.name + '_VIT'), m, name: p.name, tg: tag(p.name, ...world(o, 0, 1.25, 0.43).toArray()) });
     }
-  }
-  function deco3d(p, cx, cz, rot, dv, q) {
-    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; tgt.add(g); // +X : la direction de la pièce
-    if (p.kind === 'marquage') {
-      const t = hatchTex(), m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 });
-      const o = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), m); o.rotation.x = -Math.PI / 2; o.position.y = 0.004; g.add(o);
-      o.userData.floor = true;
-    } else if (p.kind === 'barriere') {
-      const y = mat(0xf2c200, { roughness: 0.5 }), dk = mat(0x2b3138);
-      for (const b2 of [-0.48, 0, 0.48]) g.add(mesh(geoBox(0.05, 1.1, 0.05), dk, 0.45, 0.55, b2));
-      for (const h of [0.55, 1.05]) g.add(mesh(geoBox(0.04, 0.06, 1.0), y, 0.45, h, 0));
-      g.add(mesh(geoBox(0.02, 0.18, 1.0), y, 0.45, 0.12, 0)); // plinthe
-    } else if (p.kind === 'rayonnage') {
-      const bl = mat(0x3f7fc4, { roughness: 0.5 }), or = mat(0xf2a23a, { roughness: 0.5 });
-      for (const a2 of [-0.45, -0.05]) for (const b2 of [-0.46, 0.46]) g.add(mesh(geoBox(0.05, 2.6, 0.05), bl, a2, 1.3, b2));
-      for (const h of [0.2, 1.05, 1.85, 2.55]) {
-        for (const a2 of [-0.45, -0.05]) g.add(mesh(geoBox(0.04, 0.07, 0.96), or, a2, h, 0));
-        g.add(mesh(geoBox(0.42, 0.03, 0.94), MAT.wood, -0.25, h + 0.03, 0));
-        if (h < 2.5) { g.add(mesh(geoBox(0.34, 0.36, 0.4), MAT.card, -0.25, h + 0.23, -0.22)); if (h > 1) g.add(mesh(geoBox(0.34, 0.26, 0.34), MAT.card, -0.25, h + 0.18, 0.24)); }
-      }
-    } else if (p.kind === 'armoire') {
-      const c = mat(0xc3cad4, { roughness: 0.55, metalness: 0.3 });
-      g.add(mesh(geoBox(0.4, 2.0, 0.8), c, -0.2, 1.0, 0));
-      g.add(mesh(geoBox(0.01, 1.9, 0.01), mat(0x5f6873), 0.005, 1.0, 0)); // fente entre les deux portes
-      for (const b2 of [-0.06, 0.06]) g.add(mesh(geoBox(0.03, 0.18, 0.025), mat(0x2b3138), 0.015, 1.1, b2)); // poignées
-      g.add(mesh(geoBox(0.01, 0.12, 0.12), mat(0xf2c200), 0.005, 1.65, 0.25)); // signe « danger électrique »
-      g.add(mesh(geoBox(0.4, 0.1, 0.8), mat(0x2b3138), -0.2, 0.05, 0)); // socle
-    } else {
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.7, 24), mat(0xff7a1a, { roughness: 0.6 })); c.position.y = 0.37; g.add(c);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.1, 24), mat(0xf2f2f2, { roughness: 0.4 })); band.position.y = 0.42; g.add(band);
-      g.add(mesh(geoBox(0.36, 0.04, 0.36), mat(0x2b3138), 0, 0.02, 0));
-    }
-    void dv; void q;
   }
   // Caisses : une réserve de 24, réutilisées à chaque image
   boxes = [];
@@ -706,7 +641,7 @@ function update() {
     } else if (it.t === 'lift') {
       const pos = Math.max(0, Math.min(it.top, st[ST.LIFTS + it.k] || 0)), at = Math.abs(pos - Math.round(pos)) <= 0.02;
       it.plat.position.y = BELT - 0.04 + pos * 1.2 * BELT;
-      const m = on(it.im); it.plat.material.color.setHex(m ? 0xf2c46a : 0xffffff);
+      const m = on(it.im); if (it.pm) it.pm.color.setHex(m ? 0xf2c46a : 0xffffff);
       setTag(it.tg, it.name + (!at ? ' …' : it.top === 1 ? (pos < 0.5 ? ' bas' : ' haut') : ' étage ' + Math.round(pos)), at ? '' : 'on');
     } else if (it.t === 'light') {
       const lit = it.ios.map((io) => on(io)), s2 = on(it.is);
@@ -798,6 +733,13 @@ export async function start(a, el) {
     const bande = models.conv.getObjectByName(nameOf('Bande transporteuse')); if (bande) bande.visible = false; // remplacée par la toile
     restyle(models.verin, { 'Corps': MAT.steel, 'Support': MAT.dark, 'Etage 1': MAT.roller, 'Tige': MAT.roller });
     restyle(models.citerne, { 'Pieds': MAT.steel, 'Cerclage': MAT.steel });
+    restyle(models.arrivee, { 'Caisson': MAT.frame });
+    restyle(models.ascenseur, { 'Montants': MAT.frame, 'Traverse': MAT.frame, 'Tête': MAT.frame, 'Châssis du plateau': MAT.tread, 'Bande du plateau': MAT.belt });
+    restyle(models.table, { 'Jupe': MAT.frame, 'Plateau tournant': MAT.tread, 'Rouleaux du plateau': MAT.roller });
+    restyle(models.bac, { 'Fond': MAT.tread, 'Parois': MAT.tread });
+    restyle(models.palette, { 'Palette': MAT.wood });
+    restyle(models.rayonnage, { 'Bois': MAT.wood, 'Carton': MAT.card });
+    restyle(models.balance, { 'Plateau de pesée': MAT.tread });
     key = ''; resize(); resetCamera();
   } else resize();
   running = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
