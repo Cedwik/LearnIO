@@ -141,7 +141,8 @@ Compilation du site : `./build-web.sh` (lance les tests, compile le cœur, copie
 | 0.17 (fait) | Sécurité complète et tri : porte de sécurité (contact à ouverture, coupe la puissance quand elle est ouverte, ouverture et fermeture sur le pupitre), aiguillage (bras pivotant, la caisse part à gauche ou à droite), capteur de couleur et caisses peintes au hasard (rouge, vert, bleu ; objectifs par couleur dans un bac), exercices 8 (arrêt d'urgence et réarmement), 9 (porte de sécurité) et 10 (tri par couleur) |
 | 0.18 (fait) | Modifier l'usine en 3D : mêmes outils qu'en 2D (aperçu vert ou rouge sur la case visée), tracé des convoyeurs et gomme en glissant, sélection d'une pièce (sa fiche de réglages s'ouvre), déplacement en glissant (ce qui est posé dessus suit). En Édition, clic gauche ou un doigt pour l'outil, clic droit ou deux doigts pour la vue |
 | 0.18.1 (fait) | Bouton « Grille : oui / non » : afficher ou cacher le quadrillage des cases, en 2D et en 3D (réglage gardé) |
-| 0.19 (en dernier) | Lien de partage (usine et programme compressés dans le lien, tout revérifié à l'ouverture), défis entre amis (objectif, chrono, résultat partagé par lien) |
+| 0.19 (en cours) | Placement libre, comme en CAO : voir « Placement libre : conception » plus bas |
+| 0.20 (en dernier) | Lien de partage (usine et programme compressés dans le lien, tout revérifié à l'ouverture), défis entre amis (objectif, chrono, résultat partagé par lien) |
 | Plus tard (mis de côté) | Programmer avec une IA : bouton « Copier pour l'IA » (usine, entrées et sorties avec commentaires, programme, objectif, erreurs, rien n'est envoyé), scénarios de test dans le site, bac à sable pour un programme proposé (vérification, différences en texte et en ladder, scénarios lancés avant de remplacer le programme) |
 | Ensuite (à revoir) | Open Industry Project propose déjà une version bureau reliée aux vrais automates (Modbus TCP, OPC UA, S7…) : piste d'un export vers lui plutôt que notre propre application. Plan d'origine : Application de bureau sur le même cœur (avec la traduction ladder et GRAFCET déplacée dans le cœur), pilotes Modbus TCP puis S7comm. À voir avant : le même principe de glisser-déposer pour le GRAFCET |
 | Plus tard | OPC UA, passerelle PLCSIM classique, PROFINET, édition de l'usine en 3D |
@@ -152,3 +153,14 @@ Marques de matériel : Learn I/O modélise des comportements (portée, type de s
 
 1. Langage : **décidé, les deux** : texte type SCL et schéma à contacts (ladder), sur le même automate simulé.
 2. Langue de l'interface : français seul, ou aussi anglais ?
+
+
+## Placement libre : conception (0.19)
+
+Décidé le 22/12/2026 : placement libre (choix B, préparé pour un vrai moteur physique plus tard), convoyeurs à longueur réglable, la 2D devient un plan vu de dessus, une seule livraison.
+
+**Format de scène 2** (`learnio-scene 2`) : `sol L P` (largeur et profondeur en mètres), puis une pièce par ligne : `type x y z angle options…`. `x`, `y` : centre de la pièce en mètres (origine au coin nord-ouest du sol, y vers le sud) ; `z` : hauteur de la pièce au-dessus du sol en mètres (0 au sol ; un étage = 0,72 m) ; `angle` en degrés, 0 vers l'est, 90 vers le sud. Les options sont celles du format 1. Pièces nouvelles : `conv x y z a NOM long L [rouleaux]` (plusieurs convoyeurs peuvent porter le même NOM : un seul moteur) ; `courbe x y z a NOM rayon R angle A` (x, y : point d'entrée, a : direction à l'entrée, A : angle tourné, positif = vers la droite). Le format 1 (cases) reste lu tel quel : le cœur le traduit en positions (centre de case, virages automatiques, tronçons).
+
+**Cœur** : la physique ne travaille plus par cases mais sur des « appuis » (convoyeur droit, courbe, plateau d'ascenseur, table tournante), chacun avec sa position, son angle et sa hauteur. Une caisse cherche l'appui sous elle, avance dans son repère (le long, en travers), passe à l'appui suivant au même niveau, sinon tombe (bac, palette ou sol). Capteurs, butées, aiguillages, vérins : repérés par leur position et leur angle. Deux pièces ne peuvent pas se chevaucher (contrôle des rectangles tournés). La partie « mouvement des caisses » est séparée pour pouvoir brancher plus tard un moteur physique (Rapier).
+
+**Site** : plan 2D vu de dessus (léger, pour le téléphone) ; éditeur en 3D façon CAO (flèches X, Y, Z et anneau de rotation, TransformControls de three.js 0.187.0), aimant de grille réglable (aucun, 10 cm, 25 cm, 50 cm, 1 m ; 5°, 15°, 45°, 90°), poignées de longueur ; réglages au clavier (x, y, z, angle, longueur) dans la fiche de la pièce. Les anciennes usines (format 1) s'ouvrent et sont enregistrées au format 2.
