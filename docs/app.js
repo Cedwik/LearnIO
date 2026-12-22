@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.3', BUILD = '22/12/2026 13:33'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.19.4', BUILD = '22/12/2026 13:37'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1549,7 +1549,8 @@
   $('vGrid').addEventListener('click', () => { showGrid = !showGrid; store.set('learnio.grille', showGrid ? '1' : '0'); gridBtn(); });
   const HINT_3D = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Touchez une pièce pour voir ses signaux.';
   const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi ; avec « Sélection », glissez une pièce pour la déplacer. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
-  $('v3d').addEventListener('click', () => set3d(!v3dOn));
+  // Vue choisie gardée dans ce navigateur : la 3D à l'ouverture, sauf si l'on a choisi la 2D
+  $('v3d').addEventListener('click', () => { store.set('learnio.vue', v3dOn ? '2d' : '3d'); set3d(!v3dOn); });
   cv.addEventListener('wheel', (ev) => { ev.preventDefault(); const l = local(ev); zoomAt(l[0], l[1], cam.zoom * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)); }, { passive: false });
 
   const pts = new Map();
@@ -3825,6 +3826,8 @@
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
   started = true;
   setMode('sim');
+  // La vue 3D s'ouvre d'abord (sauf si l'on a choisi la 2D, dans la fenêtre détachée, ou dans un navigateur piloté par les tests)
+  if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true);
   fillUnder(); placeCards();
 
   // ---------- Fenêtre détachée : échanges ----------
