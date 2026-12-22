@@ -12,6 +12,7 @@
     convStart: (pt) => { const e = nearEnd(pt, true); convFrom = { p: e ? { x: e.x, y: e.y } : { x: snapV(pt.x), y: snapV(pt.y) }, end: e }; },
     convTo: (pt) => { if (convFrom) setGhost(convFrom.p, pt); return ghost; },
     convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
+    rotate: (dir) => rotateSel(dir),
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },

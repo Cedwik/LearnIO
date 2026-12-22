@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.1', BUILD = '22/12/2026 12:18'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.19.2', BUILD = '22/12/2026 13:21'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1488,6 +1488,7 @@
     convStart: (pt) => { const e = nearEnd(pt, true); convFrom = { p: e ? { x: e.x, y: e.y } : { x: snapV(pt.x), y: snapV(pt.y) }, end: e }; },
     convTo: (pt) => { if (convFrom) setGhost(convFrom.p, pt); return ghost; },
     convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
+    rotate: (dir) => rotateSel(dir),
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },

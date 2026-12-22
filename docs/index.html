@@ -350,7 +350,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <div class="stage" id="stage"><canvas id="scene" role="img" aria-label="Vue de l'usine"></canvas><div id="scene3d" hidden></div></div>
 <div class="selbar" id="insp" hidden aria-label="Pièce sélectionnée">
 <div class="row selhead"><b id="inspType"></b>
-<span class="acts"><button id="inspRot">Tourner</button><button id="selCopy">Copier</button><button id="selDup">Dupliquer</button><button id="selPaste">Coller</button><button id="inspDel" class="danger">Supprimer</button></span></div>
+<span class="acts"><button id="inspRot">Rotation ↻</button><button id="selCopy">Copier</button><button id="selDup">Dupliquer</button><button id="selPaste">Coller</button><button id="inspDel" class="danger">Supprimer</button></span></div>
 <div class="row" id="inspNameRow"><label for="inspName">Nom dans le programme</label><input type="text" id="inspName" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
 <div class="row" id="inspKindRow"><span class="lbl" id="inspKindLbl">Type</span><div class="chips" id="inspKind" role="group" aria-labelledby="inspKindLbl"></div></div>
 <div class="row" id="inspLvlRow"><span class="lbl" id="inspLvlLbl">Hauteur</span><div class="chips" id="inspLvl" role="group" aria-labelledby="inspLvlLbl"></div></div>
@@ -628,7 +628,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <h3>Construire son usine (mode Édition)</h3>
 <ul>
 <li><b>Placement libre, comme en CAO</b> : les pièces se posent n'importe où sur le sol (en mètres), à n'importe quel angle et à n'importe quelle hauteur. « Accrochage » règle le pas (libre, 10 cm, 25 cm, 50 cm ou 1 m) et celui des angles (5°, 15°, 45° ou 90°). La vue 2D est un plan vu de dessus ; la fiche d'une pièce donne sa position X, Y, sa hauteur et son angle, à taper au clavier. Flèches du clavier : déplacer la sélection d'un pas ; R : la tourner (Maj+R dans l'autre sens).</li>
-<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur ; « Tourner » change la poignée en anneau pour la faire pivoter. Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
+<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur ; « Rotation » change la poignée en anneau pour la faire pivoter, et ↺ ↻ la tournent d'un cran (le pas d'accrochage des angles). Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
 <li><b>Convoyeur</b> : glissez du début à la fin : il prend la longueur tracée (de 0,5 à 20 m). Partez du bout d'un convoyeur pour continuer la ligne. Les bandes qui portent le même nom de moteur (<code>M1</code>…) tournent ensemble ; changez le nom dans la fiche pour leur donner un moteur à part.</li>
 <li><b>Arrivée</b> : dépose des caisses sur le convoyeur placé devant elle (carton, métal ou mélange).</li>
 <li><b>Bac</b> : reçoit et compte les caisses.</li>
@@ -756,6 +756,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.19.1"></script>
+<script src="app.js?v=0.19.2"></script>
 </body>
 </html>

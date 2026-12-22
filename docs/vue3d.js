@@ -210,8 +210,9 @@ function syncGizmo() {
   gizKey = k;
   if (!list.length) { tc.detach(); return; }
   const c = api.centerOf(), sc = api.scene, p0 = sc.parts[list[0]];
-  pivot.position.set(c[0] - sc.w / 2, (p0.z || 0) + 0.65, c[1] - sc.h / 2); pivot.rotation.set(0, 0, 0);
-  tc.attach(pivot); tc.setMode(gizMode);
+  // Au-dessus de la pièce, pour que l'anneau ne passe pas dans la bande
+  pivot.position.set(c[0] - sc.w / 2, (p0.z || 0) + (gizMode === 'rotate' ? 1.0 : 0.65), c[1] - sc.h / 2); pivot.rotation.set(0, 0, 0);
+  tc.attach(pivot); tc.setMode(gizMode); tc.setSize(gizMode === 'rotate' ? 1.4 : 0.9);
   tc.showX = true; tc.showZ = true; tc.showY = true;
   if (gizMode === 'rotate') { tc.showX = false; tc.showZ = false; } // les pièces tournent autour de l'axe vertical
   const sn = api.snap();
@@ -222,6 +223,11 @@ function setupGizmo() {
   tc = new TransformControls(camera, renderer.domElement);
   tc.setSpace('world'); tc.setSize(0.9);
   scene3.add(tc.getHelper());
+  // Anneau de rotation : un cercle complet et plus épais à la place du demi-cercle fin d'origine (sans modifier le fichier de three.js)
+  const gz = tc._gizmo && tc._gizmo.gizmo && tc._gizmo.gizmo.rotate;
+  if (gz) gz.traverse((h) => {
+    if (h.isMesh && h.name === 'Y') { const g = new THREE.TorusGeometry(0.5, 0.022, 6, 96); g.rotateY(Math.PI / 2); g.rotateX(Math.PI / 2); g.rotateZ(-Math.PI / 2); h.geometry = g; }
+  });
   tc.addEventListener('dragging-changed', (ev) => {
     controls.enabled = !ev.value;
     if (ev.value) { gizUsed = true; gizStart = { p: pivot.position.clone(), r: pivot.rotation.y }; return; }
@@ -234,9 +240,15 @@ function setupGizmo() {
   });
   // Petite barre : déplacer ou tourner
   bar3 = document.createElement('div'); bar3.className = 'bar3d'; bar3.hidden = true;
-  for (const [m, label] of [['translate', 'Déplacer (X, Y, hauteur)'], ['rotate', 'Tourner']]) {
+  for (const [m, label] of [['translate', 'Déplacer (X, Y, hauteur)'], ['rotate', 'Rotation']]) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.m = m; b.setAttribute('aria-pressed', String(m === gizMode));
-    b.addEventListener('click', () => { gizMode = m; bar3.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === m))); gizKey = ''; });
+    b.addEventListener('click', () => { gizMode = m; bar3.querySelectorAll('button[data-m]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === m))); gizKey = ''; });
+    bar3.appendChild(b);
+  }
+  // Rotation d'un cran (le pas d'accrochage des angles) dans un sens ou dans l'autre
+  for (const [d, label, aria] of [[-1, '↺', 'Rotation d\'un cran à gauche'], [1, '↻', 'Rotation d\'un cran à droite']]) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.r = String(d); b.setAttribute('aria-label', aria);
+    b.addEventListener('click', () => { api.rotate(d); gizKey = ''; });
     bar3.appendChild(b);
   }
   host.appendChild(bar3);
