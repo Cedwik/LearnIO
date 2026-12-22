@@ -221,9 +221,11 @@
     ctx.setTransform(k, 0, 0, k, -view.minX * k + cam.px * view.dpr, -view.minY * k + cam.py * view.dpr);
     // Sol et quadrillage
     quad([[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], '#1b2027', '#2c333d');
-    const gl = edit ? '#313a46' : '#222932';
-    for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
-    for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
+    if (showGrid) { // quadrillage des cases (bouton « Grille »)
+      const gl = edit ? '#313a46' : '#222932';
+      for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
+      for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
+    }
 
     const labels = [], B = [];
     // Marquages au sol, sous tout le reste

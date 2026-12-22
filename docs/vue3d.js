@@ -120,7 +120,7 @@ function setup() {
 // ---------- Modifier l'usine en 3D ----------
 // Mêmes outils et mêmes règles qu'en 2D : la vue 3D trouve la case visée et demande au site de faire le reste
 // (le cœur revérifie chaque modification). Clic gauche ou un doigt : l'outil ; clic droit ou deux doigts : la vue.
-let marks = null, ed = null, camMode = '';
+let marks = null, ed = null, camMode = '', gridLines = null;
 const touches = new Map();
 const editing = () => !!(api && api.editing && api.editing());
 const PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -313,7 +313,8 @@ function build() {
   for (let i = 0; i <= sc.w; i++) pts.push(i - sc.w / 2, 0.001, -sc.h / 2, i - sc.w / 2, 0.001, sc.h / 2);
   for (let j = 0; j <= sc.h; j++) pts.push(-sc.w / 2, 0.001, j - sc.h / 2, sc.w / 2, 0.001, j - sc.h / 2);
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  root.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d646d, transparent: true, opacity: 0.35 })));
+  gridLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d646d, transparent: true, opacity: 0.35 }));
+  gridLines.visible = !api.grid || api.grid(); root.add(gridLines);
   // Direction du convoyeur sur chaque case (les capteurs, butées et variateurs s'alignent dessus)
   const dirAt = {}, vfdAt = {}, upAt = {}; // upAt : étage du convoyeur de la case
   const liftAt = {}, machAt = {}; let nl = 0;
@@ -691,6 +692,7 @@ function loop() {
   const k = api.sceneKey();
   if (k !== key) { key = k; build(); if (picked >= 0) fillCard(); if (camMode === 'edit' && !ed) hoverMarks(null); }
   syncControls();
+  if (gridLines && api.grid) gridLines.visible = api.grid(); // bouton « Grille »
   update(); controls.update(); renderer.render(scene3, camera); placeTags();
   if (picked >= 0) { const now = performance.now(); if (now - pickAt > 200) { pickAt = now; fillCard(); } }
   raf = requestAnimationFrame(loop);

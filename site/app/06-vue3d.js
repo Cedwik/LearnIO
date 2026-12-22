@@ -5,6 +5,7 @@
     beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
     // Virage : +1 ou -1 (côté d'où arrivent les caisses), 0 pour une case droite. Même règle que le cœur.
     curve: (x, y) => curveAt[y * scene.w + x] || 0,
+    grid: () => showGrid,
     // Modifier en 3D : la vue 3D vise une case, le site applique l'outil avec les mêmes règles qu'en 2D.
     editing: () => mode === 'edit', tool: () => tool, paints: () => paints(), preview: (c) => preview(c), selected: () => selection(),
     tap: (c, dragging, from) => { applyTool(c, dragging, from); return true; },
@@ -58,6 +59,11 @@
     } finally { v3dBusy = false; b.disabled = false; }
   }
   const HINT_2D = $('viewHint').textContent;
+  // Grille des cases : affichée ou non, en 2D comme en 3D (réglage gardé)
+  let showGrid = store.get('learnio.grille') !== '0';
+  const gridBtn = () => { $('vGrid').setAttribute('aria-pressed', String(showGrid)); $('vGrid').textContent = showGrid ? 'Grille : oui' : 'Grille : non'; };
+  gridBtn();
+  $('vGrid').addEventListener('click', () => { showGrid = !showGrid; store.set('learnio.grille', showGrid ? '1' : '0'); gridBtn(); });
   const HINT_3D = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Touchez une pièce pour voir ses signaux.';
   const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi ; avec « Sélection », glissez une pièce pour la déplacer. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
   $('v3d').addEventListener('click', () => set3d(!v3dOn));

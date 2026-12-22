@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.18.0', BUILD = '21/12/2026 23:52'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.18.1', BUILD = '22/12/2026 09:39'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -575,9 +575,11 @@
     ctx.setTransform(k, 0, 0, k, -view.minX * k + cam.px * view.dpr, -view.minY * k + cam.py * view.dpr);
     // Sol et quadrillage
     quad([[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], '#1b2027', '#2c333d');
-    const gl = edit ? '#313a46' : '#222932';
-    for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
-    for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
+    if (showGrid) { // quadrillage des cases (bouton « Grille »)
+      const gl = edit ? '#313a46' : '#222932';
+      for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
+      for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
+    }
 
     const labels = [], B = [];
     // Marquages au sol, sous tout le reste
@@ -1448,6 +1450,7 @@
     beltPhase: (x, y) => { const r = runOf[y * scene.w + x]; return r >= 0 ? (phase[r] || 0) : 0; },
     // Virage : +1 ou -1 (côté d'où arrivent les caisses), 0 pour une case droite. Même règle que le cœur.
     curve: (x, y) => curveAt[y * scene.w + x] || 0,
+    grid: () => showGrid,
     // Modifier en 3D : la vue 3D vise une case, le site applique l'outil avec les mêmes règles qu'en 2D.
     editing: () => mode === 'edit', tool: () => tool, paints: () => paints(), preview: (c) => preview(c), selected: () => selection(),
     tap: (c, dragging, from) => { applyTool(c, dragging, from); return true; },
@@ -1501,6 +1504,11 @@
     } finally { v3dBusy = false; b.disabled = false; }
   }
   const HINT_2D = $('viewHint').textContent;
+  // Grille des cases : affichée ou non, en 2D comme en 3D (réglage gardé)
+  let showGrid = store.get('learnio.grille') !== '0';
+  const gridBtn = () => { $('vGrid').setAttribute('aria-pressed', String(showGrid)); $('vGrid').textContent = showGrid ? 'Grille : oui' : 'Grille : non'; };
+  gridBtn();
+  $('vGrid').addEventListener('click', () => { showGrid = !showGrid; store.set('learnio.grille', showGrid ? '1' : '0'); gridBtn(); });
   const HINT_3D = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Touchez une pièce pour voir ses signaux.';
   const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi ; avec « Sélection », glissez une pièce pour la déplacer. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
   $('v3d').addEventListener('click', () => set3d(!v3dOn));
