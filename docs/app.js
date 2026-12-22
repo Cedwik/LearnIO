@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.2', BUILD = '22/12/2026 13:21'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.19.3', BUILD = '22/12/2026 13:33'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1492,13 +1492,16 @@
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },
-    transform: (dx, dy, dz, da) => {
-      const base = selection(); if (!base.length) return false;
+    // Ce que donnerait le déplacement (sans rien changer) : pièces d'arrivée, et si le cœur l'accepte.
+    plan3d: (dx, dy, dz, da) => {
+      const base = selection(); if (!base.length) return null;
       const list = withRiders(base), [cx, cy] = centerOf(base), plan = planOf(list, dx, dy, da, cx, cy);
       if (dz) plan.specs.forEach((sp) => { sp.z = Math.max(0, Math.min(4, Math.round(((sp.z || 0) + dz) * 1000) / 1000)); });
       if (dz) { const set = new Set(list), err = checkParts(scene.parts.map((p, i) => (set.has(i) ? plan.specs[list.indexOf(i)] : p))); plan.ok = !err; plan.err = err; }
-      return applyPlan(list, plan, base);
+      plan.list = list; plan.base = base;
+      return plan;
     },
+    transform: (dx, dy, dz, da) => { const plan = api3d.plan3d(dx, dy, dz, da); return plan ? applyPlan(plan.list, plan, plan.base) : false; },
     // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
     describe: (i) => {
       const p = scene.parts[i];

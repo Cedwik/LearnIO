@@ -169,7 +169,7 @@ function showMarks(gh) {
   marks.clear();
   if (!api) return;
   for (const i of api.selected()) { const p = api.scene.parts[i]; if (p && p.x != null) footprint(p, 0xf2c200, 0.08); }
-  if (gh && gh.specs) for (const sp of gh.specs) footprint(sp, gh.ok ? 0x4ccb7f : 0xff6b5e, api.tool() === 'erase' ? 0.06 : 0.5);
+  if (gh && gh.specs) for (const sp of gh.specs) footprint(sp, gh.ok ? 0x4ccb7f : 0xff6b5e, api.tool() === 'erase' ? 0.06 : api.tool() === 'sel' ? 0.08 : 0.5);
 }
 function edDown(e) {
   touches.set(e.pointerId, true);
@@ -228,15 +228,34 @@ function setupGizmo() {
   if (gz) gz.traverse((h) => {
     if (h.isMesh && h.name === 'Y') { const g = new THREE.TorusGeometry(0.5, 0.022, 6, 96); g.rotateY(Math.PI / 2); g.rotateX(Math.PI / 2); g.rotateZ(-Math.PI / 2); h.geometry = g; }
   });
+  // Déplacement en direct : les pièces suivent la poignée, et leur emprise d'arrivée s'affiche en vert (permis) ou en rouge (refusé).
+  const sn0 = () => api.snap(), qv = (v) => { const sn = sn0(); return sn.len > 0 ? Math.round(v / sn.len) * sn.len : Math.round(v * 100) / 100; };
+  const deltas = () => ({ dx: qv(pivot.position.x - gizStart.p.x), dy: qv(pivot.position.z - gizStart.p.z), dz: Math.round((pivot.position.y - gizStart.p.y) * 100) / 100, da: Math.round(-(pivot.rotation.y - gizStart.r) * 180 / Math.PI) });
   tc.addEventListener('dragging-changed', (ev) => {
     controls.enabled = !ev.value;
-    if (ev.value) { gizUsed = true; gizStart = { p: pivot.position.clone(), r: pivot.rotation.y }; return; }
+    if (ev.value) {
+      gizUsed = true; pivot.updateMatrixWorld(true);
+      const pl = api.plan3d(0, 0, 0, 0), set = new Set(pl ? pl.list : []);
+      const objs = root.children.filter((o) => set.has(o.userData.part));
+      gizStart = { p: pivot.position.clone(), r: pivot.rotation.y, inv: pivot.matrixWorld.clone().invert(), objs: objs.map((o) => ({ o, m: o.matrix.clone() })), last: '' };
+      return;
+    }
     if (!gizStart) return;
-    const sn = api.snap(), q = (v) => (sn.len > 0 ? Math.round(v / sn.len) * sn.len : Math.round(v * 100) / 100);
-    const dx = q(pivot.position.x - gizStart.p.x), dy = q(pivot.position.z - gizStart.p.z), dz = Math.round((pivot.position.y - gizStart.p.y) * 100) / 100;
-    const da = Math.round(-(pivot.rotation.y - gizStart.r) * 180 / Math.PI);
-    gizStart = null; gizKey = '';
-    if (dx || dy || dz || da) api.transform(dx, dy, dz, da);
+    const d = deltas(), objs = gizStart.objs;
+    gizStart = null; gizKey = ''; showMarks(null);
+    const done = (d.dx || d.dy || d.dz || d.da) ? api.transform(d.dx, d.dy, d.dz, d.da) : false;
+    if (!done) { for (const it of objs) it.m.decompose(it.o.position, it.o.quaternion, it.o.scale); } // refusé : tout revient en place
+  });
+  tc.addEventListener('objectChange', () => {
+    if (!gizStart) return;
+    pivot.updateMatrixWorld(true);
+    const T = new THREE.Matrix4().multiplyMatrices(pivot.matrixWorld, gizStart.inv);
+    for (const it of gizStart.objs) new THREE.Matrix4().multiplyMatrices(T, it.m).decompose(it.o.position, it.o.quaternion, it.o.scale);
+    const d = deltas(), k = d.dx + ',' + d.dy + ',' + d.dz + ',' + d.da;
+    if (k === gizStart.last) return;
+    gizStart.last = k;
+    const pl = api.plan3d(d.dx, d.dy, d.dz, d.da);
+    showMarks(pl ? { specs: pl.specs.filter((sp) => sp.t !== 'sens' && sp.t !== 'stop' && sp.t !== 'vfd' && sp.t !== 'div'), ok: pl.ok } : null);
   });
   // Petite barre : déplacer ou tourner
   bar3 = document.createElement('div'); bar3.className = 'bar3d'; bar3.hidden = true;

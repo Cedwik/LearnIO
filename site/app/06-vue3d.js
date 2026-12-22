@@ -16,13 +16,16 @@
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },
-    transform: (dx, dy, dz, da) => {
-      const base = selection(); if (!base.length) return false;
+    // Ce que donnerait le déplacement (sans rien changer) : pièces d'arrivée, et si le cœur l'accepte.
+    plan3d: (dx, dy, dz, da) => {
+      const base = selection(); if (!base.length) return null;
       const list = withRiders(base), [cx, cy] = centerOf(base), plan = planOf(list, dx, dy, da, cx, cy);
       if (dz) plan.specs.forEach((sp) => { sp.z = Math.max(0, Math.min(4, Math.round(((sp.z || 0) + dz) * 1000) / 1000)); });
       if (dz) { const set = new Set(list), err = checkParts(scene.parts.map((p, i) => (set.has(i) ? plan.specs[list.indexOf(i)] : p))); plan.ok = !err; plan.err = err; }
-      return applyPlan(list, plan, base);
+      plan.list = list; plan.base = base;
+      return plan;
     },
+    transform: (dx, dy, dz, da) => { const plan = api3d.plan3d(dx, dy, dz, da); return plan ? applyPlan(plan.list, plan, plan.base) : false; },
     // Fiche d'une pièce touchée en 3D : ses signaux et leur valeur en ce moment.
     describe: (i) => {
       const p = scene.parts[i];

@@ -628,7 +628,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <h3>Construire son usine (mode Édition)</h3>
 <ul>
 <li><b>Placement libre, comme en CAO</b> : les pièces se posent n'importe où sur le sol (en mètres), à n'importe quel angle et à n'importe quelle hauteur. « Accrochage » règle le pas (libre, 10 cm, 25 cm, 50 cm ou 1 m) et celui des angles (5°, 15°, 45° ou 90°). La vue 2D est un plan vu de dessus ; la fiche d'une pièce donne sa position X, Y, sa hauteur et son angle, à taper au clavier. Flèches du clavier : déplacer la sélection d'un pas ; R : la tourner (Maj+R dans l'autre sens).</li>
-<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur ; « Rotation » change la poignée en anneau pour la faire pivoter, et ↺ ↻ la tournent d'un cran (le pas d'accrochage des angles). Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
+<li><b>En 3D aussi</b> : ouvrez la vue 3D en mode Édition. Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur : elle suit en direct, et son emplacement d'arrivée s'affiche en vert (permis) ou en rouge (refusé) ; « Rotation » change la poignée en anneau pour la faire pivoter, et ↺ ↻ la tournent d'un cran (le pas d'accrochage des angles). Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
 <li><b>Convoyeur</b> : glissez du début à la fin : il prend la longueur tracée (de 0,5 à 20 m). Partez du bout d'un convoyeur pour continuer la ligne. Les bandes qui portent le même nom de moteur (<code>M1</code>…) tournent ensemble ; changez le nom dans la fiche pour leur donner un moteur à part.</li>
 <li><b>Arrivée</b> : dépose des caisses sur le convoyeur placé devant elle (carton, métal ou mélange).</li>
 <li><b>Bac</b> : reçoit et compte les caisses.</li>
@@ -756,6 +756,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.19.2"></script>
+<script src="app.js?v=0.19.3"></script>
 </body>
 </html>
