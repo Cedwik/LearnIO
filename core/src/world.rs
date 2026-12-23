@@ -1048,6 +1048,7 @@ impl World {
                     Kind::Ftrig => ("F_TRIG", format!("Q={}", m.b as u8)),
                     Kind::Ctu => ("CTU", format!("Q={} CV={}", m.b as u8, m.i)),
                     Kind::Ctd => ("CTD", format!("Q={} CV={}", m.b as u8, m.i)),
+                    Kind::Tp => ("TP", format!("Q={} ET={} ms", m.b as u8, m.i)),
                     k if is_int(k) => ("INT", m.i.to_string()),
                     _ => ("", String::new()),
                 };

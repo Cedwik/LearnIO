@@ -1,7 +1,7 @@
   // ---------- Démarrage ----------
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
-  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 16000) ? savedProg : progFile('tri');
+  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 64000) ? savedProg : progFile('tri');
   let startErr = (typeof savedScene === 'string' && savedScene.length <= 16000) ? replaceScene(savedScene) : 'aucune';
   if (startErr) { startErr = replaceScene(sceneFile('tri')); }
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
@@ -45,7 +45,7 @@
       if (m.t === 'hi') { if (now - detSeen > 2500 || m.first === true) { detSentSrc = null; detSentScene = null; } detSeen = now; detWantLad = m.lad === true; return; }
       if (m.t === 'bye') { detSeen = -1e9; return; }
       if (now - detSeen > 2500) return; // seulement d'une fenêtre détachée qui répond
-      if (m.t === 'prog' && okStr(m.text, 16000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
+      if (m.t === 'prog' && okStr(m.text, 64000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
       else if (m.t === 'reset') { X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1); }
       else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
       else if (m.t === 'btn' && okInt(m.i, 0, 63) && (m.v === 0 || m.v === 1)) { if (mode === 'sim') X.set_button(m.i, m.v); }
@@ -85,7 +85,7 @@
       detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
       try {
         if (okStr(m.scene, 16000) && m.scene !== toText(scene)) replaceScene(m.scene);
-        if (okStr(m.src, 16000) && m.src !== loadedSrc) {
+        if (okStr(m.src, 64000) && m.src !== loadedSrc) {
           if (src.value === loadedSrc || !src.value) { src.value = m.src; compile(false); }
           else { const lm = $('loadMsg'); lm.textContent = 'Le programme a changé dans la fenêtre principale. Vos modifications ici ne sont pas appliquées : « Charger » les enverra.'; lm.className = 'err'; }
         }
@@ -187,4 +187,3 @@
     }
   }
   requestAnimationFrame(frame);
-})();

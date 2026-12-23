@@ -178,7 +178,7 @@
     const m = $('loadMsg');
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
-    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
+    if (ok) { store.set(K_PROG, src.value); store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
     return [ok, msg];
@@ -238,6 +238,7 @@
       st0.tr.forEach((t) => { if (t.c) { const [ok, out2] = renameInProgram(pairs, t.c); if (ok) t.c = out2; } });
     });
     saveLad(); saveGraf();
+    atOnRename(pairs); // les réseaux LAD/FBD de l'atelier suivent aussi
   }
   // Signaux d'une pièce ; pour une bande, ceux de son moteur (partagé par toutes les bandes du même nom).
   const ioOfPart = (i) => { const p = scene.parts[i]; return p && BELTS.has(p.t) ? IO.filter((d) => d.name === p.name).map((d) => d.name) : IO.filter((d) => d.part === i).map((d) => d.name); };

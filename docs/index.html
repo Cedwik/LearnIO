@@ -340,6 +340,136 @@ label.chk input{width:22px;height:22px}
 footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid var(--line)}
 [hidden]{display:none!important}
 @media (max-width:560px){.counts{margin-left:0;width:100%}.count{flex:1}}
+
+/* ---------- Atelier de programmation ---------- */
+.hdat{margin-right:8px;padding:6px 12px;min-height:40px}
+.atbig{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-bottom:12px;padding:12px 14px;text-align:left;font-size:16px}
+.atbig .sub{font-weight:400;font-size:13px}
+body.at-open{overflow:hidden}
+.atelier{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;font-size:14px}
+.at-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+.at-bar .sp{flex:1}
+.at-title{font-size:15px}
+.at-state{font-size:13px;font-weight:600}.at-state.ok{color:var(--green)}.at-state.todo{color:var(--amber)}
+.at-bar #atRun[aria-pressed=true]{background:var(--green)}
+.at-bar #atStop[aria-pressed=true]{background:var(--red)}
+#atMon[aria-pressed=true]{border-color:var(--green);color:var(--green);background:#16261d}
+.at-close{border-color:var(--amber)}
+.at-main{flex:1;display:flex;min-height:0}
+.at-tree{width:230px;flex:none;overflow:auto;border-right:1px solid var(--line);background:#171b21;padding-bottom:12px}
+.at-th{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8a94a1;padding:10px 10px 4px}
+.at-tree .tb{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:4px 10px;border:0;border-left:3px solid transparent;border-radius:0;background:#1b2027;text-align:left;font-size:14px}
+.at-tree .tb.alt{background:#222831}
+.at-tree .tb.cur{border-left-color:var(--amber);background:#2b2718;font-weight:600}
+.at-tree .tb.bad .nm{color:var(--red)}
+.at-tree .tb .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.at-tree .tb.add{color:var(--amber);background:transparent}
+.ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:20px;border-radius:4px;font-size:10px;font-weight:700;color:#0c0f12;background:#9aa4b2}
+.ico.ob{background:#8fb3ff}.ico.fc{background:#7fdc9f}.ico.fb{background:#f2b53a}.ico.tag{background:#3a434f;color:var(--txt);font-size:12px}
+.at-ed{flex:1;min-width:0;display:flex;flex-direction:column;overflow:auto;padding:10px 14px 30px}
+.at-bhead h2{margin:0 0 2px;font-size:18px;text-transform:none;letter-spacing:0;color:var(--txt)}
+.atelier input,.atelier select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:14px}
+.atelier input::placeholder{color:#6b7683}
+.at-bhead .row{margin:8px 0;gap:10px;align-items:flex-end}
+.atf{display:inline-flex;flex-direction:column;gap:2px;font-size:13px}
+.atf input,.atf select{min-height:36px}
+.atf input.mono{width:150px}
+.at-errbar{margin:4px 0 8px;padding:6px 10px;border-radius:8px;font-size:13px;cursor:pointer}
+.at-errbar.ok{background:#16261d;color:var(--green)}.at-errbar.bad{background:#2d1a19;color:var(--red)}
+.at-iface{margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:#171b21}
+.at-iface summary{padding:8px 12px;cursor:pointer;font-weight:600}
+.at-table{display:flex;flex-direction:column;padding:0 0 6px}
+.at-sec{display:flex;gap:8px;align-items:center;padding:8px 10px 4px;border-top:1px solid var(--line)}
+.at-sec .sub{font-size:12px}
+.at-row{display:grid;grid-template-columns:170px 120px 1fr 40px;gap:6px;align-items:center;padding:3px 10px;background:#1b2027}
+.at-row.alt{background:#222831}
+.at-row.io{grid-template-columns:170px 60px 80px 1fr}
+.at-row input,.at-row select{min-height:34px;width:100%}
+.mini{min-height:30px;min-width:32px;padding:2px 8px}
+.danger{color:var(--red)}
+.at-props{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;position:sticky;top:-10px;z-index:3;padding:8px 10px;margin:0 0 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.at-props .atf input{width:130px}
+.at-body{display:flex;flex-direction:column;gap:10px}
+.net{border:1px solid var(--line);border-radius:10px;background:#171b21}
+.net.cur{border-color:var(--amber)}
+.net.bad{border-color:var(--red)}
+.net-h{display:flex;gap:6px;align-items:center;padding:6px 8px}
+.net-h input{flex:1;min-height:32px;background:transparent;border-color:transparent}
+.net-h input:focus,.net-c:focus{border-color:var(--line);background:var(--bg)}
+.net-c{display:block;width:calc(100% - 16px);margin:0 8px 4px;min-height:28px;font-size:13px;color:var(--mut);background:transparent;border-color:transparent}
+.net-w{overflow-x:auto;padding:4px 6px 8px}
+.net-add{align-self:flex-start;color:var(--amber)}
+.net-svg{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.net-svg.drop{outline:2px dashed var(--amber)}
+.net-svg .w{stroke:#5d6878;stroke-width:2}
+.net-svg .w.on,.net-svg .on .w{stroke:var(--green);stroke-width:3}
+.net-svg .rail{stroke:#8a94a1;stroke-width:4}
+.net-svg .sym{stroke:#d7dce2;stroke-width:2;fill:none}
+.net-svg .on .sym{stroke:var(--green)}
+.net-svg .box{fill:#20262e;stroke:#9aa4b2;stroke-width:1.5}
+.net-svg .hit{fill:transparent;stroke:none;cursor:pointer}
+.net-svg .sel .hit{fill:rgba(242,181,58,.12);stroke:var(--amber);stroke-width:1.5}
+.net-svg .sel .sym,.net-svg .sel .box{stroke:var(--amber)}
+.net-svg text{fill:#d7dce2}
+.net-svg .opnd{fill:#ffd88a}
+.net-svg .opnd.miss,.net-svg .pv.miss{fill:var(--red)}
+.net-svg .op{font-weight:700;font-size:13px}
+.net-svg .sm{font-size:10px}
+.net-svg .pin{fill:#9aa4b2;font-size:11px}
+.net-svg .pv{fill:#ffd88a;font-size:11px}
+.net-svg .lv{fill:var(--green);font-size:11px}
+.net-svg .mid{text-anchor:middle}.net-svg .end{text-anchor:end}
+.net-svg .hintsvg{fill:#8a94a1;font-family:system-ui,sans-serif;font-size:12px;cursor:pointer}
+.net-svg .lad-node{fill:#5d6878;cursor:pointer}
+.net-svg .lad-par.sel .lad-node{fill:var(--amber)}
+.net-svg .neg{fill:#171b21;stroke:#d7dce2;stroke-width:1.5}
+.net-svg .lamp{fill:#2a313b;stroke:#5d6878}.net-svg .lamp.on{fill:var(--green)}
+.at-instr{width:220px;flex:none;overflow:auto;border-left:1px solid var(--line);background:#171b21;padding-bottom:12px}
+.at-instr .at-fam{font-size:12px;font-weight:600;color:var(--mut);padding:10px 10px 4px}
+.at-instr .ins{display:block;width:100%;min-height:38px;padding:4px 10px;border:0;border-radius:0;background:#1b2027;text-align:left;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace;cursor:grab}
+.at-instr .ins.alt{background:#222831}
+.at-instr .ins:hover{background:#2a313b}
+.at-instr p{padding:8px 10px}
+.at-info{flex:none;max-height:15vh;overflow:auto;border-top:1px solid var(--line);background:var(--panel)}
+.at-msg{display:flex;gap:10px;align-items:baseline;width:100%;padding:5px 12px;border:0;border-radius:0;background:#1b2027;text-align:left;font-size:13px;min-height:32px}
+.at-msg.alt{background:#222831}
+.at-msg.err{color:var(--red)}.at-msg.ok{color:var(--green)}
+.at-new{display:flex;flex-direction:column;gap:12px;max-width:560px}
+.at-new .seg{align-self:flex-start}
+.scl{display:flex;border:1px solid var(--line);border-radius:10px;background:#12161b;min-height:340px;flex:1;overflow:hidden}
+.scl-gut{flex:none;width:44px;padding:8px 6px 8px 0;overflow:hidden;text-align:right;color:#5d6878;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:20px;user-select:none;background:#171b21}
+.scl-gut .bad{color:#fff;background:var(--red);border-radius:3px}
+.scl-layer{position:relative;flex:1;min-width:0;overflow:hidden}
+.scl-pre,.scl-ta{margin:0;padding:8px;font-size:13px;line-height:20px;tab-size:2;white-space:pre}
+.scl-pre{position:absolute;left:0;top:0;pointer-events:none;color:#d7dce2}
+.scl-pre .sl{min-height:20px}
+.scl-pre .sl.bad{background:rgba(255,107,94,.18);box-shadow:inset 3px 0 0 var(--red)}
+.scl-ta{position:absolute;inset:0;width:100%;height:100%;resize:none;border:0;border-radius:0;background:transparent;color:transparent;caret-color:#fff;overflow:auto;outline:none}
+.scl-ta::selection{background:rgba(143,179,255,.35)}
+.c-kw{color:#8fb3ff;font-weight:600}.c-cmt{color:#6fae7a;font-style:italic}.c-num{color:#f5a97f}.c-glob{color:#ffd88a}.c-loc{color:#7fdcd0}.c-blk{color:#f2b53a;font-weight:600}.c-live{color:var(--green);font-style:italic}
+.scl-pop{position:absolute;z-index:5;min-width:220px;max-height:260px;overflow:auto;border:1px solid var(--amber);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.scl-pop .opt{display:flex;justify-content:space-between;gap:12px;padding:6px 10px;cursor:pointer;background:#1b2027}
+.scl-pop .opt.alt{background:#222831}
+.scl-pop .opt.on{background:#2b2718;color:var(--amber)}
+@media (max-width:760px){
+.at-main{flex-direction:column}
+.at-tree{width:auto;display:flex;flex-wrap:nowrap;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:0}
+.at-tree .at-th{display:none}
+.at-tree .tb{width:auto;flex:none;white-space:nowrap;border-left:0;border-bottom:3px solid transparent}
+.at-tree .tb.cur{border-bottom-color:var(--amber)}
+.at-tree .tb .sub{display:none}
+.at-instr{order:-1;width:auto;display:flex;overflow-x:auto;border-left:0;border-bottom:1px solid var(--line);padding:0}
+.at-instr .at-th,.at-instr .at-fam,.at-instr p{display:none}
+.at-instr .ins{width:auto;flex:none;white-space:nowrap;min-height:44px}
+.at-ed{padding:8px}
+.at-bar{padding:6px}
+.at-title{display:none}
+.at-row{grid-template-columns:1fr 100px 40px}.at-row input:nth-child(3){grid-column:1/-1;order:4}
+.at-bar .lg{display:none}.at-bar{gap:6px}.at-bar .sp{display:none}.at-state{flex:1}
+.at-row.io{grid-template-columns:1fr 50px 70px}.at-row.io input{grid-column:1/-1}
+.at-info{max-height:18vh}
+.hdat{padding:6px 8px}
+}
 </style>
 </head>
 <body>
@@ -349,6 +479,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <span class="sub mono" id="ver"></span>
 <div class="sp"></div>
 <button id="bInstall" hidden title="Installer Learn I/O comme une application, utilisable sans internet">Installer</button>
+<button id="atOpen2" class="big hdat" title="Atelier de programmation façon TIA Portal : blocs, LAD, FBD, SCL">⌨ Programmer</button>
 <div class="seg" role="group" aria-label="Mode">
 <button id="mSim" aria-pressed="true">Simulation</button>
 <button id="mEdit" aria-pressed="false">Édition</button>
@@ -489,8 +620,9 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="card" id="tab-prog">
-<label for="src" class="sub">Programme de l'automate (modifiable)</label>
-<textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="16000"></textarea>
+<button id="atOpen" class="big atbig">⌨ Ouvrir l'atelier de programmation<span class="sub">Blocs OB, FC, FB · LAD, FBD et SCL · comme dans TIA Portal</span></button>
+<label for="src" class="sub">Source complète du programme (texte SCL, modifiable)</label>
+<textarea id="src" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="64000"></textarea>
 <div class="row"><button class="primary" id="bLoad" title="Ctrl+Entrée">Charger dans l'automate</button><button id="bTia">Exporter pour TIA Portal</button><button id="histBtn" aria-expanded="false">Historique</button></div>
 <div id="histBox" hidden><p class="sub">Les 20 derniers programmes chargés dans l'automate, gardés dans ce navigateur.</p><ul class="hist" id="histList"></ul></div>
 <p id="loadMsg" role="status"></p>
@@ -502,7 +634,7 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 </div>
 
 <div class="card" id="tab-lad" hidden>
-<div class="seg" role="group" aria-label="Ladder"><button id="ladSee" aria-pressed="true">Voir le programme</button><button id="ladMod" aria-pressed="false">Modifier en ladder</button></div>
+<div class="row"><div class="seg" role="group" aria-label="Ladder"><button id="ladSee" aria-pressed="true">Voir le programme</button><button id="ladMod" aria-pressed="false" hidden>Modifier en ladder</button></div><button id="atOpen3" class="big">⌨ Modifier dans l'atelier (LAD, FBD, SCL)</button></div>
 <div id="ladView" class="stack">
 <p class="sub">Le programme chargé, vu en schéma à contacts. En vert : ce qui laisse passer le courant en ce moment.</p>
 <div class="scroll"><svg id="lad" role="img" aria-label="Programme en schéma à contacts"></svg></div>
@@ -726,11 +858,19 @@ footer{padding:12px 14px;color:var(--mut);font-size:13px;border-top:1px solid va
 <li>Onglet <b>Exercices</b> : sept exercices, du plus simple à la citerne. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
 <li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
 </ul>
-<h3>Ladder et GRAFCET</h3>
+<h3>Atelier de programmation (façon TIA Portal)</h3>
 <ul>
-<li>Onglet <b>Ladder</b>, « Modifier en ladder » : glissez les contacts et les bobines de la palette sur le schéma (ou touchez l'élément, puis l'endroit où le poser). Touchez un élément posé pour le nommer, l'inverser ou le supprimer. « Appliquer » écrit le programme correspondant.</li>
-<li>Onglet <b>Grafcet</b> : des étapes (E0 est l'étape initiale), leurs sorties, et des transitions avec une condition et, si l'on veut, un délai.</li>
-<li>Le ladder et le GRAFCET écrivent chacun le programme entier : le dernier appliqué remplace l'autre.</li>
+<li>Bouton <b>⌨ Programmer</b> (en haut) : l'atelier s'ouvre en plein écran. À gauche, les <b>blocs</b> : <b>Main [OB1]</b> est le programme cyclique ; ajoutez des <b>FC</b> (fonctions, sans mémoire) et des <b>FB</b> (blocs fonctionnels, avec mémoire d'instance).</li>
+<li>Chaque bloc est écrit dans <b>un seul langage</b>, choisi à sa création : <b>LAD</b> (schéma à contacts), <b>FBD</b> (logigramme) ou <b>SCL</b> (texte). LAD et FBD se changent l'un en l'autre à tout moment ; un bloc LAD ou FBD peut être converti en SCL.</li>
+<li><b>LAD / FBD</b> : touchez un élément d'un réseau, puis une instruction à droite : elle se place juste après (ou glissez-la sur le réseau à la souris). Les réglages de l'élément choisi (opérande, temps, instance...) sont dans la barre au-dessus des réseaux. « Branche parallèle » met l'élément choisi en parallèle avec un nouveau contact.</li>
+<li><b>SCL</b> : couleurs, numéros de ligne, liste des noms en tapant (ou Ctrl+Espace). Comme dans TIA, on peut écrire <code>#local</code> et <code>"GLOBAL"</code>.</li>
+<li><b>Interface</b> d'un bloc : Input, Output, InOut, Static (FB) et Temp. <b>Variables API</b> : les entrées et sorties de l'usine (avec leur adresse) et les variables globales.</li>
+<li>Une erreur s'affiche tout de suite, avec le bloc et la ligne ou le réseau : touchez-la pour y aller. <b>Compiler</b> vérifie sans toucher à l'automate ; <b>Charger</b> envoie le programme (Ctrl+Entrée). Tant qu'il n'est pas chargé, l'automate garde l'ancien.</li>
+<li><b>👓 Visualiser</b> : contacts et fils passants en vert, valeurs en direct. Pour un FB, choisissez l'instance visualisée.</li>
+</ul>
+<h3>GRAFCET</h3>
+<ul>
+<li>Onglet <b>Grafcet</b> : des étapes (E0 est l'étape initiale), leurs sorties, et des transitions avec une condition et, si l'on veut, un délai. Le GRAFCET écrit le programme entier.</li>
 <li>En mode Édition, <b>Annuler</b> et <b>Rétablir</b> reviennent sur les dernières modifications de la scène.</li>
 </ul>
 <h3>Comment marche l'automate</h3>
@@ -756,7 +896,8 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <li><b>TOF</b> (temporisation à la retombée) : <code>.Q</code> passe à 1 avec IN et retombe PT après que IN est revenu à 0.</li>
 <li><b>F_TRIG</b> : front descendant, <code>.Q</code> à 1 un seul cycle quand CLK passe de 1 à 0.</li>
 <li><b>CTU</b> (compteur) : compte les fronts montants de CU ; R remet à zéro ; <code>.CV</code> est la valeur, <code>.Q</code> passe à 1 quand CV atteint PV. <b>CTD</b> (décompteur) : CD fait descendre CV, LD le recharge à PV, <code>.Q</code> à 1 quand CV arrive à 0.</li>
-<li>Dans l'éditeur ladder : contacts <b>front montant ┤P├</b>, <b>front descendant ┤N├</b> et <b>comparaison ┤&gt;├</b> (par exemple <code>CUVE_NIV &gt; 20000</code> ou <code>C1.CV &gt;= 5</code>), blocs TON, TOF, CTU et CTD.</li>
+<li><b>TP</b> (impulsion) : <code>.Q</code> reste à 1 pendant PT à chaque front montant de IN.</li>
+<li><b>Blocs</b> : <code>FUNCTION NOM : Void</code> … <code>END_FUNCTION</code> (FC), <code>FUNCTION_BLOCK NOM</code> … <code>END_FUNCTION_BLOCK</code> (FB, avec une instance déclarée : <code>inst : NOM;</code>), <code>ORGANIZATION_BLOCK MAIN</code> … <code>END_ORGANIZATION_BLOCK</code>. Appel : <code>NOM(entree := S1, sortie =&gt; M1);</code>, sortie d'instance : <code>inst.sortie</code>. Un bloc ne peut pas s'appeler lui-même.</li>
 <li>Onglet <b>Variables</b> : chaque variable a un <b>commentaire</b> modifiable, repris dans l'export TIA.</li>
 <li>Une division par zéro met l'automate en STOP, voyant ERREUR allumé.</li>
 </ul>
@@ -767,6 +908,26 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
-<script src="app.js?v=0.19.10"></script>
+<div class="atelier" id="atelier" hidden role="dialog" aria-modal="true" aria-label="Atelier de programmation">
+<div class="at-bar">
+<strong class="at-title">Atelier de programmation</strong>
+<span class="at-state" id="atState" role="status"></span>
+<div class="sp"></div>
+<button id="atCompile" title="Vérifie tout le programme sans toucher à l'automate (Ctrl+B)">✓<span class="lg"> Compiler</span></button>
+<button id="atLoad" class="primary" title="Envoie le programme dans l'automate (Ctrl+Entrée)">⇩ Charger<span class="lg"> dans l'automate</span></button>
+<span class="seg" role="group" aria-label="Automate"><button id="atRun" aria-pressed="false">RUN</button><button id="atStop" aria-pressed="true">STOP</button></span>
+<button id="atMon" aria-pressed="false" title="Visualiser les états en direct dans le bloc ouvert">👓<span class="lg"> Visualiser</span></button>
+<button id="atUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler">↶</button><button id="atRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">↷</button>
+<button id="atClose" class="at-close" aria-label="Retour à l'usine">✕<span class="lg"> Retour à l'usine</span></button>
+</div>
+<div class="at-main">
+<nav class="at-tree" id="atTree" aria-label="Projet"></nav>
+<section class="at-ed" aria-label="Bloc ouvert"><div id="atHead"></div><div id="atIface"></div><div id="atProps" class="at-props" hidden></div><div id="atBody" class="at-body"></div></section>
+<aside class="at-instr" id="atInstr" aria-label="Instructions"></aside>
+</div>
+<div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
+<datalist id="atNames"></datalist>
+</div>
+<script src="app.js?v=0.20.0"></script>
 </body>
 </html>

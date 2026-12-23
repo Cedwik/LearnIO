@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.19.10', BUILD = '22/12/2026 21:49'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.20.0', BUILD = '24/12/2026 00:27'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -277,7 +277,7 @@
     const m = $('loadMsg');
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
-    if (ok) { store.set(K_PROG, src.value); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
+    if (ok) { store.set(K_PROG, src.value); store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
     return [ok, msg];
@@ -337,6 +337,7 @@
       st0.tr.forEach((t) => { if (t.c) { const [ok, out2] = renameInProgram(pairs, t.c); if (ok) t.c = out2; } });
     });
     saveLad(); saveGraf();
+    atOnRename(pairs); // les réseaux LAD/FBD de l'atelier suivent aussi
   }
   // Signaux d'une pièce ; pour une bande, ceux de son moteur (partagé par toutes les bandes du même nom).
   const ioOfPart = (i) => { const p = scene.parts[i]; return p && BELTS.has(p.t) ? IO.filter((d) => d.name === p.name).map((d) => d.name) : IO.filter((d) => d.part === i).map((d) => d.name); };
@@ -1954,7 +1955,7 @@
   function cleanSave(o) {
     if (!o || typeof o !== 'object') return null;
     const n = okName(o.nom), s = o.scene, p = o.programme;
-    if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > 16000) return null;
+    if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > 64000) return null;
     if (!/^\s*learnio-scene [12]\b/.test(s)) return null; // format 1 (cases, anciennes créations) ou 2 (placement libre)
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
     return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables && typeof o.tables === 'object' && Array.isArray(o.tables.tables) ? cleanWatch(o.tables) : null };
@@ -3748,7 +3749,7 @@
   var progHist = (() => { // « var » : compile() peut l'appeler avant que ce morceau soit lu
     try {
       const a = JSON.parse(store.get(K_HIST) || '[]');
-      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 16000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
+      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 64000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
     } catch (e) { return []; }
   })();
   // Appelé après chaque chargement réussi
@@ -3909,7 +3910,7 @@
   // ---------- Démarrage ----------
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
-  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 16000) ? savedProg : progFile('tri');
+  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 64000) ? savedProg : progFile('tri');
   let startErr = (typeof savedScene === 'string' && savedScene.length <= 16000) ? replaceScene(savedScene) : 'aucune';
   if (startErr) { startErr = replaceScene(sceneFile('tri')); }
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
@@ -3953,7 +3954,7 @@
       if (m.t === 'hi') { if (now - detSeen > 2500 || m.first === true) { detSentSrc = null; detSentScene = null; } detSeen = now; detWantLad = m.lad === true; return; }
       if (m.t === 'bye') { detSeen = -1e9; return; }
       if (now - detSeen > 2500) return; // seulement d'une fenêtre détachée qui répond
-      if (m.t === 'prog' && okStr(m.text, 16000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
+      if (m.t === 'prog' && okStr(m.text, 64000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
       else if (m.t === 'reset') { X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1); }
       else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
       else if (m.t === 'btn' && okInt(m.i, 0, 63) && (m.v === 0 || m.v === 1)) { if (mode === 'sim') X.set_button(m.i, m.v); }
@@ -3993,7 +3994,7 @@
       detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
       try {
         if (okStr(m.scene, 16000) && m.scene !== toText(scene)) replaceScene(m.scene);
-        if (okStr(m.src, 16000) && m.src !== loadedSrc) {
+        if (okStr(m.src, 64000) && m.src !== loadedSrc) {
           if (src.value === loadedSrc || !src.value) { src.value = m.src; compile(false); }
           else { const lm = $('loadMsg'); lm.textContent = 'Le programme a changé dans la fenêtre principale. Vos modifications ici ne sont pas appliquées : « Charger » les enverra.'; lm.className = 'err'; }
         }
@@ -4095,4 +4096,1344 @@
     }
   }
   requestAnimationFrame(frame);
+  // ---------- Atelier de programmation (façon TIA Portal) : le projet ----------
+  // Le programme reste UN texte source (comme une « source externe » TIA) : table des variables API (VAR globales),
+  // blocs FUNCTION (FC), FUNCTION_BLOCK (FB) et ORGANIZATION_BLOCK (OB, le programme cyclique « Main »).
+  // L'atelier découpe ce texte en blocs pour l'afficher, puis le réécrit à chaque modification.
+  // Un bloc LAD ou FBD garde ses réseaux dans une ligne « // @reseaux {...} » au début de son corps ; le SCL qui suit
+  // est produit à partir des réseaux. Tout ce qui est relu (texte, réseaux) est revérifié et borné.
+  const AT_SECS = [['IN', 'VAR_INPUT', 'Input'], ['OUT', 'VAR_OUTPUT', 'Output'], ['INOUT', 'VAR_IN_OUT', 'InOut'], ['STAT', 'VAR', 'Static'], ['TEMP', 'VAR_TEMP', 'Temp']];
+  const AT_BASE = ['BOOL', 'INT', 'DINT', 'TIME', 'TON', 'TOF', 'TP', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD'];
+  const AT_SIMPLE = ['BOOL', 'INT', 'DINT', 'TIME'];
+  const AT_KW = new Set(['IF', 'THEN', 'ELSIF', 'ELSE', 'END_IF', 'VAR', 'END_VAR', 'TRUE', 'FALSE', 'AND', 'OR', 'XOR', 'NOT', 'MOD', 'BOOL', 'INT', 'TON', 'R_TRIG', 'TOF', 'F_TRIG', 'CTU', 'CTD', 'TP', 'DINT', 'TIME',
+    'FUNCTION', 'FUNCTION_BLOCK', 'ORGANIZATION_BLOCK', 'END_FUNCTION', 'END_FUNCTION_BLOCK', 'END_ORGANIZATION_BLOCK', 'VAR_INPUT', 'VAR_OUTPUT', 'VAR_IN_OUT', 'VAR_TEMP', 'BEGIN', 'VOID']);
+  const AT_NAME = /^[A-Z_][A-Z0-9_]{0,23}$/;
+  const atOkName = (n) => AT_NAME.test(n) && !AT_KW.has(n);
+  const atTxt = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+  const AT_END = { FUNCTION: 'END_FUNCTION', FUNCTION_BLOCK: 'END_FUNCTION_BLOCK', ORGANIZATION_BLOCK: 'END_ORGANIZATION_BLOCK' };
+  const AT_KIND = { FUNCTION: 'FC', FUNCTION_BLOCK: 'FB', ORGANIZATION_BLOCK: 'OB' };
+
+  // Mots du texte (hors commentaires), avec leur position : de quoi repérer les blocs et les sections.
+  function atWords(text) {
+    const out2 = []; let i = 0, line = 1; const n = text.length;
+    while (i < n) {
+      const ch = text[i];
+      if (ch === '\n') { line++; i++; continue; }
+      if (ch === '/' && text[i + 1] === '/') { while (i < n && text[i] !== '\n') i++; continue; }
+      if (ch === '(' && text[i + 1] === '*') { i += 2; while (i < n && !(text[i] === '*' && text[i + 1] === ')')) { if (text[i] === '\n') line++; i++; } i += 2; continue; }
+      if (/[A-Za-z_]/.test(ch) && !(i > 0 && /[A-Za-z0-9_#]/.test(text[i - 1]))) {
+        const s = i; while (i < n && /[A-Za-z0-9_]/.test(text[i])) i++;
+        out2.push({ w: text.slice(s, i).toUpperCase(), s, e: i, line });
+        continue;
+      }
+      i++;
+    }
+    return out2;
+  }
+  // Déclarations d'une section : « a, b : TYPE; // commentaire » (plusieurs par ligne possibles).
+  function atDecls(text) {
+    const res = [];
+    text.split('\n').forEach((ln) => {
+      const k = ln.indexOf('//'), cmt = k >= 0 ? atTxt(ln.slice(k + 2), 80) : '', code = (k >= 0 ? ln.slice(0, k) : ln).replace(/\(\*[\s\S]*?\*\)/g, ' ');
+      code.split(';').forEach((part) => {
+        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
+        if (!m) return;
+        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[2].toUpperCase(), c: cmt }));
+      });
+    });
+    return res;
+  }
+  const atAuto = (c) => c === '@auto';
+  // Texte → projet. Ne lance jamais d'erreur : un texte que l'atelier ne sait pas découper reste un bloc SCL.
+  function atParse(text) {
+    const W = atWords(text), proj = { head: '', tags: [], autoTags: [], blocks: [] };
+    const top = []; let cursor = 0, i = 0, ob = null;
+    const pushTop = (a, b) => { if (b > a) top.push(text.slice(a, b)); };
+    while (i < W.length) {
+      const t = W[i];
+      if (t.w === 'VAR') {
+        let j = i + 1; while (j < W.length && W[j].w !== 'END_VAR' && !AT_END[W[j].w]) j++;
+        if (j >= W.length || W[j].w !== 'END_VAR') break;
+        pushTop(cursor, t.s);
+        atDecls(text.slice(t.e, W[j].s)).forEach((d) => { if (atAuto(d.c)) proj.autoTags.push(d); else proj.tags.push(d); });
+        cursor = W[j].e; if (text[cursor] === ';') cursor++;
+        i = j + 1; continue;
+      }
+      if (AT_END[t.w]) {
+        const endW = AT_END[t.w];
+        let b = i + 1; while (b < W.length && W[b].w !== 'BEGIN' && W[b].w !== endW) b++;
+        let e = b + 1; while (e < W.length && W[e].w !== endW) e++;
+        if (b >= W.length || W[b].w !== 'BEGIN' || e >= W.length) break;
+        pushTop(cursor, t.s);
+        const head = text.slice(W[i + 1] ? W[i + 1].s : t.e, W[b].s), name = W[i + 1] ? W[i + 1].w : 'BLOC';
+        const blk = { kind: AT_KIND[t.w], name, lang: 'SCL', iface: [], body: '', nets: [], cmt: '' };
+        const lm = /\/\/\s*@learnio\s+(LAD|FBD)\b/.exec(head); if (lm) blk.lang = lm[1];
+        const cm = /\/\/\s*@titre\s+(.*)/.exec(head); if (cm) blk.cmt = atTxt(cm[1], 120);
+        // Sections de l'interface, dans l'ordre du texte
+        const hw = atWords(head);
+        hw.forEach((h, k) => {
+          const sec = AT_SECS.find((x) => x[1] === h.w); if (!sec) return;
+          const endk = hw.slice(k + 1).find((x) => x.w === 'END_VAR'); if (!endk) return;
+          atDecls(head.slice(h.e, endk.s)).forEach((d) => { blk.iface.push({ s: sec[0], n: d.n, t: d.t, c: atAuto(d.c) ? '' : d.c, auto: atAuto(d.c) }); });
+        });
+        blk.iface = blk.iface.filter((v) => !v.auto);
+        let body = text.slice(W[b].e, W[e].s).replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+        if (blk.lang !== 'SCL') {
+          const rm = /^[ \t]*\/\/\s*@reseaux\s+(.*)$/m.exec(body);
+          let nets = null; try { nets = rm ? atCleanNets(JSON.parse(rm[1])) : null; } catch (x) { nets = null; }
+          if (nets) blk.nets = nets; else blk.lang = 'SCL';
+        }
+        if (blk.lang === 'SCL') blk.body = body;
+        proj.blocks.push(blk); if (blk.kind === 'OB' && !ob) ob = blk;
+        cursor = W[e].e; if (text[cursor] === ';') cursor++;
+        i = e + 1; continue;
+      }
+      i++;
+    }
+    if (i < W.length) {
+      // Texte mal formé (bloc non terminé...) : on le garde tel quel comme corps de Main, le cœur dira où est l'erreur.
+      return { head: '', tags: [], autoTags: [], blocks: [{ kind: 'OB', name: 'MAIN', lang: 'SCL', iface: [], body: text.replace(/\s+$/, ''), nets: [], cmt: '', raw: true }] };
+    }
+    pushTop(cursor, text.length);
+    // Début du texte fait seulement de commentaires : l'en-tête du programme
+    if (top.length && top[0] === text.slice(0, top[0].length) && !atWords(top[0]).length) proj.head = top.shift().replace(/^\s+|\s+$/g, '');
+    const stray = top.map((x) => x.replace(/^\s*\n|\s+$/g, '')).filter((x) => x.trim()).join('\n');
+    if (!ob) { ob = { kind: 'OB', name: 'MAIN', lang: 'SCL', iface: [], body: '', nets: [], cmt: '' }; proj.blocks.push(ob); }
+    if (stray) { if (ob.lang === 'SCL') ob.body = stray + (ob.body ? '\n' + ob.body : ''); else proj.blocks.push({ kind: 'OB', name: 'MAIN_SUITE', lang: 'SCL', iface: [], body: stray, nets: [], cmt: '' }); }
+    // Commentaires de la table des variables : ceux du texte, sinon ceux de la page Variables
+    proj.tags.forEach((g) => { if (!g.c && comments[g.n]) g.c = comments[g.n]; });
+    return proj;
+  }
+
+  // ---------- Réseaux (LAD et FBD partagent le même modèle) ----------
+  // Réseau : { t: titre, c: commentaire, s: [éléments en série], o: [sorties] }
+  // Élément : { k: 'no'|'nc'|'p'|'n'|'not', v } | { k: 'cmp', op, a, b } | { k: 'par', br: [[...], [...]] }
+  // Sortie : { k: 'coil'|'ncoil'|'set'|'reset', v } | { k: 'box', f, i (instance), p: { paramètre: valeur }, q (bobine sur Q) }
+  const AT_OPND = /^[#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*$/;
+  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|T#[0-9]{1,7}(MS|S)|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
+  const atOpnd = (v) => { const u = atTxt(v, 60).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) ? u : ''; };
+  const AT_CMP = ['==', '<>', '<', '<=', '>', '>='];
+  const AT_BOX = {
+    TON: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TON' }, TOF: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TOF' }, TP: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TP' },
+    CTU: { ins: ['R', 'PV'], outs: ['CV'], q: true, inst: 'CTU' }, CTD: { ins: ['LD', 'PV'], outs: ['CV'], q: true, inst: 'CTD' },
+    MOVE: { ins: ['IN'], outs: ['OUT'] }, ADD: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, SUB: { ins: ['IN1', 'IN2'], outs: ['OUT'] },
+    MUL: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, DIV: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, MOD: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, CALL: { ins: [], outs: [] },
+  };
+  function atCleanElems(a, depth) {
+    if (!Array.isArray(a) || depth > 6) return [];
+    return a.slice(0, 16).map((e) => {
+      if (!e || typeof e !== 'object') return null;
+      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, 8).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? { k: 'par', br } : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
+      if (e.k === 'cmp') return { k: 'cmp', op: AT_CMP.indexOf(e.op) >= 0 ? e.op : '==', a: atOpnd(e.a), b: atOpnd(e.b) };
+      if (['no', 'nc', 'p', 'n'].indexOf(e.k) >= 0) return { k: e.k, v: atOpnd(e.v) };
+      if (e.k === 'not') return { k: 'not' };
+      return null;
+    }).flatMap((e) => (e && e.k === 'grp' ? e.s : e ? [e] : []));
+  }
+  function atCleanNets(a) {
+    if (!Array.isArray(a)) return null;
+    return a.slice(0, 60).map((nt) => {
+      const o = nt && typeof nt === 'object' ? nt : {};
+      const outs = (Array.isArray(o.o) ? o.o : []).slice(0, 8).map((x) => {
+        if (!x || typeof x !== 'object') return null;
+        if (['coil', 'ncoil', 'set', 'reset'].indexOf(x.k) >= 0) return { k: x.k, v: atOpnd(x.v) };
+        if (x.k === 'box' && AT_BOX[x.f]) {
+          const p = {}; if (x.p && typeof x.p === 'object') Object.keys(x.p).slice(0, 16).forEach((k2) => { const kk = String(k2).toUpperCase(); if (AT_NAME.test(kk)) { const v = atOpnd(x.p[k2]); if (v) p[kk] = v; } });
+          const r = { k: 'box', f: x.f, i: atOpnd(x.i), p, q: atOpnd(x.q) };
+          if (x.f === 'CALL') r.b = AT_NAME.test(String(x.b || '').toUpperCase()) ? String(x.b).toUpperCase() : '';
+          return r;
+        }
+        return null;
+      }).filter(Boolean);
+      return { t: atTxt(o.t, 80), c: atTxt(o.c, 300), s: atCleanElems(o.s, 0), o: outs };
+    });
+  }
+  const atNewNet = () => ({ t: '', c: '', s: [], o: [] });
+
+  // Réseaux → SCL. ctx : { block, edge (compteur de mémoires de fronts), auto: [noms des mémoires créées] }
+  function atExprOf(list, ctx, pre) {
+    let acc = '';
+    for (const e of list) {
+      if (e.k === 'not') { acc = 'NOT (' + (acc || 'TRUE') + ')'; continue; }
+      let x;
+      if (e.k === 'no') x = e.v || '???';
+      else if (e.k === 'nc') x = 'NOT ' + (e.v || '???');
+      else if (e.k === 'p' || e.k === 'n') {
+        ctx.edge++; const m = ctx.edgeName(ctx.edge, e.k);
+        pre.push(m + '(CLK := ' + (e.v || '???') + ');'); x = m + '.Q';
+      } else if (e.k === 'cmp') x = '(' + (e.a || '???') + ' ' + (e.op === '==' ? '=' : e.op) + ' ' + (e.b || '???') + ')';
+      else if (e.k === 'par') { const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(' OR ') + ')'; }
+      acc = acc ? acc + ' AND ' + x : x;
+    }
+    return acc || 'TRUE';
+  }
+  function atNetScl(nt, k, ctx) {
+    const lines = ['// Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : '')], pre = [];
+    const rlo = atExprOf(nt.s, ctx, pre), cond = (body) => (rlo === 'TRUE' ? body : 'IF ' + rlo + ' THEN ' + body + ' END_IF;');
+    pre.forEach((l) => lines.push(l));
+    nt.o.forEach((o) => {
+      const v = o.v || '???';
+      if (o.k === 'coil') lines.push(v + ' := ' + rlo + ';');
+      else if (o.k === 'ncoil') lines.push(v + ' := NOT (' + rlo + ');');
+      else if (o.k === 'set') lines.push(cond(v + ' := TRUE;'));
+      else if (o.k === 'reset') lines.push(cond(v + ' := FALSE;'));
+      else if (o.k === 'box') {
+        const P = (n2, d) => o.p[n2] || d, inst = o.i || '???';
+        if (['TON', 'TOF', 'TP'].indexOf(o.f) >= 0) {
+          lines.push(inst + '(IN := ' + rlo + ', PT := ' + P('PT', 'T#1s') + ');');
+          if (o.q) lines.push(o.q + ' := ' + inst + '.Q;'); if (o.p.ET) lines.push(o.p.ET + ' := ' + inst + '.ET;');
+        } else if (o.f === 'CTU' || o.f === 'CTD') {
+          const r = o.f === 'CTU' ? 'R' : 'LD';
+          lines.push(inst + '(' + (o.f === 'CTU' ? 'CU' : 'CD') + ' := ' + rlo + (o.p[r] ? ', ' + r + ' := ' + o.p[r] : '') + ', PV := ' + P('PV', '1') + ');');
+          if (o.q) lines.push(o.q + ' := ' + inst + '.Q;'); if (o.p.CV) lines.push(o.p.CV + ' := ' + inst + '.CV;');
+        } else if (o.f === 'MOVE') lines.push(cond(P('OUT', '???') + ' := ' + P('IN', '0') + ';'));
+        else if (o.f === 'CALL') {
+          const pj = atBuildProj || atProj, blk = pj && pj.blocks.find((b) => b.name === o.b), args = [];
+          if (blk) blk.iface.forEach((d) => { const v2 = o.p[d.n]; if (!v2) return; if (d.s === 'OUT') args.push(d.n + ' => ' + v2); else if (d.s === 'IN' || d.s === 'INOUT') args.push(d.n + ' := ' + v2); });
+          const who = blk && blk.kind === 'FB' ? inst : (o.b || '???');
+          lines.push(cond(who + '(' + args.join(', ') + ');'));
+        } else { const sym = { ADD: '+', SUB: '-', MUL: '*', DIV: '/', MOD: 'MOD' }[o.f]; lines.push(cond(P('OUT', '???') + ' := ' + P('IN1', '0') + ' ' + sym + ' ' + P('IN2', '0') + ';')); }
+      }
+    });
+    if (!nt.o.length) lines.push('// (réseau sans sortie)');
+    return lines;
+  }
+
+  // Projet → texte. Rend aussi où se trouve chaque bloc (et chaque réseau) dans le texte, pour situer les erreurs.
+  let atBuildProj = null; // projet en cours d'écriture (les appels de blocs y cherchent leur interface)
+  function atBuild(proj) {
+    atBuildProj = proj;
+    try { return atBuildIn(proj); } finally { atBuildProj = null; }
+  }
+  function atBuildIn(proj) {
+    const L = [], map = { tags: null, blocks: [] };
+    const decl = (d) => '  ' + d.n + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
+    // Mémoires de fronts des réseaux : statiques dans un FB, globales ailleurs (créées automatiquement)
+    const autoG = [], bodies = new Map();
+    proj.blocks.forEach((b) => {
+      if (b.lang === 'SCL') { bodies.set(b, null); return; }
+      const autoS = [], ctx = { edge: 0, edgeName: (k, kind) => {
+        if (b.kind === 'FB') { const n = '_F' + k; autoS.push({ n, t: kind === 'p' ? 'R_TRIG' : 'F_TRIG' }); return n; }
+        const n = ('_' + b.name).slice(0, 18) + '_F' + k; autoG.push({ n, t: kind === 'p' ? 'R_TRIG' : 'F_TRIG' }); return n;
+      } };
+      const nets = b.nets.map((nt, k) => atNetScl(nt, k, ctx));
+      bodies.set(b, { nets, autoS });
+    });
+    if (proj.head) proj.head.split('\n').forEach((l) => L.push(l));
+    if (proj.tags.length || autoG.length) {
+      if (L.length) L.push('');
+      const l0 = L.length + 1; L.push('VAR');
+      proj.tags.forEach((d) => L.push(decl(d)));
+      autoG.forEach((d) => L.push('  ' + d.n + ' : ' + d.t + '; // @auto'));
+      L.push('END_VAR'); map.tags = { l0, l1: L.length };
+    }
+    const main = proj.blocks.filter((b) => b.kind === 'OB'), others = proj.blocks.filter((b) => b.kind !== 'OB');
+    const flat = !others.length && main.length === 1 && main[0].lang === 'SCL' && !main[0].iface.length && !main[0].cmt && main[0].name === 'MAIN';
+    others.concat(main).forEach((b) => {
+      if (L.length) L.push('');
+      const info = { name: b.name, kind: b.kind, l0: L.length + 1, nets: [] };
+      if (flat && b.kind === 'OB') {
+        info.body0 = L.length + 1; (b.body || '').split('\n').forEach((l) => L.push(l)); info.body1 = L.length; info.l1 = L.length;
+        map.blocks.push(info); return;
+      }
+      const kw = b.kind === 'FC' ? 'FUNCTION' : b.kind === 'FB' ? 'FUNCTION_BLOCK' : 'ORGANIZATION_BLOCK';
+      L.push(kw + ' ' + b.name + (b.kind === 'FC' ? ' : Void' : ''));
+      if (b.lang !== 'SCL') L.push('// @learnio ' + b.lang);
+      if (b.cmt) L.push('// @titre ' + b.cmt);
+      const gen = bodies.get(b), autoS = gen ? gen.autoS : [];
+      info.decl0 = L.length + 1;
+      AT_SECS.forEach(([s, kwd]) => {
+        const list = b.iface.filter((d) => d.s === s), extra = s === 'STAT' ? autoS : [];
+        if (!list.length && !extra.length) return;
+        L.push(kwd); list.forEach((d) => L.push(decl(d))); extra.forEach((d) => L.push('  ' + d.n + ' : ' + d.t + '; // @auto')); L.push('END_VAR');
+      });
+      info.decl1 = L.length;
+      L.push('BEGIN');
+      info.body0 = L.length + 1;
+      if (gen) {
+        L.push('// @reseaux ' + JSON.stringify(b.nets));
+        gen.nets.forEach((lines) => { const n0 = L.length + 1; lines.forEach((l) => L.push(l)); info.nets.push({ l0: n0, l1: L.length }); });
+      } else (b.body || '').split('\n').forEach((l) => L.push(l));
+      info.body1 = L.length;
+      L.push('END_' + kw); info.l1 = L.length;
+      map.blocks.push(info);
+    });
+    return { text: L.join('\n') + '\n', map };
+  }
+  // Où est la ligne n du texte ? → { block (index dans proj.blocks), line (dans le corps), net } ou { tags: true }
+  function atWhere(map, n) {
+    if (map.tags && n >= map.tags.l0 && n <= map.tags.l1) return { tags: true };
+    for (const info of map.blocks) {
+      if (n < info.l0 || n > info.l1) continue;
+      const bi = atProj.blocks.findIndex((b) => b.name === info.name);
+      if (info.body0 && n >= info.body0 && n <= info.body1) {
+        const net = info.nets.findIndex((r) => n >= r.l0 && n <= r.l1);
+        return { block: bi, line: n - info.body0 + 1, net: net >= 0 ? net : null };
+      }
+      return { block: bi, iface: true };
+    }
+    return null;
+  }
+  let atProj = null;
+  // ---------- Atelier : éditeur de réseaux, en schéma à contacts (LAD) ou en logigramme (FBD) ----------
+  // Le même modèle sert aux deux langages : un réseau est une suite d'éléments en série (avec des branches
+  // parallèles) qui commande une ou plusieurs sorties. On sélectionne un élément, puis on choisit une instruction :
+  // elle se place après la sélection. Les réglages de l'élément choisi sont dans la barre de propriétés.
+  const AT_SVGNS = 'http://www.w3.org/2000/svg';
+  function atSv(tag, attrs, parent, text) {
+    const e = document.createElementNS(AT_SVGNS, tag);
+    if (attrs) Object.keys(attrs).forEach((k) => e.setAttribute(k, String(attrs[k])));
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  const LCW = 104, LRH = 76, LWY = 40; // largeur d'un élément, hauteur d'une ligne, hauteur du fil dans la ligne
+  let atSel = null; // { net } | { net, path } | { net, out }
+  const atSamePath = (a, b) => a && b && a.length === b.length && a.every((x, k) => x === b[k]);
+
+  // Liste qui contient l'élément au chemin p, et sa place : [i] = s[i] ; [i, b, j] = s[i].br[b][j]...
+  function atListOf(nt, p) {
+    let list = nt.s;
+    for (let k = 0; k < p.length - 1; k += 2) { const e = list[p[k]]; if (!e || e.k !== 'par') return null; list = e.br[p[k + 1]]; if (!list) return null; }
+    return { list, idx: p[p.length - 1] };
+  }
+  const atElemAt = (nt, p) => { const r = atListOf(nt, p); return r ? r.list[r.idx] : null; };
+
+  // ---------- Taille et dessin LAD ----------
+  function atLsize(list) {
+    let w = 0, h = 1;
+    list.forEach((e) => { if (e.k === 'par') { const s2 = e.br.map(atLsize); w += Math.max(...s2.map((x) => x.w)); h = Math.max(h, s2.reduce((a, x) => a + x.h, 0)); } else { w += 1; } });
+    return { w, h };
+  }
+  const AT_BOX_ROWS = (o) => (o.k !== 'box' ? 1 : o.f === 'CALL' ? Math.max(2, Math.ceil((atCallParams(o).length + 2) * 22 / LRH)) : 2);
+  function atCallParams(o) { const b = atProj.blocks.find((x) => x.name === o.b); return b ? b.iface.filter((d) => d.s !== 'STAT' && d.s !== 'TEMP') : []; }
+
+  // live : { val(opnd) → nombre|null, edge(k) → bool|null } ou null hors visualisation
+  function atLflow(list, pin, live, path, st) {
+    let p = pin;
+    list.forEach((e, i) => {
+      const me = path.concat([i]);
+      if (e.k === 'par') {
+        let any = false;
+        e.br.forEach((b, bi) => { if (atLflow(b, p, live, me.concat([bi]), st)) any = true; });
+        st.set(me.join(','), { pin: p, pout: any }); p = any; return;
+      }
+      let out2 = p;
+      if (live) {
+        if (e.k === 'not') out2 = !p;
+        else if (e.k === 'p' || e.k === 'n') { st.edge++; const q = live.edge(st.edge); out2 = p && !!q; }
+        else if (e.k === 'cmp') {
+          const a = live.val(e.a), b = live.val(e.b);
+          const r = a == null || b == null ? false : { '==': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[e.op];
+          out2 = p && r;
+        } else { const v = live.val(e.v); out2 = p && (v == null ? false : e.k === 'nc' ? !v : !!v); }
+      }
+      st.set(me.join(','), { pin: p, pout: out2 }); p = out2;
+    });
+    return p;
+  }
+  function atLdraw(g, list, x, y, W, path, st, live, onPick) {
+    let cx = x;
+    const on = (k) => (live ? (st.get(k) || {}) : {});
+    list.forEach((e, i) => {
+      const me = path.concat([i]), key = me.join(','), s0 = on(key);
+      const sel = atSel && atSel.path && atSamePath(atSel.path, me);
+      if (e.k === 'par') {
+        const sizes = e.br.map(atLsize), w = Math.max(...sizes.map((z) => z.w));
+        let by = y;
+        const gp = atSv('g', { class: 'lad-par' + (sel ? ' sel' : ''), 'data-p': key }, g);
+        e.br.forEach((b, bi) => {
+          const bon = live && s0.pin;
+          if (bi > 0) atSv('line', { x1: cx, y1: y + LWY, x2: cx, y2: by + LWY, class: 'w' + (bon ? ' on' : '') }, g);
+          const bw = sizes[bi].w;
+          atLdraw(g, b, cx, by, bw, me.concat([bi]), st, live, onPick);
+          const bend = live && (atLflowEnd(st, me.concat([bi]), b, s0.pin));
+          if (bw < w) atSv('line', { x1: cx + bw * LCW, y1: by + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
+          if (bi > 0) atSv('line', { x1: cx + w * LCW, y1: y + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
+          by += sizes[bi].h * LRH;
+        });
+        // Poignée de la branche : toucher le nœud de gauche sélectionne tout le groupe parallèle
+        const hd = atSv('circle', { cx, cy: y + LWY, r: 7, class: 'lad-node' }, gp);
+        hd.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
+        cx += w * LCW; return;
+      }
+      const ge = atSv('g', { class: 'lad-el' + (sel ? ' sel' : '') + (live && s0.pout ? ' on' : ''), 'data-p': key }, g);
+      atSv('rect', { x: cx + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
+      const win = live && s0.pin, wout = live && s0.pout, wy = y + LWY;
+      atSv('line', { x1: cx, y1: wy, x2: cx + 36, y2: wy, class: 'w' + (win ? ' on' : '') }, ge);
+      atSv('line', { x1: cx + 68, y1: wy, x2: cx + LCW, y2: wy, class: 'w' + (wout ? ' on' : '') }, ge);
+      if (e.k === 'cmp') {
+        atSv('rect', { x: cx + 30, y: wy - 16, width: 44, height: 32, rx: 3, class: 'sym' }, ge);
+        atSv('text', { x: cx + 52, y: wy + 5, class: 'op mid' }, ge, e.op === '==' ? '=' : e.op);
+        atSv('text', { x: cx + LCW / 2, y: y + 13, class: 'opnd mid' + (e.a ? '' : ' miss') }, ge, e.a || '<??.?>');
+        atSv('text', { x: cx + LCW / 2, y: wy + 31, class: 'opnd mid' + (e.b ? '' : ' miss') }, ge, e.b || '<??.?>');
+        if (live) { const a = live.val(e.a), b = live.val(e.b); atSv('text', { x: cx + LCW - 4, y: y + 13, class: 'lv end' }, ge, a == null ? '' : String(a)); atSv('text', { x: cx + LCW - 4, y: wy + 31, class: 'lv end' }, ge, b == null ? '' : String(b)); }
+        atSv('line', { x1: cx + 36, y1: wy, x2: cx + 30, y2: wy, class: 'w' }, ge); atSv('line', { x1: cx + 74, y1: wy, x2: cx + 68, y2: wy, class: 'w' }, ge);
+      } else {
+        atSv('line', { x1: cx + 38, y1: wy - 14, x2: cx + 38, y2: wy + 14, class: 'sym' }, ge);
+        atSv('line', { x1: cx + 66, y1: wy - 14, x2: cx + 66, y2: wy + 14, class: 'sym' }, ge);
+        if (e.k === 'nc') atSv('line', { x1: cx + 43, y1: wy + 12, x2: cx + 61, y2: wy - 12, class: 'sym' }, ge);
+        if (e.k === 'p' || e.k === 'n') atSv('text', { x: cx + 52, y: wy + 5, class: 'op mid' }, ge, e.k.toUpperCase());
+        if (e.k === 'not') atSv('text', { x: cx + 52, y: wy + 4, class: 'op mid sm' }, ge, 'NOT');
+        if (e.k !== 'not') atSv('text', { x: cx + LCW / 2, y: y + 15, class: 'opnd mid' + (e.v ? '' : ' miss') }, ge, e.v || '<??.?>');
+        if (live && e.k !== 'not') { const v = live.val(e.v); if (v != null && !(v === 0 || v === 1)) atSv('text', { x: cx + LCW / 2, y: wy + 30, class: 'lv mid' }, ge, String(v)); }
+      }
+      ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
+      cx += LCW;
+    });
+    if (cx < x + W * LCW) atSv('line', { x1: cx, y1: y + LWY, x2: x + W * LCW, y2: y + LWY, class: 'w' + (live && atLflowEndList(st, path, list) ? ' on' : '') }, g);
+  }
+  // Courant à la sortie d'une liste (fin de branche)
+  function atLflowEndList(st, path, list) { if (!list.length) { const k = path.join(','); return k ? false : false; } const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
+  function atLflowEnd(st, path, list, pin) { if (!list.length) return pin; const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
+
+  function atLout(g, o, x, y, rlo, live, onPick, k) {
+    const sel = atSel && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
+    ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
+    if (o.k !== 'box') {
+      atSv('rect', { x: x + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
+      atSv('line', { x1: x, y1: wy, x2: x + 36, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
+      atSv('path', { d: 'M' + (x + 44) + ' ' + (wy - 13) + ' Q' + (x + 34) + ' ' + wy + ' ' + (x + 44) + ' ' + (wy + 13), class: 'sym' }, ge);
+      atSv('path', { d: 'M' + (x + 60) + ' ' + (wy - 13) + ' Q' + (x + 70) + ' ' + wy + ' ' + (x + 60) + ' ' + (wy + 13), class: 'sym' }, ge);
+      const t = { coil: '', ncoil: '/', set: 'S', reset: 'R' }[o.k];
+      if (t) atSv('text', { x: x + 52, y: wy + 5, class: 'op mid' }, ge, t);
+      atSv('text', { x: x + 52, y: y + 15, class: 'opnd mid' + (o.v ? '' : ' miss') }, ge, o.v || '<??.?>');
+      if (live) { const v = live.val(o.v); atSv('circle', { cx: x + 90, cy: wy, r: 4, class: 'lamp' + (v ? ' on' : '') }, ge); }
+      return 1;
+    }
+    const spec = AT_BOX[o.f], ins = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s !== 'OUT').map((d) => d.n) : spec.ins;
+    const outs = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s === 'OUT').map((d) => d.n) : (spec.q ? ['Q'] : []).concat(spec.outs);
+    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70, bw = 120;
+    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
+    atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
+    atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
+    const title = o.f === 'CALL' ? (o.b || '???') : o.f;
+    atSv('text', { x: bx + bw / 2, y: wy - 24, class: 'opnd mid' + ((o.f === 'CALL' && !o.b) || (spec.inst && !o.i) ? ' miss' : '') }, ge, spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB') ? (o.i || '<instance>') : '');
+    atSv('text', { x: bx + bw / 2, y: wy - 3, class: 'op mid' }, ge, title);
+    atSv('text', { x: bx + 6, y: wy + 19, class: 'pin' }, ge, spec.inst ? (o.f === 'CTU' ? 'CU' : o.f === 'CTD' ? 'CD' : 'IN') : 'EN');
+    ins.forEach((n2, j) => {
+      const py = wy + 19 + (j + 1) * 22;
+      atSv('text', { x: bx + 6, y: py, class: 'pin' }, ge, n2);
+      atSv('line', { x1: bx - 10, y1: py - 4, x2: bx, y2: py - 4, class: 'w' }, ge);
+      atSv('text', { x: bx - 12, y: py, class: 'pv end' + (o.p[n2] ? '' : ' miss') }, ge, o.p[n2] || '…');
+    });
+    outs.forEach((n2, j) => {
+      const py = wy + 19 + j * 22, v = n2 === 'Q' ? o.q : o.p[n2];
+      atSv('text', { x: bx + bw - 6, y: py, class: 'pin end' }, ge, n2);
+      atSv('line', { x1: bx + bw, y1: py - 4, x2: bx + bw + 10, y2: py - 4, class: 'w' }, ge);
+      atSv('text', { x: bx + bw + 12, y: py, class: 'pv' }, ge, v || '');
+      if (live && v) { const lv = live.val(v); if (lv != null) atSv('text', { x: bx + bw + 12, y: py + 12, class: 'lv' }, ge, String(lv)); }
+    });
+    if (live && spec.inst && o.i) { const q = live.val(o.i + '.Q'); atSv('circle', { cx: bx + bw - 30, cy: wy + 15, r: 4, class: 'lamp' + (q ? ' on' : '') }, ge); }
+    return Math.ceil((bh + 26) / LRH);
+  }
+  const atBlockKind = (n) => { const b = atProj && atProj.blocks.find((x) => x.name === n); return b ? b.kind : ''; };
+
+  // ---------- Logigramme (FBD) : le même réseau dessiné en boîtes & / >=1 ----------
+  // Nœud : { t: 'leaf', v, neg, path } | { t: 'and'|'or', ch, neg, path } | { t: 'box', label, ch, labels, path }
+  function atFnode(list, path) {
+    let acc = null;
+    list.forEach((e, i) => {
+      const me = path.concat([i]);
+      if (e.k === 'not') { if (acc) acc = Object.assign({}, acc, { neg: !acc.neg, path: acc.path || me }); else acc = { t: 'leaf', v: 'TRUE', neg: true, path: me }; return; }
+      let n;
+      if (e.k === 'no' || e.k === 'nc') n = { t: 'leaf', v: e.v, neg: e.k === 'nc', path: me };
+      else if (e.k === 'p' || e.k === 'n') n = { t: 'box', label: e.k.toUpperCase(), ch: [{ t: 'leaf', v: e.v, path: me }], labels: [''], path: me };
+      else if (e.k === 'cmp') n = { t: 'box', label: e.op === '==' ? 'CMP ==' : 'CMP ' + e.op, ch: [{ t: 'leaf', v: e.a, path: me }, { t: 'leaf', v: e.b, path: me }], labels: ['IN1', 'IN2'], path: me };
+      else if (e.k === 'par') n = { t: 'or', ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]))), path: me };
+      if (!acc) acc = n;
+      else if (acc.t === 'and' && !acc.neg) acc.ch.push(n);
+      else acc = { t: 'and', ch: [acc, n] };
+    });
+    return acc || { t: 'leaf', v: 'TRUE', neg: false, path: null };
+  }
+  const F_ROW = 30, F_LEAF = 118, F_BOX = 56, F_GAP = 26;
+  const atFh = (n) => (n.t === 'leaf' ? 1 : Math.max(2, n.ch.reduce((a, c) => a + atFh(c), 0)));
+  const atFw = (n) => (n.t === 'leaf' ? F_LEAF : F_BOX + F_GAP + Math.max(...n.ch.map(atFw)));
+  // Valeur d'un nœud en visualisation (null : inconnue)
+  function atFval(n, live, st) {
+    let v;
+    if (n.t === 'leaf') { v = n.v === 'TRUE' ? 1 : live.val(n.v); v = v == null ? null : !!v; }
+    else if (n.t === 'box') {
+      if (n.label === 'P' || n.label === 'N') { st.edge++; v = !!live.edge(st.edge); }
+      else { const a = live.val(n.ch[0].v), b = live.val(n.ch[1].v), op = n.label.slice(4); v = a == null || b == null ? null : { '==': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op]; }
+    } else { const vs = n.ch.map((c) => atFval(c, live, st)); v = n.t === 'and' ? vs.every((x) => x) : vs.some((x) => x); }
+    if (v != null && n.neg) v = !v;
+    n.lv = v; return v;
+  }
+  // Dessine le nœud ; xr = bord droit (sortie), yt = haut. Rend l'ordonnée de la sortie.
+  function atFdraw(g, n, xr, yt, live, onPick) {
+    const h = atFh(n) * F_ROW, cls = (v) => 'w' + (live && v ? ' on' : '');
+    if (n.t === 'leaf') {
+      const y = yt + F_ROW / 2 + 4, sel = atSel && atSel.path && n.path && atSamePath(atSel.path, n.path);
+      const ge = atSv('g', { class: 'fbd-leaf' + (sel ? ' sel' : '') }, g);
+      atSv('rect', { x: xr - F_LEAF, y: yt + 2, width: F_LEAF, height: F_ROW - 4, rx: 4, class: 'hit' }, ge);
+      atSv('text', { x: xr - 14, y: y - 3, class: 'opnd end' + (n.v ? '' : ' miss') }, ge, n.v || '<??.?>');
+      atSv('line', { x1: xr - 12, y1: y, x2: xr, y2: y, class: cls(n.lv) }, ge);
+      if (n.path) ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
+      return y;
+    }
+    const bx = xr - F_BOX, sel = atSel && atSel.path && n.path && n.t !== 'and' && atSamePath(atSel.path, n.path);
+    const ge = atSv('g', { class: 'fbd-box' + (sel ? ' sel' : '') }, g);
+    atSv('rect', { x: bx, y: yt + 4, width: F_BOX - 8, height: h - 8, rx: 3, class: 'box' }, ge);
+    atSv('text', { x: bx + (F_BOX - 8) / 2, y: yt + 20, class: 'op mid' + (n.label && n.label.length > 2 ? ' sm' : '') }, ge, n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.label);
+    let cy = yt;
+    n.ch.forEach((c, j) => {
+      const ch = atFh(c) * F_ROW, yo = atFdraw(g, c, bx - F_GAP, cy, live, onPick);
+      const pinY = c.t === 'leaf' ? yo : yt + 30 + j * 18;
+      atSv('polyline', { points: (bx - F_GAP) + ',' + yo + ' ' + (bx - 10) + ',' + yo + ' ' + (bx - 10) + ',' + pinY + ' ' + bx + ',' + pinY, class: cls(c.lv), fill: 'none' }, g);
+      if (c.neg) atSv('circle', { cx: bx - 4, cy: pinY, r: 4, class: 'neg' }, g);
+      if (n.labels) atSv('text', { x: bx + 3, y: pinY + 4, class: 'pin sm' }, ge, n.labels[j]);
+      cy += ch;
+    });
+    const oy = yt + Math.min(h / 2, 40);
+    atSv('line', { x1: xr - 8, y1: oy, x2: xr, y2: oy, class: cls(n.lv) }, ge);
+    if (n.path && n.t !== 'and') ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
+    return oy;
+  }
+  function atFout(g, o, x, y, live, rlo, onPick, k) {
+    const sel = atSel && atSel.out === k, ge = atSv('g', { class: 'fbd-out' + (sel ? ' sel' : '') }, g);
+    ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
+    if (o.k !== 'box') {
+      atSv('rect', { x, y: y + 4, width: 120, height: F_ROW * 2 - 8, rx: 4, class: 'hit' }, ge);
+      atSv('text', { x: x + 34, y: y + 16, class: 'opnd mid' + (o.v ? '' : ' miss') }, ge, o.v || '<??.?>');
+      atSv('rect', { x: x + 12, y: y + 22, width: 44, height: 30, rx: 3, class: 'box' }, ge);
+      atSv('text', { x: x + 34, y: y + 42, class: 'op mid' }, ge, { coil: '=', ncoil: '=', set: 'S', reset: 'R' }[o.k]);
+      if (o.k === 'ncoil') atSv('circle', { cx: x + 8, cy: y + 37, r: 4, class: 'neg' }, ge);
+      if (live) { const v = live.val(o.v); atSv('circle', { cx: x + 68, cy: y + 37, r: 4, class: 'lamp' + (v ? ' on' : '') }, ge); }
+      return 2;
+    }
+    // Les boîtes (temporisations, compteurs, calculs, appels) ont le même dessin qu'en LAD
+    const r = atLout(g, o, x, y - 6, rlo, live, onPick, k);
+    return Math.ceil(r * LRH / F_ROW);
+  }
+
+  // ---------- Un réseau dans la page ----------
+  function atNetSvg(b, nt, k, live, st) {
+    const lad = b.lang === 'LAD', svg = atSv('svg', { class: 'net-svg', role: 'img', 'aria-label': 'Réseau ' + (k + 1) });
+    const g = atSv('g', null, svg);
+    const pick = (what) => { atSel = Object.assign({ net: k }, what); atRender(); };
+    svg.addEventListener('click', () => { atSel = { net: k }; atRender(); });
+    atDropTarget(svg, k);
+    let W, H;
+    if (lad) {
+      const sz = atLsize(nt.s), sw = Math.max(sz.w, nt.s.length ? 0 : 1);
+      atSv('line', { x1: 8, y1: 4, x2: 8, y2: Math.max(sz.h, 1) * LRH, class: 'rail' }, g);
+      const rlo = live ? atLflow(nt.s, true, live, [], st) : false;
+      atLdraw(g, nt.s, 8, 0, sw, [], st, live, pick);
+      if (!nt.s.length) { const hint = atSv('text', { x: 20, y: LWY - 8, class: 'hintsvg' }, g, nt.o.length ? '' : 'Réseau vide : choisissez une instruction'); hint.addEventListener('click', () => pick({})); }
+      let ox = 8 + sw * LCW, oy = 0, rows = Math.max(sz.h, 1);
+      const xs = ox + 24;
+      atSv('line', { x1: ox, y1: LWY, x2: xs, y2: LWY, class: 'w' + (live && rlo ? ' on' : '') }, g);
+      nt.o.forEach((o, j) => {
+        if (j > 0) atSv('line', { x1: xs, y1: LWY, x2: xs, y2: oy + LWY, class: 'w' + (live && rlo ? ' on' : '') }, g);
+        oy += atLout(g, o, xs, oy, rlo, live, pick, j) * LRH;
+      });
+      if (!nt.o.length) atSv('text', { x: xs + 8, y: LWY + 5, class: 'hintsvg' }, g, '→ ajoutez une bobine ou une boîte');
+      rows = Math.max(rows, Math.ceil(oy / LRH));
+      W = xs + 2 * LCW + 180; H = rows * LRH + 8;
+    } else {
+      const root = atFnode(nt.s, []);
+      let rlo = false;
+      if (live) { rlo = atFval(root, live, st); }
+      const wr = atFw(root), xr = 12 + wr, hh = atFh(root) * F_ROW;
+      const oy = nt.s.length ? atFdraw(g, root, xr, 0, live, pick) : F_ROW / 2;
+      if (!nt.s.length) atSv('text', { x: 14, y: F_ROW / 2 + 4, class: 'hintsvg' }, g, 'Entrées : choisissez une instruction');
+      const xs = xr + 30;
+      let y = 0;
+      atSv('line', { x1: xr, y1: oy, x2: xs, y2: oy, class: 'w' + (live && rlo ? ' on' : '') }, g);
+      nt.o.forEach((o, j) => {
+        const yy = y + (o.k === 'box' ? 24 : 0), pin = o.k === 'box' ? yy - 6 + LWY : yy + 37;
+        atSv('polyline', { points: xs + ',' + oy + ' ' + xs + ',' + pin + ' ' + (xs + 12) + ',' + pin, fill: 'none', class: 'w' + (live && rlo ? ' on' : '') }, g);
+        y = yy + atFout(g, o, xs + 12, yy, live, rlo, pick, j) * F_ROW;
+      });
+      if (!nt.o.length) atSv('text', { x: xs + 8, y: oy + 5, class: 'hintsvg' }, g, '→ ajoutez une affectation ou une boîte');
+      W = xs + 2 * LCW + 200; H = Math.max(hh, y) + 12;
+    }
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    return svg;
+  }
+
+  // ---------- Glisser une instruction de la liste vers un réseau (souris) ----------
+  let atDragInstr = null;
+  function atDropTarget(svg, k) {
+    svg.addEventListener('dragover', (ev) => { if (atDragInstr) { ev.preventDefault(); svg.classList.add('drop'); } });
+    svg.addEventListener('dragleave', () => svg.classList.remove('drop'));
+    svg.addEventListener('drop', (ev) => {
+      ev.preventDefault(); svg.classList.remove('drop');
+      if (!atDragInstr) return;
+      const tg = ev.target.closest ? ev.target.closest('[data-p],[data-o]') : null;
+      atSel = { net: k };
+      if (tg && tg.dataset.p != null) atSel.path = tg.dataset.p.split(',').map(Number);
+      else if (tg && tg.dataset.o != null) atSel.out = Number(tg.dataset.o);
+      atInsert(atDragInstr); atDragInstr = null;
+    });
+  }
+
+  // ---------- Instructions ----------
+  // [id, libellé LAD, libellé FBD, famille]
+  const AT_INSTR = [
+    ['no', '┤ ├ Contact', '─ Entrée', 'Logique sur bits'], ['nc', '┤/├ Contact inversé', '─○ Entrée inversée', 'Logique sur bits'],
+    ['p', '┤P├ Front montant', 'P Front montant', 'Logique sur bits'], ['n', '┤N├ Front descendant', 'N Front descendant', 'Logique sur bits'],
+    ['not', '┤NOT├ Inverser', 'NOT Inverser', 'Logique sur bits'], ['par', '┬ Branche parallèle', '>=1 Entrée en OU', 'Logique sur bits'],
+    ['coil', '( ) Bobine', '[=] Affectation', 'Logique sur bits'], ['ncoil', '(/) Bobine inversée', '[=]○ Affectation inversée', 'Logique sur bits'],
+    ['set', '(S) Mise à 1', '[S] Mise à 1', 'Logique sur bits'], ['reset', '(R) Mise à 0', '[R] Mise à 0', 'Logique sur bits'],
+    ['TON', 'TON Retard à la montée', 'TON Retard à la montée', 'Temporisations'], ['TOF', 'TOF Retard à la retombée', 'TOF Retard à la retombée', 'Temporisations'], ['TP', 'TP Impulsion', 'TP Impulsion', 'Temporisations'],
+    ['CTU', 'CTU Compteur', 'CTU Compteur', 'Compteurs'], ['CTD', 'CTD Décompteur', 'CTD Décompteur', 'Compteurs'],
+    ['cmp', 'CMP Comparaison', 'CMP Comparaison', 'Comparaison'], ['MOVE', 'MOVE Copier', 'MOVE Copier', 'Transfert'],
+    ['ADD', 'ADD Addition', 'ADD Addition', 'Calcul'], ['SUB', 'SUB Soustraction', 'SUB Soustraction', 'Calcul'], ['MUL', 'MUL Multiplication', 'MUL Multiplication', 'Calcul'],
+    ['DIV', 'DIV Division', 'DIV Division', 'Calcul'], ['MOD', 'MOD Reste', 'MOD Reste', 'Calcul'],
+  ];
+  // Nom libre : préfixe + numéro, absent des E/S, de la table des variables, des interfaces et des blocs
+  function atFreeName(prefix) {
+    const used = new Set(IO.map((d) => d.name).concat(atProj.tags.map((d) => d.n), atProj.blocks.map((b) => b.name)));
+    atProj.blocks.forEach((b) => b.iface.forEach((d) => used.add(d.n)));
+    for (let k = 1; k < 999; k++) { const n = prefix + k; if (!used.has(n)) return n; }
+    return prefix + 'X';
+  }
+  // Instance d'une temporisation, d'un compteur ou d'un FB : en multi-instance dans un FB, sinon dans la table des variables API
+  function atNewInstance(b, prefix, type) {
+    const n = atFreeName(prefix);
+    if (b.kind === 'FB') { b.iface.push({ s: 'STAT', n, t: type, c: '' }); atInfo('Instance ' + n + ' (' + type + ') créée dans les variables statiques du bloc ' + b.name + '.', 'ok'); }
+    else { atProj.tags.push({ n, t: type, c: '' }); atInfo('Instance ' + n + ' (' + type + ') créée dans la table des variables API.', 'ok'); }
+    return n;
+  }
+  // Place une instruction à l'endroit choisi. id : instruction (AT_INSTR) ou 'call:NOM' (bloc du programme).
+  function atInsert(id) {
+    const b = atProj.blocks[atCur];
+    if (!b || b.lang === 'SCL') return;
+    if (!b.nets.length) b.nets.push(atNewNet());
+    if (!atSel || atSel.net == null || !b.nets[atSel.net]) atSel = { net: b.nets.length - 1 };
+    const nt = b.nets[atSel.net];
+    atSnap();
+    const contact = ['no', 'nc', 'p', 'n', 'not', 'cmp'].indexOf(id) >= 0;
+    if (contact) {
+      const e = id === 'cmp' ? { k: 'cmp', op: '==', a: '', b: '' } : id === 'not' ? { k: 'not' } : { k: id, v: '' };
+      if (atSel.path) { const r = atListOf(nt, atSel.path); r.list.splice(r.idx + 1, 0, e); atSel = { net: atSel.net, path: atSel.path.slice(0, -1).concat([r.idx + 1]) }; }
+      else { nt.s.push(e); atSel = { net: atSel.net, path: [nt.s.length - 1] }; }
+    } else if (id === 'par') {
+      if (!atSel.path) { if (!nt.s.length) { nt.s.push({ k: 'no', v: '' }); } atSel = { net: atSel.net, path: [nt.s.length - 1] }; }
+      const r = atListOf(nt, atSel.path), e = r.list[r.idx];
+      if (e.k === 'par') { e.br.push([{ k: 'no', v: '' }]); atSel = { net: atSel.net, path: atSel.path.concat([e.br.length - 1, 0]) }; }
+      else { r.list[r.idx] = { k: 'par', br: [[e], [{ k: 'no', v: '' }]] }; atSel = { net: atSel.net, path: atSel.path.concat([1, 0]) }; }
+    } else {
+      let o;
+      if (['coil', 'ncoil', 'set', 'reset'].indexOf(id) >= 0) o = { k: id, v: '' };
+      else if (id.indexOf('call:') === 0) {
+        const nm = id.slice(5), tb = atProj.blocks.find((x) => x.name === nm);
+        if (!tb) return;
+        o = { k: 'box', f: 'CALL', b: nm, i: tb.kind === 'FB' ? atNewInstance(b, nm.slice(0, 16) + '_I', nm) : '', p: {}, q: '' };
+      } else {
+        const spec = AT_BOX[id];
+        o = { k: 'box', f: id, i: spec.inst ? atNewInstance(b, spec.inst === 'CTU' || spec.inst === 'CTD' ? 'C' : 'T', spec.inst) : '', p: {}, q: '' };
+        if (spec.inst && ['TON', 'TOF', 'TP'].indexOf(id) >= 0) o.p.PT = 'T#1S';
+        if (spec.inst && (id === 'CTU' || id === 'CTD')) o.p.PV = '5';
+      }
+      if (atSel.out != null) { nt.o.splice(atSel.out + 1, 0, o); atSel = { net: atSel.net, out: atSel.out + 1 }; }
+      else { nt.o.push(o); atSel = { net: atSel.net, out: nt.o.length - 1 }; }
+    }
+    atCommit(); atRender(true);
+  }
+  // Supprime l'élément ou la sortie choisis (ou le réseau entier si seul le réseau est choisi)
+  function atDelete() {
+    const b = atProj.blocks[atCur];
+    if (!b || b.lang === 'SCL' || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
+    const nt = b.nets[atSel.net];
+    atSnap();
+    if (atSel.path) { const r = atListOf(nt, atSel.path); if (r) r.list.splice(r.idx, 1); nt.s = atCleanElems(nt.s, 0); atSel = { net: atSel.net }; }
+    else if (atSel.out != null) { nt.o.splice(atSel.out, 1); atSel = { net: atSel.net }; }
+    else { b.nets.splice(atSel.net, 1); atSel = null; }
+    atCommit(); atRender(true);
+  }
+
+  // ---------- Barre de propriétés de l'élément choisi ----------
+  function atField(label, value, on, opts) {
+    const wrap = mk('label', 'atf'); wrap.appendChild(mk('span', 'sub', label));
+    let inp;
+    if (opts && opts.choices) { inp = mk('select'); opts.choices.forEach(([v, t]) => { const o2 = mk('option', null, t); o2.value = v; inp.appendChild(o2); }); inp.value = value; inp.addEventListener('change', () => on(inp.value)); }
+    else {
+      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 60; inp.setAttribute('list', 'atNames'); inp.spellcheck = false; inp.autocapitalize = 'characters';
+      if (opts && opts.ph) inp.placeholder = opts.ph;
+      const go = () => { const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; const c = atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };
+      inp.addEventListener('change', go); inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
+    }
+    wrap.appendChild(inp); return wrap;
+  }
+  function atProps(b) {
+    const bar = $('atProps'); bar.textContent = '';
+    if (!atSel || atSel.net == null || !b.nets[atSel.net]) { bar.appendChild(mk('span', 'sub', 'Touchez un élément d\'un réseau pour le régler, puis choisissez une instruction : elle se place juste après.')); return; }
+    const nt = b.nets[atSel.net], set = (fn) => (v) => { atSnap(); fn(v); atCommit(); atRender(true); };
+    const del = mk('button', 'danger', 'Supprimer'); del.addEventListener('click', atDelete);
+    if (atSel.path) {
+      const e = atElemAt(nt, atSel.path); if (!e) return;
+      if (e.k === 'par') { bar.appendChild(mk('span', null, 'Branche parallèle (' + e.br.length + ' branches) · « Branche parallèle » en ajoute une')); bar.appendChild(del); return; }
+      if (e.k !== 'not') bar.appendChild(atField('Type', e.k, set((v) => { const r = atListOf(nt, atSel.path); r.list[r.idx] = v === 'cmp' ? { k: 'cmp', op: '==', a: e.v || '', b: '' } : v === 'not' ? { k: 'not' } : { k: v, v: e.v || e.a || '' }; }),
+        { choices: [['no', 'Contact (NO)'], ['nc', 'Contact inversé (NF)'], ['p', 'Front montant P'], ['n', 'Front descendant N'], ['cmp', 'Comparaison'], ['not', 'NOT']] }));
+      if (e.k === 'cmp') {
+        bar.appendChild(atField('IN1', e.a, set((v) => { e.a = v; }), { ph: 'MOT1 ou 5' }));
+        bar.appendChild(atField('Comparaison', e.op, set((v) => { e.op = v; }), { choices: AT_CMP.map((c) => [c, c === '==' ? '= (égal)' : c]) }));
+        bar.appendChild(atField('IN2', e.b, set((v) => { e.b = v; }), { ph: 'MOT2 ou 5' }));
+      } else if (e.k !== 'not') bar.appendChild(atField('Opérande', e.v, set((v) => { e.v = v; }), { ph: 'S1, MARCHE...' }));
+      else bar.appendChild(mk('span', null, 'NOT : inverse le résultat logique de ce qui est à sa gauche.'));
+    } else if (atSel.out != null) {
+      const o = nt.o[atSel.out]; if (!o) return;
+      if (o.k !== 'box') {
+        bar.appendChild(atField('Type', o.k, set((v) => { o.k = v; }), { choices: [['coil', b.lang === 'LAD' ? 'Bobine ( )' : 'Affectation ='], ['ncoil', b.lang === 'LAD' ? 'Bobine inversée (/)' : 'Affectation inversée'], ['set', 'Mise à 1 (S)'], ['reset', 'Mise à 0 (R)']] }));
+        bar.appendChild(atField('Opérande', o.v, set((v) => { o.v = v; }), { ph: 'M1, MARCHE...' }));
+      } else {
+        const spec = AT_BOX[o.f];
+        bar.appendChild(mk('strong', null, o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : o.f));
+        if (spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB')) bar.appendChild(atField('Instance', o.i, set((v) => { o.i = v; }), { ph: 'T1' }));
+        const params = o.f === 'CALL' ? atCallParams(o).map((d) => d.n) : spec.ins.concat(spec.outs);
+        params.forEach((n2) => bar.appendChild(atField(n2, o.p[n2], set((v) => { if (v) o.p[n2] = v; else delete o.p[n2]; }), { ph: n2 === 'PT' ? 'T#2S' : '' })));
+        if (spec.q) bar.appendChild(atField('Q →', o.q, set((v) => { o.q = v; }), { ph: 'bobine sur Q' }));
+      }
+    } else {
+      bar.appendChild(mk('span', null, 'Réseau ' + (atSel.net + 1) + ' choisi : une instruction s\'ajoute à la fin.'));
+      bar.appendChild(del); return;
+    }
+    bar.appendChild(del);
+  }
+  // ---------- Atelier : éditeur SCL (numéros de ligne, couleurs, complétion, erreur sur la ligne fautive) ----------
+  // Une zone de texte transparente posée sur un calque coloré : on tape dans un vrai champ de texte
+  // (sélection, copier-coller, annuler du navigateur), le calque recopie le texte avec ses couleurs.
+  const SCL_KW = new Set(['IF', 'THEN', 'ELSIF', 'ELSE', 'END_IF', 'AND', 'OR', 'XOR', 'NOT', 'MOD', 'TRUE', 'FALSE']);
+  const SCL_SNIP = [['IF', 'IF  THEN\n  \nEND_IF;'], ['ELSIF', 'ELSIF  THEN'], ['ELSE', 'ELSE'], ['TON', '(IN := , PT := T#1S);']];
+  let sclErrLine = 0, sclLiveTick = 0;
+  function sclColor(pre, text, live) {
+    pre.textContent = '';
+    const names = atKnownNames();
+    text.split('\n').forEach((ln, k) => {
+      const row = mk('div', 'sl' + (k + 1 === sclErrLine ? ' bad' : ''));
+      let i = 0;
+      const push = (t, cls) => { if (!t) return; if (cls) row.appendChild(mk('span', cls, t)); else row.appendChild(document.createTextNode(t)); };
+      while (i < ln.length) {
+        const ch = ln[i];
+        if (ch === '/' && ln[i + 1] === '/') { push(ln.slice(i), 'c-cmt'); i = ln.length; break; }
+        if (ch === '(' && ln[i + 1] === '*') { const e = ln.indexOf('*)', i + 2); const j = e < 0 ? ln.length : e + 2; push(ln.slice(i, j), 'c-cmt'); i = j; continue; }
+        if (/[0-9]/.test(ch) || (ch === 'T' && ln[i + 1] === '#')) { let j = i + 1; while (j < ln.length && /[A-Za-z0-9_#]/.test(ln[j])) j++; push(ln.slice(i, j), 'c-num'); i = j; continue; }
+        if (/[A-Za-z_#"]/.test(ch)) {
+          let j = i + 1; while (j < ln.length && /[A-Za-z0-9_"]/.test(ln[j])) j++;
+          const w = ln.slice(i, j), u = w.replace(/[#"]/g, '').toUpperCase();
+          push(w, SCL_KW.has(u) ? 'c-kw' : ch === '#' ? 'c-loc' : ch === '"' || names.glob.has(u) ? 'c-glob' : names.loc.has(u) ? 'c-loc' : names.blk.has(u) ? 'c-blk' : AT_BASE.indexOf(u) >= 0 ? 'c-kw' : null);
+          i = j; continue;
+        }
+        push(ch, null); i++;
+      }
+      if (!ln.length) row.appendChild(document.createTextNode(' '));
+      // Visualisation : valeurs des variables écrites sur cette ligne
+      if (live) {
+        const vals = [];
+        const re = /([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*:=/g; let m;
+        while ((m = re.exec(ln.replace(/\/\/.*$/, ''))) && vals.length < 3) { const v = live.val(m[1].toUpperCase()); if (v != null) vals.push(m[1].replace(/[#"]/g, '').toUpperCase() + ' = ' + (live.isBool(m[1].toUpperCase()) ? (v ? 'TRUE' : 'FALSE') : v)); }
+        const cm = /^\s*(IF|ELSIF)\s+(.*)\s+THEN/i.exec(ln);
+        if (cm) { const t = live.cond(cm[2]); if (t != null) vals.unshift(t ? 'vrai' : 'faux'); }
+        if (vals.length) row.appendChild(mk('span', 'c-live', '   ⟵ ' + vals.join('   ')));
+      }
+      pre.appendChild(row);
+    });
+  }
+  function sclGutter(g, n) { g.textContent = ''; for (let k = 1; k <= n; k++) g.appendChild(mk('div', k === sclErrLine ? 'bad' : '', String(k))); }
+
+  // Complétion : noms connus à partir du début de mot tapé
+  function sclWordAt(ta) {
+    const p = ta.selectionStart, t = ta.value.slice(0, p), m = /([#"]?[A-Za-z_][A-Za-z0-9_]*)$/.exec(t);
+    return m ? { w: m[1], s: p - m[1].length, e: p } : null;
+  }
+  let sclPop = { list: [], k: 0, at: null };
+  function sclComplete(ta, pop, force) {
+    const at = sclWordAt(ta);
+    if (!at || (!force && at.w.replace(/[#"]/g, '').length < 1)) { pop.hidden = true; return; }
+    const pref = at.w.replace(/[#"]/g, '').toUpperCase(), names = atKnownNames(), seen = new Set(), list = [];
+    const add = (n, kind) => { if (n.indexOf(pref) === 0 && n !== pref && !seen.has(n)) { seen.add(n); list.push([n, kind]); } };
+    names.loc.forEach((n) => add(n, 'local')); names.glob.forEach((n) => add(n, names.io.has(n) ? 'E/S' : 'global')); names.blk.forEach((n) => add(n, 'bloc'));
+    SCL_SNIP.forEach(([n]) => add(n, 'mot-clé')); ['THEN', 'END_IF', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'XOR', 'MOD'].forEach((n) => add(n, 'mot-clé'));
+    if (!list.length) { pop.hidden = true; return; }
+    sclPop = { list: list.slice(0, 12), k: 0, at };
+    pop.textContent = '';
+    sclPop.list.forEach(([n, kind], j) => {
+      const it = mk('div', 'opt' + (j === 0 ? ' on' : '') + (j % 2 ? ' alt' : ''));
+      it.appendChild(mk('span', 'mono', n)); it.appendChild(mk('span', 'sub', kind));
+      it.addEventListener('mousedown', (ev) => { ev.preventDefault(); sclPop.k = j; sclAccept(ta, pop); });
+      pop.appendChild(it);
+    });
+    // Position : sous le curseur (police à chasse fixe)
+    const lines = ta.value.slice(0, at.e).split('\n'), row = lines.length - 1, col = lines[row].length;
+    const cw = sclCharW(ta), lh = 20;
+    pop.style.left = Math.min(ta.clientWidth - 220, Math.max(0, 8 + col * cw - ta.scrollLeft)) + 'px';
+    pop.style.top = (8 + (row + 1) * lh - ta.scrollTop) + 'px';
+    pop.hidden = false;
+  }
+  let sclCW = 0;
+  function sclCharW(ta) { if (sclCW) return sclCW; const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(ta).font; sclCW = c.measureText('MMMMMMMMMM').width / 10 || 8; return sclCW; }
+  function sclAccept(ta, pop) {
+    const it = sclPop.list[sclPop.k]; if (!it || !sclPop.at) return;
+    const snip = SCL_SNIP.find((s) => s[0] === it[0]);
+    let ins = it[0], caret;
+    if (snip && it[0] === 'IF') { ins = snip[1]; caret = 3; }
+    const v = ta.value, s = sclPop.at.s, pre = v.slice(s, sclPop.at.e).match(/^[#"]*/)[0];
+    ta.value = v.slice(0, s) + pre + ins + (pre === '"' ? '"' : '') + v.slice(sclPop.at.e);
+    const p = s + pre.length + (caret != null ? caret : ins.length + (pre === '"' ? 1 : 0));
+    ta.setSelectionRange(p, p); pop.hidden = true;
+    ta.dispatchEvent(new Event('input'));
+  }
+  // L'éditeur d'un bloc SCL
+  function sclEditor(b) {
+    const box = mk('div', 'scl');
+    const gut = mk('div', 'scl-gut'), layer = mk('div', 'scl-layer'), pre = mk('div', 'scl-pre mono'), ta = mk('textarea', 'scl-ta mono'), pop = mk('div', 'scl-pop');
+    pop.hidden = true; ta.spellcheck = false; ta.value = b.body || ''; ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('autocomplete', 'off'); ta.setAttribute('aria-label', 'Code SCL du bloc ' + b.name);
+    ta.wrap = 'off';
+    layer.append(pre, ta, pop); box.append(gut, layer);
+    const paint = (live) => { sclColor(pre, ta.value, live); sclGutter(gut, ta.value.split('\n').length); };
+    paint(null);
+    let t0 = 0;
+    ta.addEventListener('input', () => {
+      paint(null); sclComplete(ta, pop, false);
+      clearTimeout(t0);
+      t0 = setTimeout(() => { if (b.body !== ta.value) { atSnap(true); b.body = ta.value; atCommit(); } }, 300);
+    });
+    ta.addEventListener('scroll', () => { pre.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)'; gut.scrollTop = ta.scrollTop; pop.hidden = true; });
+    ta.addEventListener('blur', () => { setTimeout(() => { pop.hidden = true; }, 150); if (b.body !== ta.value) { atSnap(true); b.body = ta.value; atCommit(); } });
+    ta.addEventListener('keydown', (ev) => {
+      if (!pop.hidden) {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); sclPop.k = (sclPop.k + (ev.key === 'ArrowDown' ? 1 : -1) + sclPop.list.length) % sclPop.list.length; [...pop.children].forEach((c, j) => c.classList.toggle('on', j === sclPop.k)); return; }
+        if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); sclAccept(ta, pop); return; }
+        if (ev.key === 'Escape') { ev.preventDefault(); pop.hidden = true; return; }
+      }
+      if (ev.key === ' ' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); sclComplete(ta, pop, true); return; }
+      if (ev.key === 'Tab') { ev.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); return; }
+      if (ev.key === 'Enter') {
+        // Garde le retrait de la ligne (et l'augmente après THEN / ELSE)
+        const s = ta.selectionStart, before = ta.value.slice(0, s), ln = before.slice(before.lastIndexOf('\n') + 1), ind = /^\s*/.exec(ln)[0] + (/\b(THEN|ELSE)\s*$/i.test(ln) ? '  ' : '');
+        ev.preventDefault(); ta.setRangeText('\n' + ind, s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input'));
+      }
+    });
+    box.goLine = (n) => { const lines = ta.value.split('\n'); let p = 0; for (let k = 0; k < Math.min(n - 1, lines.length); k++) p += lines[k].length + 1; ta.focus(); ta.setSelectionRange(p, p + (lines[n - 1] || '').length); ta.scrollTop = Math.max(0, (n - 4) * 20); };
+    box.paint = paint;
+    box.ta = ta;
+    return box;
+  }
+  // ---------- Atelier de programmation : la fenêtre plein écran ----------
+  // À gauche l'arbre du projet, au centre le bloc ouvert (interface + code), à droite les instructions,
+  // en bas les informations (erreurs cliquables). « Compiler » vérifie sans toucher à l'automate ;
+  // « Charger » envoie le programme ; « Visualiser » montre les états en direct dans le bloc ouvert.
+  const K_DRAFT = 'learnio.atelier.brouillon.v1';
+  let atOpen = false, atCur = 0, atView = 'block', atMon = false, atMap = null, atText = '', atSeen = null, atChk = 0, atMonInst = '';
+  const atUndoS = [], atRedoS = [];
+  let atLastSnap = 0, atLoadedKey = null, atLoadedBuilt = '';
+
+  // Noms connus (complétion, couleurs) : E/S, table des variables, blocs, interface du bloc ouvert
+  function atKnownNames() {
+    const b = atProj && atProj.blocks[atCur];
+    return {
+      io: new Set(IO.map((d) => d.name)),
+      glob: new Set(IO.map((d) => d.name).concat(atProj ? atProj.tags.map((d) => d.n) : [])),
+      loc: new Set(b ? b.iface.map((d) => d.n) : []),
+      blk: new Set(atProj ? atProj.blocks.filter((x) => x.kind !== 'OB').map((x) => x.name) : []),
+    };
+  }
+  function atFillNames() {
+    const n = atKnownNames(), all = [...n.loc].map((x) => '#' + x).concat([...n.glob]);
+    // Membres utiles : sorties des temporisations, compteurs et instances
+    const insts = (atProj.tags.concat(atProj.blocks[atCur] ? atProj.blocks[atCur].iface : [])).filter((d) => AT_BASE.indexOf(d.t) >= 4 || atBlockKind(d.t) === 'FB');
+    insts.forEach((d) => { if (['TON', 'TOF', 'TP'].indexOf(d.t) >= 0) all.push(d.n + '.Q', d.n + '.ET'); else if (d.t === 'CTU' || d.t === 'CTD') all.push(d.n + '.Q', d.n + '.CV'); else if (d.t === 'R_TRIG' || d.t === 'F_TRIG') all.push(d.n + '.Q'); else { const fb = atProj.blocks.find((x) => x.name === d.t); if (fb) fb.iface.filter((v) => v.s === 'OUT').forEach((v) => all.push(d.n + '.' + v.n)); } });
+    fillList('atNames', all.slice(0, 400));
+  }
+
+  // ---------- Historique des modifications de l'atelier ----------
+  function atSnap(coalesce) {
+    const now = Date.now();
+    if (coalesce && now - atLastSnap < 1500) return;
+    atLastSnap = now;
+    atUndoS.push(JSON.stringify(atProj)); if (atUndoS.length > 80) atUndoS.shift();
+    atRedoS.length = 0; atUndoBtns();
+  }
+  function atRestore(from, to) {
+    if (!from.length) return;
+    to.push(JSON.stringify(atProj));
+    try { atProj = JSON.parse(from.pop()); } catch (e) { return; }
+    if (atCur >= atProj.blocks.length) atCur = 0;
+    atSel = null; atCommit(); atRender(true); atUndoBtns();
+  }
+  const atUndoBtns = () => { $('atUndo').disabled = !atUndoS.length; $('atRedo').disabled = !atRedoS.length; };
+
+  // ---------- Texte du programme ----------
+  // Le texte suit le projet ; le texte chargé dans l'automate ne change qu'avec « Charger ».
+  function atCommit() {
+    const r = atBuild(atProj);
+    atText = r.text; atMap = r.map; src.value = atText; atSeen = atText;
+    store.set(K_DRAFT, atText.length <= 64000 ? atText : '');
+    atStatus(); clearTimeout(atChk); atChk = setTimeout(atCheck, 350);
+  }
+  // Relit le texte s'il a changé ailleurs (modèle, exercice, historique, renommage, page Programme)
+  function atSync(force) {
+    if (!force && atProj && src.value === atSeen) return false;
+    if (atSeen !== null && src.value !== atSeen) store.set(K_DRAFT, ''); // changé ailleurs : le brouillon n'a plus cours
+    atProj = atParse(src.value); atSeen = src.value;
+    const r = atBuild(atProj); atText = r.text; atMap = r.map;
+    if (atCur >= atProj.blocks.length || force) atCur = atProj.blocks.findIndex((b) => b.kind === 'OB');
+    if (atCur < 0) atCur = 0;
+    atSel = null; atUndoS.length = 0; atRedoS.length = 0;
+    return true;
+  }
+  // Le programme de l'automate est-il celui de l'atelier ?
+  function atLoadedText() {
+    if (atLoadedKey !== loadedSrc) { atLoadedKey = loadedSrc; atLoadedBuilt = loadedSrc ? atBuild(atParse(loadedSrc)).text : ''; }
+    return atLoadedBuilt;
+  }
+  function atStatus() {
+    const s = $('atState'); if (!s) return;
+    const same = progOk && atText === atLoadedText();
+    s.textContent = same ? '● Chargé dans l\'automate' : '● Modifié : à charger';
+    s.className = 'at-state ' + (same ? 'ok' : 'todo');
+    const run = mode === 'sim' && wantRun && progOk;
+    $('atRun').setAttribute('aria-pressed', String(run)); $('atStop').setAttribute('aria-pressed', String(!run));
+  }
+
+  // ---------- Informations (en bas) ----------
+  let atMsgs = [];
+  function atInfo(text, kind, where) {
+    atMsgs.unshift({ text, kind: kind || 'sub', where, at: new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) });
+    atMsgs = atMsgs.slice(0, 30); atInfoRender();
+  }
+  function atInfoRender() {
+    const L = $('atInfoList'); if (!L) return; L.textContent = '';
+    atMsgs.forEach((m, j) => {
+      const row = mk(m.where ? 'button' : 'div', 'at-msg ' + m.kind + (j % 2 ? ' alt' : ''));
+      row.appendChild(mk('span', 'sub mono', m.at)); row.appendChild(mk('span', null, m.text));
+      if (m.where) { row.appendChild(mk('span', 'sub', 'aller à l\'erreur →')); row.addEventListener('click', () => atGo(m.where)); }
+      L.appendChild(row);
+    });
+  }
+  // Erreur du cœur « Ligne N : ... » → où est-ce dans le projet ?
+  function atErrWhere(msg) {
+    const m = /^Ligne (\d+)/.exec(msg || ''); if (!m || !atMap) return null;
+    return atWhere(atMap, parseInt(m[1], 10));
+  }
+  function atErrText(msg, w) {
+    const rest = String(msg).replace(/^Ligne \d+ : /, '');
+    if (!w) return msg;
+    if (w.tags) return 'Table des variables API : ' + rest;
+    const b = atProj.blocks[w.block]; if (!b) return msg;
+    const nm = atBlockLabel(b, w.block);
+    if (w.iface) return nm + ', interface : ' + rest;
+    if (w.net != null) return nm + ', réseau ' + (w.net + 1) + ' : ' + rest;
+    return nm + ', ligne ' + w.line + ' : ' + rest;
+  }
+  function atGo(w) {
+    if (w.tags) { atView = 'tags'; atRender(true); return; }
+    if (w.block == null || !atProj.blocks[w.block]) return;
+    atView = 'block'; atCur = w.block; atSel = w.net != null ? { net: w.net } : null; atRender(true);
+    const b = atProj.blocks[atCur];
+    setTimeout(() => {
+      if (b.lang === 'SCL' && w.line && atScl) atScl.goLine(w.line);
+      else if (w.net != null) { const c = document.querySelectorAll('#atBody .net')[w.net]; if (c) c.scrollIntoView({ block: 'center' }); }
+      else if (w.iface) { const d = $('atIfaceBox'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }
+    }, 30);
+  }
+  let atErr = null; // { where, msg } de la dernière vérification
+  function atCheck() {
+    const [ok, msg] = send(X.export_scl, atText);
+    atErr = ok ? null : { msg, where: atErrWhere(msg) };
+    sclErrLine = atErr && atErr.where && atErr.where.block === atCur && atErr.where.line && atProj.blocks[atCur].lang === 'SCL' ? atErr.where.line : 0;
+    const e = $('atErrBar');
+    if (e) { e.textContent = atErr ? '✕ ' + atErrText(msg, atErr.where) : '✓ Aucune erreur'; e.className = 'at-errbar ' + (atErr ? 'bad' : 'ok'); }
+    if (atScl) atScl.paint(null);
+    document.querySelectorAll('#atBody .net').forEach((c, k) => c.classList.toggle('bad', !!(atErr && atErr.where && atErr.where.block === atCur && atErr.where.net === k)));
+    document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && String(atErr.where.block) === t.dataset.b)));
+    return ok;
+  }
+  function atCompile() {
+    const ok = atCheck();
+    if (ok) atInfo('Compilation terminée : aucune erreur (' + atProj.blocks.length + ' bloc' + (atProj.blocks.length > 1 ? 's' : '') + ').', 'ok');
+    else atInfo(atErrText(atErr.msg, atErr.where), 'err', atErr.where);
+    return ok;
+  }
+  function atLoad() {
+    src.value = atText; atSeen = atText;
+    if (!atCompile()) { atInfo('Rien n\'a été chargé : corrigez d\'abord l\'erreur. L\'automate garde l\'ancien programme.', 'err'); return; }
+    const [ok, msg] = compile(true);
+    atInfo(ok ? 'Chargé dans l\'automate. ' + msg : msg, ok ? 'ok' : 'err', ok ? null : atErrWhere(msg));
+    if (ok) store.set(K_DRAFT, '');
+    atStatus();
+  }
+
+  // ---------- Renommages ----------
+  function atRenameNets(proj, pairs) {
+    const map = new Map(pairs);
+    const rn = (v) => {
+      if (!v) return v;
+      const m = /^([#"]?)([A-Z_][A-Z0-9_]*)("?)(.*)$/.exec(v); if (!m || !map.has(m[2])) return v;
+      return m[1] + map.get(m[2]) + m[3] + m[4];
+    };
+    const walk = (list) => list.forEach((e) => { if (e.k === 'par') e.br.forEach(walk); else { if (e.v) e.v = rn(e.v); if (e.a) e.a = rn(e.a); if (e.b) e.b = rn(e.b); } });
+    proj.blocks.forEach((b) => b.nets.forEach((nt) => { walk(nt.s); nt.o.forEach((o) => { if (o.v) o.v = rn(o.v); if (o.i) o.i = rn(o.i); if (o.q) o.q = rn(o.q); if (o.b) o.b = rn(o.b); Object.keys(o.p || {}).forEach((k) => { o.p[k] = rn(o.p[k]); }); }); }));
+  }
+  // Après un renommage fait par la scène (le texte est déjà renommé) : les réseaux suivent.
+  function atOnRename(pairs) {
+    const p = atParse(src.value);
+    if (!p.blocks.some((b) => b.nets.length)) return;
+    atRenameNets(p, pairs);
+    src.value = atBuild(p).text;
+  }
+  // Renomme partout (texte, réseaux, appels) depuis l'atelier
+  function atRenameAll(pairs) {
+    const [ok, out2] = renameInProgram(pairs, atText);
+    if (!ok) { atInfo(out2, 'err'); return false; }
+    atSnap();
+    const keep = atProj.blocks[atCur] ? atProj.blocks[atCur].name : '';
+    const p = atParse(out2); atRenameNets(p, pairs);
+    atProj = p; const k = p.blocks.findIndex((b) => b.name === (new Map(pairs).get(keep) || keep)); atCur = k >= 0 ? k : 0;
+    pairs.forEach(([a, b2]) => { if (comments[a]) { comments[b2] = comments[a]; delete comments[a]; } }); store.set(K_CMT, JSON.stringify(comments));
+    atCommit(); atRender(true); return true;
+  }
+
+  // ---------- Dessin de l'atelier ----------
+  const atBlockNum = (b, k) => { const same = atProj.blocks.slice(0, k + 1).filter((x) => x.kind === b.kind); return b.kind === 'OB' ? (same.length === 1 ? 1 : 123 + same.length - 1) : same.length; };
+  const atBlockLabel = (b, k) => (b.kind === 'OB' && b.name === 'MAIN' ? 'Main' : b.name) + ' [' + b.kind + atBlockNum(b, k) + ']';
+  let atScl = null;
+  function atRender(full) {
+    if (!atOpen) return;
+    const b = atProj.blocks[atCur];
+    // Arbre du projet
+    const T = $('atTree'); T.textContent = '';
+    T.appendChild(mk('div', 'at-th', 'Blocs de programme'));
+    atProj.blocks.forEach((x, k) => {
+      const it = mk('button', 'tb' + (k % 2 ? ' alt' : '') + (atView === 'block' && k === atCur ? ' cur' : ''));
+      it.dataset.b = String(k);
+      it.appendChild(mk('span', 'ico ' + x.kind.toLowerCase(), x.kind));
+      it.appendChild(mk('span', 'nm', atBlockLabel(x, k)));
+      it.appendChild(mk('span', 'sub', x.lang));
+      it.addEventListener('click', () => { atView = 'block'; atCur = k; atSel = null; atMonInst = ''; atRender(true); });
+      T.appendChild(it);
+    });
+    const add = mk('button', 'tb add', '＋ Ajouter un nouveau bloc'); add.addEventListener('click', () => { atView = 'new'; atRender(true); }); T.appendChild(add);
+    T.appendChild(mk('div', 'at-th', 'Données'));
+    const tg = mk('button', 'tb' + (atView === 'tags' ? ' cur' : ''), 'Variables API'); tg.prepend(mk('span', 'ico tag', '▦')); tg.addEventListener('click', () => { atView = 'tags'; atRender(true); }); T.appendChild(tg);
+    const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('#tabs [data-tab=watch]'); if (tb) tb.click(); }); T.appendChild(fw2);
+    if (atErr) atCheck();
+    // Centre
+    const H = $('atHead'), I = $('atIface'), P = $('atProps'), B = $('atBody'), R = $('atInstr');
+    if (!full && atView === 'block' && b && b.lang !== 'SCL') { atBodyRender(b); atProps(b); return; }
+    H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
+    P.hidden = true;
+    if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
+    if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
+    if (!b) return;
+    atHeadRender(H, b);
+    atIfaceRender(I, b);
+    R.hidden = false; atInstrRender(R, b);
+    if (b.lang === 'SCL') { atScl = sclEditor(b); B.appendChild(atScl); }
+    else { P.hidden = false; atProps(b); atBodyRender(b); }
+    atFillNames(); atCheck();
+  }
+  function atHeadRender(H, b) {
+    const k = atCur, row = mk('div', 'at-bhead');
+    row.appendChild(mk('h2', null, atBlockLabel(b, k)));
+    const kindTxt = { OB: 'Bloc d\'organisation : programme cyclique, exécuté à chaque cycle', FC: 'Fonction : sans mémoire, appelée avec des paramètres', FB: 'Bloc fonctionnel : avec mémoire (instance)' }[b.kind];
+    row.appendChild(mk('span', 'sub', kindTxt));
+    const tools = mk('div', 'row');
+    const lang = mk('select'); [['LAD', 'LAD (CONT)'], ['FBD', 'FBD (LOG)'], ['SCL', 'SCL']].forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; lang.appendChild(o); });
+    lang.value = b.lang; lang.setAttribute('aria-label', 'Langage du bloc');
+    lang.addEventListener('change', () => atSetLang(b, lang.value, lang));
+    const ll = mk('label', 'atf'); ll.appendChild(mk('span', 'sub', 'Langage')); ll.appendChild(lang); tools.appendChild(ll);
+    if (!(b.kind === 'OB' && b.name === 'MAIN')) {
+      const nm = mk('input', 'mono'); nm.value = b.name; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom du bloc');
+      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === b.name) return; if (!atOkName(v) || atProj.blocks.some((x) => x.name === v) || IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v)) { atInfo('« ' + v + ' » : nom de bloc invalide ou déjà pris.', 'err'); nm.value = b.name; return; } atRenameAll([[b.name, v]]); });
+      const ln = mk('label', 'atf'); ln.appendChild(mk('span', 'sub', 'Nom')); ln.appendChild(nm); tools.appendChild(ln);
+      const del = mk('button', 'danger', 'Supprimer le bloc');
+      twoStep(del, 'Supprimer le bloc', 'Confirmer la suppression', () => { atSnap(); atProj.blocks.splice(k, 1); atCur = atProj.blocks.findIndex((x) => x.kind === 'OB'); atCommit(); atInfo('Bloc ' + b.name + ' supprimé (les appels restants sont signalés en erreur).', 'sub'); atRender(true); });
+      tools.appendChild(del);
+    }
+    if (b.kind === 'FB') {
+      const insts = atProj.tags.filter((d) => d.t === b.name).map((d) => d.n);
+      atProj.blocks.forEach((x) => x.iface.forEach((d) => { if (d.s === 'STAT' && d.t === b.name) insts.push(x.name + ' › ' + d.n); }));
+      const sel = mk('select'); sel.setAttribute('aria-label', 'Instance observée');
+      if (!insts.length) { const o = mk('option', null, 'aucune instance'); o.value = ''; sel.appendChild(o); }
+      insts.forEach((n) => { const o = mk('option', null, n); o.value = n; sel.appendChild(o); });
+      if (!atMonInst || insts.indexOf(atMonInst) < 0) atMonInst = insts[0] || '';
+      sel.value = atMonInst; sel.addEventListener('change', () => { atMonInst = sel.value; });
+      const li = mk('label', 'atf'); li.appendChild(mk('span', 'sub', 'Instance visualisée')); li.appendChild(sel); tools.appendChild(li);
+    }
+    row.appendChild(tools);
+    const eb = mk('div', 'at-errbar'); eb.id = 'atErrBar'; eb.setAttribute('role', 'status');
+    eb.addEventListener('click', () => { if (atErr && atErr.where) atGo(atErr.where); });
+    row.appendChild(eb);
+    H.appendChild(row);
+  }
+  function atSetLang(b, v, sel) {
+    if (v === b.lang) return;
+    if (b.lang !== 'SCL' && v !== 'SCL') { atSnap(); b.lang = v; atCommit(); atRender(true); return; }
+    if (b.lang === 'SCL') {
+      if ((b.body || '').replace(/\/\/.*$/gm, '').trim()) { atInfo('Un bloc SCL qui contient du code ne se convertit pas en ' + v + ' : créez un nouveau bloc ' + v + ', ou videz celui-ci.', 'err'); sel.value = b.lang; return; }
+      atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return;
+    }
+    // LAD/FBD → SCL : le code produit devient le texte du bloc (sans retour possible, sauf « Annuler »)
+    atSnap();
+    const ctx = { edge: 0, edgeName: (k, kind) => { const n = b.kind === 'FB' ? '_F' + k : ('_' + b.name).slice(0, 18) + '_F' + k; const d = { n, t: kind === 'p' ? 'R_TRIG' : 'F_TRIG', c: 'front (réseau converti)' }; if (b.kind === 'FB') b.iface.push(Object.assign({ s: 'STAT' }, d)); else atProj.tags.push(d); return n; } };
+    b.body = b.nets.map((nt, k) => atNetScl(nt, k, ctx).join('\n')).join('\n\n');
+    b.lang = 'SCL'; b.nets = []; atCommit(); atInfo('Bloc ' + b.name + ' converti en SCL (Annuler pour revenir aux réseaux).', 'ok'); atRender(true);
+  }
+  // Interface du bloc : sections Input, Output, InOut, Static, Temp
+  function atIfaceRender(I, b) {
+    const allowed = { OB: ['TEMP'], FC: ['IN', 'OUT', 'INOUT', 'TEMP'], FB: ['IN', 'OUT', 'INOUT', 'STAT', 'TEMP'] }[b.kind];
+    const det = mk('details', 'at-iface'); det.id = 'atIfaceBox';
+    const ip = store.get('learnio.atelier.iface'); det.open = ip ? ip !== '0' : !window.matchMedia('(max-width: 760px)').matches;
+    det.addEventListener('toggle', () => store.set('learnio.atelier.iface', det.open ? '1' : '0'));
+    det.appendChild(mk('summary', null, 'Interface du bloc (' + b.iface.length + ' variable' + (b.iface.length > 1 ? 's' : '') + ')'));
+    const tbl = mk('div', 'at-table');
+    const fbs = atProj.blocks.filter((x) => x.kind === 'FB' && x !== b).map((x) => x.name);
+    allowed.forEach((s) => {
+      const sec = AT_SECS.find((x) => x[0] === s);
+      const hd = mk('div', 'at-sec'); hd.appendChild(mk('strong', null, sec[2])); hd.appendChild(mk('span', 'sub', sec[1]));
+      const addb = mk('button', 'mini', '＋'); addb.title = 'Ajouter une variable ' + sec[2];
+      addb.addEventListener('click', () => { atSnap(); b.iface.push({ s, n: atFreeName(s === 'IN' ? 'IN' : s === 'OUT' ? 'OUT' : s === 'TEMP' ? 'TMP' : s === 'INOUT' ? 'IO' : 'STAT'), t: 'BOOL', c: '' }); atCommit(); atRender(true); });
+      hd.appendChild(addb); tbl.appendChild(hd);
+      b.iface.filter((d) => d.s === s).forEach((d, j) => {
+        const r = mk('div', 'at-row' + (j % 2 ? ' alt' : ''));
+        const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
+        nm.addEventListener('change', () => {
+          const v = nm.value.trim().toUpperCase(); if (v === d.n) return;
+          if (!atOkName(v) || b.iface.some((x) => x.n === v) || IO.some((x) => x.name === v)) { atInfo('« ' + v + ' » : nom invalide ou déjà pris dans ce bloc.', 'err'); nm.value = d.n; return; }
+          atSnap(); const old = d.n; d.n = v;
+          if (b.lang === 'SCL') { const [ok, t] = renameInProgram([[old, v]], b.body || ''); if (ok) b.body = t; } else atRenameNets({ blocks: [b] }, [[old, v]]);
+          // Les boîtes d'appel de ce bloc suivent le nouveau nom de paramètre
+          atProj.blocks.forEach((x) => x.nets.forEach((nt) => nt.o.forEach((o) => { if (o.f === 'CALL' && o.b === b.name && o.p[old] != null) { o.p[v] = o.p[old]; delete o.p[old]; } })));
+          atCommit(); atRender(true);
+          if (s !== 'TEMP' && s !== 'STAT') atInfo('Paramètre renommé : vérifiez les appels de ' + b.name + ' écrits en SCL.', 'sub');
+        });
+        const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
+        (s === 'STAT' ? AT_BASE.concat(fbs) : AT_SIMPLE).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+        if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
+        ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; atCommit(); atRender(true); });
+        const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire');
+        cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); atCommit(); });
+        const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); b.iface.splice(b.iface.indexOf(d), 1); atCommit(); atRender(true); });
+        r.append(nm, ty, cm, x); tbl.appendChild(r);
+      });
+    });
+    det.appendChild(tbl); I.appendChild(det);
+  }
+  // Réseaux du bloc (LAD/FBD)
+  function atBodyRender(b, live) {
+    const B = $('atBody');
+    if (live && B.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const keepY = B.scrollTop;
+    B.textContent = '';
+    const st = new Map(); st.edge = 0;
+    b.nets.forEach((nt, k) => {
+      const card = mk('div', 'net' + (atSel && atSel.net === k ? ' cur' : '') + (atErr && atErr.where && atErr.where.block === atCur && atErr.where.net === k ? ' bad' : ''));
+      const hd = mk('div', 'net-h');
+      hd.appendChild(mk('strong', null, 'Réseau ' + (k + 1) + ' :'));
+      const ti = mk('input'); ti.value = nt.t; ti.maxLength = 80; ti.placeholder = 'Titre du réseau'; ti.setAttribute('aria-label', 'Titre du réseau ' + (k + 1));
+      ti.addEventListener('change', () => { atSnap(); nt.t = atTxt(ti.value, 80); atCommit(); });
+      hd.appendChild(ti);
+      const mv = (d) => { const j = k + d; if (j < 0 || j >= b.nets.length) return; atSnap(); b.nets.splice(j, 0, b.nets.splice(k, 1)[0]); atSel = { net: j }; atCommit(); atRender(true); };
+      const up = mk('button', 'mini', '↑'); up.title = 'Monter'; up.disabled = k === 0; up.addEventListener('click', () => mv(-1));
+      const dn = mk('button', 'mini', '↓'); dn.title = 'Descendre'; dn.disabled = k === b.nets.length - 1; dn.addEventListener('click', () => mv(1));
+      const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer le réseau';
+      x.addEventListener('click', () => { atSnap(); b.nets.splice(k, 1); atSel = null; atCommit(); atRender(true); });
+      hd.append(up, dn, x);
+      card.appendChild(hd);
+      const cm = mk('input', 'net-c'); cm.value = nt.c; cm.maxLength = 300; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire du réseau ' + (k + 1));
+      cm.addEventListener('change', () => { atSnap(); nt.c = atTxt(cm.value, 300); atCommit(); });
+      card.appendChild(cm);
+      const wrap = mk('div', 'net-w'); wrap.appendChild(atNetSvg(b, nt, k, live || null, st)); card.appendChild(wrap);
+      card.addEventListener('click', (ev) => { if (ev.target === card || ev.target === hd) { atSel = { net: k }; atRender(); } });
+      B.appendChild(card);
+    });
+    const add = mk('button', 'net-add', '＋ Ajouter un réseau');
+    add.addEventListener('click', () => { atSnap(); const j = atSel && atSel.net != null ? atSel.net + 1 : b.nets.length; b.nets.splice(j, 0, atNewNet()); atSel = { net: j }; atCommit(); atRender(true); });
+    B.appendChild(add);
+    B.scrollTop = keepY;
+  }
+  // Instructions (à droite) : LAD/FBD → instructions ; SCL → modèles de code à insérer
+  function atInstrRender(R, b) {
+    R.textContent = '';
+    R.appendChild(mk('div', 'at-th', b.lang === 'SCL' ? 'Modèles SCL' : 'Instructions'));
+    const others = atProj.blocks.filter((x) => x.kind !== 'OB' && x !== b);
+    if (b.lang === 'SCL') {
+      const snips = [['IF … THEN … END_IF', 'IF  THEN\n  \nEND_IF;'], ['IF … ELSE …', 'IF  THEN\n  \nELSE\n  \nEND_IF;'], ['Temporisation TON', 'T1(IN := , PT := T#1S);'], ['Impulsion TP', 'T1(IN := , PT := T#1S);'],
+        ['Compteur CTU', 'C1(CU := , R := , PV := 5);'], ['Front montant R_TRIG', 'F1(CLK := );'], ['Mise à 1 (S)', 'IF  THEN\n  X := TRUE;\nEND_IF;'], ['Mise à 0 (R)', 'IF  THEN\n  X := FALSE;\nEND_IF;']];
+      others.forEach((x) => { const args = x.iface.filter((d) => d.s !== 'STAT' && d.s !== 'TEMP').map((d) => d.n + (d.s === 'OUT' ? ' => ' : ' := ')).join(', '); snips.push(['Appel de ' + x.name + ' [' + x.kind + ']', (x.kind === 'FB' ? 'INSTANCE' : x.name) + '(' + args + ');']); });
+      snips.forEach(([t, code], j) => {
+        const bt = mk('button', 'ins' + (j % 2 ? ' alt' : ''), t);
+        bt.addEventListener('mousedown', (ev) => ev.preventDefault());
+        bt.addEventListener('click', () => { if (!atScl) return; const ta = atScl.ta; const s = ta.selectionStart; ta.setRangeText(code, s, ta.selectionEnd, 'end'); ta.focus(); ta.dispatchEvent(new Event('input')); });
+        R.appendChild(bt);
+      });
+      R.appendChild(mk('p', 'sub', 'Ctrl+Espace : liste des noms. Les noms locaux peuvent s\'écrire #nom et les globaux "nom", comme dans TIA Portal.'));
+      return;
+    }
+    let fam = '', j = 0;
+    AT_INSTR.forEach(([id, l1, l2, f]) => {
+      if (f !== fam) { fam = f; R.appendChild(mk('div', 'at-fam', f)); j = 0; }
+      R.appendChild(atInstrBtn(id, b.lang === 'LAD' ? l1 : l2, j++));
+    });
+    if (others.length) { R.appendChild(mk('div', 'at-fam', 'Blocs du programme')); others.forEach((x, k) => R.appendChild(atInstrBtn('call:' + x.name, x.name + ' [' + x.kind + ']', k))); }
+  }
+  function atInstrBtn(id, label, j) {
+    const bt = mk('button', 'ins' + (j % 2 ? ' alt' : ''), label);
+    bt.draggable = true;
+    bt.addEventListener('dragstart', (ev) => { atDragInstr = id; try { ev.dataTransfer.setData('text/plain', id); ev.dataTransfer.effectAllowed = 'copy'; } catch (e) { /* glisser non pris en charge */ } });
+    bt.addEventListener('dragend', () => { atDragInstr = null; });
+    bt.addEventListener('click', () => atInsert(id));
+    return bt;
+  }
+  // Table des variables API : entrées/sorties de la scène (lecture) et mémentos, instances...
+  function atTagsRender(H, B) {
+    H.appendChild(mk('h2', null, 'Variables API'));
+    H.appendChild(mk('p', 'sub', 'Les entrées et sorties viennent de l\'usine (renommez les pièces en mode Édition). Les autres variables sont globales : tous les blocs peuvent les lire et les écrire.'));
+    const tbl = mk('div', 'at-table');
+    const hd = mk('div', 'at-sec'); hd.appendChild(mk('strong', null, 'Entrées et sorties de l\'usine')); tbl.appendChild(hd);
+    let bi = 0, bq = 0, wi = 0, wq = 0;
+    IO.forEach((d, j) => {
+      const r = mk('div', 'at-row io' + (j % 2 ? ' alt' : ''));
+      let a; if (d.int) { a = '%' + (d.input ? 'I' : 'Q') + 'W' + (64 + 2 * (d.input ? wi++ : wq++)); } else { const nn = d.input ? bi++ : bq++; a = '%' + (d.input ? 'I' : 'Q') + Math.floor(nn / 8) + '.' + (nn % 8); }
+      r.append(mk('span', 'mono', d.name), mk('span', 'sub', d.int ? 'INT' : 'BOOL'), mk('span', 'mono sub', a));
+      const cm = mk('input'); cm.value = comments[d.name] || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + d.name);
+      cm.addEventListener('change', () => { const v = okCmt(cm.value); if (v) comments[d.name] = v; else delete comments[d.name]; store.set(K_CMT, JSON.stringify(comments)); });
+      r.appendChild(cm); tbl.appendChild(r);
+    });
+    const hd2 = mk('div', 'at-sec'); hd2.appendChild(mk('strong', null, 'Variables globales (mémentos, temporisations, instances)'));
+    const add = mk('button', 'mini', '＋'); add.title = 'Ajouter une variable';
+    add.addEventListener('click', () => { atSnap(); atProj.tags.push({ n: atFreeName('M'), t: 'BOOL', c: '' }); atCommit(); atRender(true); });
+    hd2.appendChild(add); tbl.appendChild(hd2);
+    const fbs = atProj.blocks.filter((x) => x.kind === 'FB').map((x) => x.name);
+    atProj.tags.forEach((d, j) => {
+      const r = mk('div', 'at-row' + (j % 2 ? ' alt' : ''));
+      const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
+      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo('« ' + v + ' » : nom invalide.', 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
+      const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
+      AT_BASE.concat(fbs).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+      if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
+      ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; atCommit(); atRender(true); });
+      const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + d.n);
+      cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); if (d.c) comments[d.n] = d.c; else delete comments[d.n]; store.set(K_CMT, JSON.stringify(comments)); atCommit(); });
+      const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); atProj.tags.splice(j, 1); atCommit(); atRender(true); });
+      r.append(nm, ty, cm, x); tbl.appendChild(r);
+    });
+    B.appendChild(tbl);
+  }
+  // « Ajouter un nouveau bloc » (comme dans TIA Portal)
+  function atNewBlockRender(H, B) {
+    H.appendChild(mk('h2', null, 'Ajouter un nouveau bloc'));
+    const f = mk('div', 'at-new');
+    const kinds = [['FC', 'Fonction (FC)', 'Sans mémoire : les mêmes entrées donnent les mêmes sorties. Pour un calcul ou une commande simple.'], ['FB', 'Bloc fonctionnel (FB)', 'Avec mémoire (instance) : temporisations, compteurs, états d\'une machine. Chaque instance a ses propres données.']];
+    let kind = 'FC', lang = 'LAD';
+    const kk = mk('div', 'seg'); const kb = kinds.map(([v, t]) => { const bt = mk('button', null, t); bt.setAttribute('aria-pressed', String(v === kind)); bt.addEventListener('click', () => { kind = v; kb.forEach((x, j) => x.setAttribute('aria-pressed', String(kinds[j][0] === kind))); help.textContent = kinds.find((x) => x[0] === kind)[2]; }); kk.appendChild(bt); return bt; });
+    const help = mk('p', 'sub', kinds[0][2]);
+    const lsel = mk('select'); [['LAD', 'LAD (CONT)'], ['FBD', 'FBD (LOG)'], ['SCL', 'SCL']].forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; lsel.appendChild(o); }); lsel.addEventListener('change', () => { lang = lsel.value; });
+    const nm = mk('input', 'mono'); nm.maxLength = 24; nm.placeholder = 'CONVOYEUR'; nm.setAttribute('aria-label', 'Nom du bloc');
+    const go = mk('button', 'primary', 'Créer le bloc');
+    go.addEventListener('click', () => {
+      const v = nm.value.trim().toUpperCase();
+      if (!atOkName(v) || atProj.blocks.some((x) => x.name === v) || IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v)) { atInfo('« ' + (v || '?') + ' » : nom invalide ou déjà pris (lettres, chiffres et _, 24 caractères au plus).', 'err'); return; }
+      atSnap();
+      const blk = { kind, name: v, lang, iface: [], body: lang === 'SCL' ? '// ' + (kind === 'FC' ? 'Fonction' : 'Bloc fonctionnel') + ' ' + v + '\n' : '', nets: lang === 'SCL' ? [] : [atNewNet()], cmt: '' };
+      const ob = atProj.blocks.findIndex((x) => x.kind === 'OB');
+      atProj.blocks.splice(ob < 0 ? atProj.blocks.length : ob, 0, blk);
+      atCur = atProj.blocks.indexOf(blk); atView = 'block'; atSel = null;
+      atCommit(); atInfo('Bloc ' + v + ' [' + kind + '] créé. Ajoutez son interface (entrées, sorties) puis appelez-le depuis Main.', 'ok'); atRender(true);
+    });
+    const l1 = mk('label', 'atf'); l1.append(mk('span', 'sub', 'Nom'), nm);
+    const l2 = mk('label', 'atf'); l2.append(mk('span', 'sub', 'Langage'), lsel);
+    f.append(kk, help, l1, l2, go); B.appendChild(f);
+  }
+
+  // ---------- Visualisation en ligne ----------
+  function atLive(b) {
+    const V = watchValues(state());
+    const fbInst = b.kind === 'FB' ? (atMonInst.indexOf(' › ') > 0 ? atMonInst.split(' › ')[1] : atMonInst) : '';
+    // Une instance multi-instance (FB dans un FB) : l'instance mère est celle visualisée de ce bloc mère, si elle existe
+    const fbPrefix = (() => {
+      if (!fbInst) return '';
+      if (atMonInst.indexOf(' › ') < 0) return fbInst;
+      const mother = atMonInst.split(' › ')[0], mi = atProj.tags.find((d) => d.t === mother);
+      return mi ? mi.n + '.' + fbInst : '';
+    })();
+    const key = (op) => {
+      const m = /^([#"]?)([A-Z_][A-Z0-9_]*)"?(.*)$/.exec(String(op || '').toUpperCase()); if (!m) return null;
+      const loc = b.iface.find((d) => d.n === m[2]), base = m[2], rest = m[3];
+      if (!loc || m[1] === '"') return base + rest;
+      if (b.kind === 'OB') return b.name + '#.' + base + rest;
+      if (b.kind === 'FC' || loc.s === 'TEMP') return b.name + '#1.' + base + rest;
+      return fbPrefix ? fbPrefix + '.' + base + rest : null;
+    };
+    const val = (op) => {
+      const u = String(op || '').toUpperCase(); if (!u) return null;
+      if (u === 'TRUE') return 1; if (u === 'FALSE') return 0;
+      if (/^-?\d+$/.test(u)) return parseInt(u, 10);
+      const tm = /^T#(\d+)(MS|S)$/.exec(u); if (tm) return parseInt(tm[1], 10) * (tm[2] === 'S' ? 1000 : 1);
+      if (/^16#/.test(u)) return parseInt(u.slice(3), 16);
+      const k = key(u), x = k && V[k]; return x ? x.v : null;
+    };
+    const isBool = (op) => { const k = key(op), x = k && V[k]; return !!(x && x.b); };
+    const edge = (k) => { const n = b.kind === 'FB' ? (fbPrefix ? fbPrefix + '._F' + k : null) : ('_' + b.name).slice(0, 18) + '_F' + k; const x = n && V[n + '.Q']; return x ? x.v : null; };
+    const cond = (expr) => { const m = /^\s*(NOT\s+)?([#"]?[A-Z_][A-Z0-9_]*"?(?:\.[A-Z_][A-Z0-9_]*)?)\s*$/i.exec(expr); if (!m) return null; const v = val(m[2]); return v == null ? null : (m[1] ? !v : !!v); };
+    return { val, edge, isBool, cond };
+  }
+  let atMonT = 0;
+  function atMonTick() {
+    if (!atOpen) return;
+    // Programme changé ailleurs (fenêtre détachée, page Programme...) : l'atelier le relit
+    const ae = document.activeElement;
+    if (src.value !== atSeen && !(ae && $('atelier').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) {
+      atSync(false); atRender(true); atInfo('Le programme a changé en dehors de l\'atelier : il a été relu.', 'sub');
+    }
+    if (!atMon) { atStatus(); return; }
+    const b = atProj.blocks[atCur];
+    if (atView === 'block' && b) {
+      const live = atLive(b);
+      if (b.lang === 'SCL') { if (atScl) atScl.paint(live); } else atBodyRender(b, live);
+    }
+    atStatus();
+  }
+
+  // ---------- Ouvrir / fermer ----------
+  function atOpenUI() {
+    atSync(false);
+    if (!atProj) atSync(true);
+    atOpen = true; $('atelier').hidden = false; document.body.classList.add('at-open');
+    atUndoBtns(); atStatus(); atRender(true);
+    if (!atMsgs.length) atInfo('Bienvenue dans l\'atelier. Choisissez un bloc à gauche. « Compiler » vérifie, « Charger » envoie le programme dans l\'automate.', 'sub');
+    clearInterval(atMonT); atMonT = setInterval(atMonTick, 250);
+  }
+  function atClose() {
+    atOpen = false; $('atelier').hidden = true; document.body.classList.remove('at-open'); clearInterval(atMonT);
+    if (atText && src.value !== atText) src.value = atText;
+  }
+  $('atOpen').addEventListener('click', atOpenUI);
+  $('atOpen2').addEventListener('click', atOpenUI);
+  $('atOpen3').addEventListener('click', atOpenUI);
+  $('atClose').addEventListener('click', atClose);
+  $('atCompile').addEventListener('click', atCompile);
+  $('atLoad').addEventListener('click', atLoad);
+  $('atRun').addEventListener('click', () => { if (mode !== 'sim') $('mSim').click(); $('bRun').click(); atStatus(); });
+  $('atStop').addEventListener('click', () => { $('bStop').click(); atStatus(); });
+  $('atMon').addEventListener('click', () => { atMon = !atMon; $('atMon').setAttribute('aria-pressed', String(atMon)); if (!atMon) atRender(true); else atInfo('Visualisation : les contacts et fils passants sont en vert. Elle montre le programme chargé dans l\'automate.', 'sub'); });
+  $('atUndo').addEventListener('click', () => atRestore(atUndoS, atRedoS));
+  $('atRedo').addEventListener('click', () => atRestore(atRedoS, atUndoS));
+  // Clavier : dans l'atelier, les raccourcis de l'usine ne s'appliquent pas
+  document.addEventListener('keydown', (e) => {
+    if (!atOpen) return;
+    const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === 'Enter') { e.preventDefault(); atLoad(); }
+    else if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); atCompile(); }
+    else if (!typing && mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); atRestore(e.shiftKey ? atRedoS : atUndoS, e.shiftKey ? atUndoS : atRedoS); }
+    else if (!typing && mod && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); atRestore(atRedoS, atUndoS); }
+    else if (!typing && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); atDelete(); }
+    else if (!typing && e.key === 'Escape') { atSel = null; atRender(); }
+    else if (typing) return; // la frappe va au champ (complétion, retrait...)
+    // Les autres touches restent dans l'atelier (pas de déplacement de pièce de l'usine pendant qu'on programme)
+    e.stopImmediatePropagation();
+  }, true);
+  // Un brouillon non chargé (page rechargée) revient dans l'atelier
+  (() => {
+    const d = store.get(K_DRAFT);
+    if (DET || typeof d !== 'string' || !d || d.length > 64000 || d === src.value) return;
+    src.value = d;
+  })();
+  // Fin du code du site (tout est dans une seule fonction : rien n'est exposé à la page).
 })();

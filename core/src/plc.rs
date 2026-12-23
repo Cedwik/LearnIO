@@ -3,12 +3,26 @@
 //! Le programme est analysé une fois (vérification des noms et des types),
 //! puis exécuté à chaque cycle. Le langage n'a volontairement aucune boucle :
 //! un cycle se termine toujours.
+//!
+//! Comme dans une source externe TIA Portal, le texte peut contenir des blocs :
+//! FUNCTION (FC), FUNCTION_BLOCK (FB) et ORGANIZATION_BLOCK (OB). Un appel de bloc
+//! est « déplié » à l'analyse : le corps du bloc est relu à chaque endroit où il est
+//! appelé, avec ses paramètres reliés aux variables de l'appel. Les variables d'une
+//! instance de FB s'appellent « instance.membre ». Un bloc ne peut pas s'appeler
+//! lui-même, ni directement ni par un autre bloc.
+
+use std::collections::HashMap;
 
 /// Taille maximale d'un programme, en octets.
-pub const MAX_SRC: usize = 16_000;
-const MAX_TOKENS: usize = 6_000;
+pub const MAX_SRC: usize = 64_000;
+const MAX_TOKENS: usize = 24_000;
 const MAX_DEPTH: usize = 32;
-const MAX_VARS: usize = 160;
+const MAX_VARS: usize = 1_500;
+/// Nombre maximal d'instructions une fois les appels de blocs dépliés.
+const MAX_STMTS: usize = 20_000;
+/// Profondeur maximale des appels de blocs et des instances imbriquées.
+const MAX_CALLS: usize = 8;
+const MAX_BLOCKS: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ty {
@@ -34,11 +48,13 @@ pub enum Kind {
     /// Compteur et décompteur : `i` = CV (valeur courante), `b` = Q
     Ctu,
     Ctd,
+    /// Impulsion : `b` = Q, `i` = ET (ms), `prev` = état précédent de IN
+    Tp,
 }
 
 /// Vrai pour un bloc (temporisation, front, compteur) : on l'appelle avec des parenthèses.
 pub fn is_fb(k: Kind) -> bool {
-    matches!(k, Kind::Ton | Kind::Rtrig | Kind::Tof | Kind::Ftrig | Kind::Ctu | Kind::Ctd)
+    matches!(k, Kind::Ton | Kind::Rtrig | Kind::Tof | Kind::Ftrig | Kind::Ctu | Kind::Ctd | Kind::Tp)
 }
 
 #[derive(Clone, Debug)]
@@ -85,6 +101,8 @@ enum Tok {
     Slash,
     Amp,
     Pct,
+    /// `=>` : sortie d'un paramètre de bloc
+    Out,
     Eof,
 }
 
@@ -132,6 +150,9 @@ enum Stmt {
     Ctu { idx: usize, cu: Expr, r: Option<Expr>, pv: Expr },
     /// Décompteur : entrée de décomptage, chargement de PV (facultatif), valeur de départ
     Ctd { idx: usize, cd: Expr, ld: Option<Expr>, pv: Expr },
+    Tp { idx: usize, inp: Expr, pt: Expr },
+    /// Appel de bloc déplié : paramètres d'entrée, corps du bloc, recopie des sorties
+    Seq(Vec<Stmt>),
 }
 
 #[derive(Debug)]
@@ -194,6 +215,29 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
         }
         if out.len() >= MAX_TOKENS {
             return err(line, "programme trop long");
+        }
+        // Nom de variable façon TIA : #locale ou "globale" (les deux sont acceptés, sans obligation)
+        if ch == '#' && i + 1 < c.len() && (c[i + 1].is_ascii_alphabetic() || c[i + 1] == '_') {
+            i += 1;
+            let s = i;
+            while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_') {
+                i += 1;
+            }
+            out.push((Tok::Id(c[s..i].iter().collect::<String>().to_ascii_uppercase()), line));
+            continue;
+        }
+        if ch == '"' {
+            let s = i + 1;
+            let mut j = s;
+            while j < c.len() && (c[j].is_ascii_alphanumeric() || c[j] == '_') {
+                j += 1;
+            }
+            if j >= c.len() || c[j] != '"' || j == s || !(c[s].is_ascii_alphabetic() || c[s] == '_') {
+                return err(line, "nom entre guillemets invalide : lettres, chiffres et _ seulement, exemple : \"MOTEUR_1\"");
+            }
+            out.push((Tok::Id(c[s..j].iter().collect::<String>().to_ascii_uppercase()), line));
+            i = j + 1;
+            continue;
         }
         if ch.is_ascii_alphabetic() || ch == '_' {
             let s = i;
@@ -268,6 +312,7 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
         let two = if i + 1 < c.len() { Some(c[i + 1]) } else { None };
         let (t, n) = match (ch, two) {
             (':', Some('=')) => (Tok::Assign, 2),
+            ('=', Some('>')) => (Tok::Out, 2),
             ('<', Some('>')) => (Tok::Ne, 2),
             ('<', Some('=')) => (Tok::Le, 2),
             ('>', Some('=')) => (Tok::Ge, 2),
@@ -295,14 +340,68 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
     Ok(out)
 }
 
-const KEYWORDS: [&str; 22] = [
+const KEYWORDS: [&str; 37] = [
     "IF", "THEN", "ELSIF", "ELSE", "END_IF", "VAR", "END_VAR", "TRUE", "FALSE", "AND", "OR", "XOR",
-    "NOT", "MOD", "BOOL", "INT", "TON", "R_TRIG", "TOF", "F_TRIG", "CTU", "CTD",
+    "NOT", "MOD", "BOOL", "INT", "TON", "R_TRIG", "TOF", "F_TRIG", "CTU", "CTD", "TP", "DINT", "TIME",
+    "FUNCTION", "FUNCTION_BLOCK", "ORGANIZATION_BLOCK", "END_FUNCTION", "END_FUNCTION_BLOCK", "END_ORGANIZATION_BLOCK",
+    "VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR_TEMP", "BEGIN", "VOID",
 ];
 
 /// Vrai si `name` (en majuscules) est un mot réservé du langage.
 pub fn is_keyword(name: &str) -> bool {
     KEYWORDS.contains(&name)
+}
+
+/// Section de l'interface d'un bloc.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sec {
+    In,
+    Out,
+    InOut,
+    Stat,
+    Temp,
+}
+
+/// Type déclaré : un type de base (BOOL, INT, TON...) ou un FB du programme (multi-instance).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum DTy {
+    K(Kind),
+    Fb(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum BKind {
+    Fc,
+    Fb,
+    Ob,
+}
+
+#[derive(Clone, Debug)]
+struct BlockDef {
+    name: String,
+    kind: BKind,
+    /// (section, nom, type écrit, ligne) ; le type est vérifié une fois tous les blocs connus
+    raw: Vec<(Sec, String, String, u32)>,
+    secs: Vec<(Sec, String, DTy)>,
+    /// Position du premier jeton après BEGIN, et position juste après le END_... du bloc
+    body: usize,
+    start: usize,
+    end: usize,
+    end_kw: &'static str,
+}
+
+/// Ce que désigne un nom dans le bloc en cours : une variable, ou une instance de FB (préfixe complet).
+#[derive(Clone, Debug)]
+enum Tgt {
+    V(usize),
+    I(String),
+}
+
+/// Ce que désigne un nom rencontré dans une instruction.
+enum Res {
+    V(usize, String),
+    I(String, usize),
+    Fc(usize),
 }
 
 struct Parser {
@@ -312,6 +411,17 @@ struct Parser {
     depth: usize,
     n_stmts: usize,
     last_line: u32,
+    blocks: Vec<BlockDef>,
+    /// Noms locaux du bloc en cours de lecture (le dernier de la pile)
+    scopes: Vec<HashMap<String, Tgt>>,
+    /// Instances de FB du programme : préfixe complet → n° du FB
+    insts: HashMap<String, usize>,
+    /// Blocs en cours de dépliage (pour refuser un bloc qui s'appelle lui-même)
+    calls: Vec<usize>,
+    /// Nombre d'appels déjà dépliés, par bloc (pour nommer les variables de chaque appel)
+    ncall: Vec<u32>,
+    /// Nombre de variables globales (entrées/sorties et VAR) : les suivantes sont internes
+    n_glob: usize,
 }
 
 impl Parser {
@@ -358,6 +468,71 @@ impl Parser {
     fn find(&self, name: &str) -> Option<usize> {
         self.vars.iter().position(|v| v.name == name)
     }
+    /// Variable globale ou membre d'instance (noms complets) ; les variables internes des appels ne sont pas visibles.
+    fn find_vis(&self, name: &str) -> Option<usize> {
+        self.vars.iter().position(|v| v.name == name && !v.name.contains('#') && !v.name.starts_with('?'))
+    }
+    fn add_var(&mut self, name: String, kind: Kind, line: u32) -> Result<usize, String> {
+        if self.vars.len() >= MAX_VARS {
+            return err(line, "trop de variables (blocs dépliés compris)");
+        }
+        self.vars.push(Var { name, kind });
+        Ok(self.vars.len() - 1)
+    }
+    /// Nom d'un bloc du programme
+    fn block_named(&self, name: &str) -> Option<usize> {
+        self.blocks.iter().position(|b| b.name == name)
+    }
+    /// Que désigne ce nom (suivi éventuellement de .membre pour une instance) ?
+    fn resolve(&mut self, name: &str, line: u32) -> Result<Option<Res>, String> {
+        let first = match self.scopes.last().and_then(|m| m.get(name)).cloned() {
+            Some(Tgt::V(i)) => Some(Res::V(i, name.to_string())),
+            Some(Tgt::I(pre)) => {
+                let f = self.insts[&pre];
+                Some(Res::I(pre, f))
+            }
+            None => {
+                if let Some(&f) = self.insts.get(name) {
+                    Some(Res::I(name.to_string(), f))
+                } else if let Some(i) = self.find_vis(name) {
+                    Some(Res::V(i, name.to_string()))
+                } else {
+                    match self.block_named(name) {
+                        Some(b) if self.blocks[b].kind == BKind::Fc => Some(Res::Fc(b)),
+                        Some(b) if self.blocks[b].kind == BKind::Fb => {
+                            return err(line, &format!("« {} » est un FB : déclarez une instance (exemple : inst : {};) puis appelez inst(...)", name, name))
+                        }
+                        Some(_) => return err(line, &format!("« {} » est un OB : il ne s'appelle pas", name)),
+                        None => None,
+                    }
+                }
+            }
+        };
+        // Membres d'une instance : inst.membre, inst.sous_instance.membre
+        let mut r = first;
+        while let Some(Res::I(pre, f)) = &r {
+            if *self.peek() != Tok::Dot {
+                break;
+            }
+            let member = match self.toks.get(self.pos + 1).map(|t| &t.0) {
+                Some(Tok::Id(m)) => m.clone(),
+                _ => break,
+            };
+            self.next();
+            self.next();
+            let full = format!("{}.{}", pre, member);
+            let shown = full.trim_start_matches('?').to_string();
+            r = if let Some(&g) = self.insts.get(&full) {
+                Some(Res::I(full, g))
+            } else if let Some(i) = self.find(&full) {
+                Some(Res::V(i, shown))
+            } else {
+                let fbname = self.blocks[*f].name.clone();
+                return err(line, &format!("le FB « {} » n'a pas de membre « {} » (les variables temporaires et IN_OUT ne se lisent pas de l'extérieur)", fbname, member));
+            };
+        }
+        Ok(r)
+    }
     fn enter(&mut self) -> Result<(), String> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
@@ -366,7 +541,9 @@ impl Parser {
         Ok(())
     }
 
-    fn decls(&mut self) -> Result<(), String> {
+    /// Lit des déclarations « a, b : TYPE; » jusqu'à END_VAR (compris). Le type est rendu tel qu'écrit.
+    fn decl_list(&mut self) -> Result<Vec<(String, String, u32)>, String> {
+        let mut out = Vec::new();
         while !self.is_kw("END_VAR") {
             let mut names: Vec<(String, u32)> = Vec::new();
             loop {
@@ -389,36 +566,282 @@ impl Parser {
             }
             self.expect(Tok::Colon, ":")?;
             let tl = self.line();
-            let kind = match self.next() {
-                Tok::Id(t) => match t.as_str() {
-                    "BOOL" => Kind::MemBool,
-                    "INT" => Kind::MemInt,
-                    "TON" => Kind::Ton,
-                    "R_TRIG" => Kind::Rtrig,
-                    "TOF" => Kind::Tof,
-                    "F_TRIG" => Kind::Ftrig,
-                    "CTU" => Kind::Ctu,
-                    "CTD" => Kind::Ctd,
-                    _ => return err(tl, "type inconnu : utilisez BOOL, INT, TON, TOF, R_TRIG, F_TRIG, CTU ou CTD"),
-                },
-                _ => return err(tl, "type attendu : BOOL, INT, TON, TOF, R_TRIG, F_TRIG, CTU ou CTD"),
+            let ty = match self.next() {
+                Tok::Id(t) => t,
+                _ => return err(tl, "type attendu : BOOL, INT, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB"),
             };
+            // Valeur initiale façon TIA (« := 5 ») : non gérée, on le dit clairement
+            if *self.peek() == Tok::Assign {
+                return err(tl, "valeur de départ non gérée : toutes les variables démarrent à 0 / FALSE");
+            }
             self.expect(Tok::Semi, ";")?;
             for (n, line) in names {
-                if self.find(&n).is_some() {
-                    return err(line, &format!("« {} » existe déjà", n));
-                }
-                if self.vars.len() >= MAX_VARS {
-                    return err(line, "trop de variables");
-                }
-                self.vars.push(Var { name: n, kind });
+                out.push((n, ty.clone(), line));
             }
         }
         self.next();
         if *self.peek() == Tok::Semi {
             self.next();
         }
+        Ok(out)
+    }
+
+    /// Type écrit → type connu, avec les règles de la section (temporisations seulement en statique ou global).
+    fn decl_ty(&self, ty: &str, line: u32, sec: Option<Sec>) -> Result<DTy, String> {
+        let k = match ty {
+            "BOOL" => Some(Kind::MemBool),
+            "INT" | "DINT" | "TIME" => Some(Kind::MemInt),
+            "TON" => Some(Kind::Ton),
+            "TOF" => Some(Kind::Tof),
+            "TP" => Some(Kind::Tp),
+            "R_TRIG" => Some(Kind::Rtrig),
+            "F_TRIG" => Some(Kind::Ftrig),
+            "CTU" => Some(Kind::Ctu),
+            "CTD" => Some(Kind::Ctd),
+            _ => None,
+        };
+        let d = match k {
+            Some(k) => DTy::K(k),
+            None => match self.block_named(ty) {
+                Some(b) if self.blocks[b].kind == BKind::Fb => DTy::Fb(b),
+                Some(_) => return err(line, &format!("« {} » n'est pas un FB : seul un FB peut servir de type (instance)", ty)),
+                None => return err(line, &format!("type inconnu « {} » : utilisez BOOL, INT, TIME, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB", ty)),
+            },
+        };
+        let simple = matches!(d, DTy::K(Kind::MemBool) | DTy::K(Kind::MemInt));
+        if let Some(sec) = sec {
+            if sec != Sec::Stat && !simple {
+                let what = match sec {
+                    Sec::In => "une entrée",
+                    Sec::Out => "une sortie",
+                    Sec::InOut => "un paramètre IN_OUT",
+                    _ => "une variable temporaire",
+                };
+                return err(line, &format!("{} ne peut être que BOOL ou INT : déclarez les temporisations, compteurs et instances en statique (VAR) d'un FB", what));
+            }
+        }
+        Ok(d)
+    }
+
+    /// Crée les variables d'une instance de FB : « préfixe.membre » (entrées, sorties, statiques).
+    fn alloc_inst(&mut self, prefix: &str, fb: usize, depth: usize, line: u32) -> Result<(), String> {
+        if depth > MAX_CALLS {
+            return err(line, "instances imbriquées trop profondément (un FB se contient-il lui-même ?)");
+        }
+        self.insts.insert(prefix.to_string(), fb);
+        let secs = self.blocks[fb].secs.clone();
+        for (sec, n, ty) in secs {
+            if sec == Sec::Temp || sec == Sec::InOut {
+                continue;
+            }
+            let full = format!("{}.{}", prefix, n);
+            match ty {
+                DTy::K(k) => {
+                    self.add_var(full, k, line)?;
+                }
+                DTy::Fb(f) => self.alloc_inst(&full, f, depth + 1, line)?,
+            }
+        }
         Ok(())
+    }
+
+    /// Lit l'en-tête d'un bloc (nom, interface) et saute son corps. `self.pos` est sur le mot FUNCTION...
+    fn block_header(&mut self) -> Result<BlockDef, String> {
+        let start = self.pos;
+        let line = self.line();
+        let (kind, end_kw) = match self.next() {
+            Tok::Id(k) if k == "FUNCTION" => (BKind::Fc, "END_FUNCTION"),
+            Tok::Id(k) if k == "FUNCTION_BLOCK" => (BKind::Fb, "END_FUNCTION_BLOCK"),
+            _ => (BKind::Ob, "END_ORGANIZATION_BLOCK"),
+        };
+        let nl = self.line();
+        let name = match self.next() {
+            Tok::Id(n) if !KEYWORDS.contains(&n.as_str()) => n,
+            _ => return err(nl, "nom du bloc attendu, exemple : FUNCTION \"Convoyeur\" : Void"),
+        };
+        if kind == BKind::Fc && *self.peek() == Tok::Colon {
+            self.next();
+            if !self.eat_kw("VOID") {
+                return err(nl, "une FUNCTION ne renvoie pas de valeur ici : écrivez « : Void » (ou rien), et utilisez des sorties");
+            }
+        }
+        let mut raw = Vec::new();
+        loop {
+            let sl = self.line();
+            let sec = match self.peek() {
+                Tok::Id(k) if k == "VAR_INPUT" => Sec::In,
+                Tok::Id(k) if k == "VAR_OUTPUT" => Sec::Out,
+                Tok::Id(k) if k == "VAR_IN_OUT" => Sec::InOut,
+                Tok::Id(k) if k == "VAR_TEMP" => Sec::Temp,
+                Tok::Id(k) if k == "VAR" => Sec::Stat,
+                Tok::Id(k) if k == "BEGIN" => break,
+                _ => return err(sl, &format!("« BEGIN » attendu avant les instructions du bloc « {} »", name)),
+            };
+            let ok = match kind {
+                BKind::Fb => true,
+                BKind::Fc => sec != Sec::Stat,
+                BKind::Ob => sec == Sec::Temp,
+            };
+            if !ok {
+                return err(sl, if kind == BKind::Fc {
+                    "une FUNCTION (FC) n'a pas de mémoire : utilisez VAR_TEMP, ou un FUNCTION_BLOCK pour garder des valeurs"
+                } else {
+                    "un OB n'a que des variables temporaires (VAR_TEMP)"
+                });
+            }
+            self.next();
+            for (n, t, l) in self.decl_list()? {
+                if raw.iter().any(|r: &(Sec, String, String, u32)| r.1 == n) {
+                    return err(l, &format!("« {} » est déjà déclaré dans ce bloc", n));
+                }
+                raw.push((sec, n, t, l));
+            }
+        }
+        self.next(); // BEGIN
+        let body = self.pos;
+        // Saute le corps jusqu'au END_... du bloc
+        loop {
+            match self.peek().clone() {
+                Tok::Eof => return err(line, &format!("« {} » manquant pour le bloc « {} »", end_kw, name)),
+                Tok::Id(k) if k == end_kw => break,
+                Tok::Id(k) if matches!(k.as_str(), "FUNCTION" | "FUNCTION_BLOCK" | "ORGANIZATION_BLOCK" | "END_FUNCTION" | "END_FUNCTION_BLOCK" | "END_ORGANIZATION_BLOCK") => {
+                    return err(self.line(), &format!("« {} » manquant avant « {} » (bloc « {} »)", end_kw, k, name))
+                }
+                _ => {
+                    self.next();
+                }
+            }
+        }
+        self.next();
+        if *self.peek() == Tok::Semi {
+            self.next();
+        }
+        Ok(BlockDef { name, kind, raw, secs: Vec::new(), body, start, end: self.pos, end_kw })
+    }
+
+    /// Déplie l'appel d'un FC (inst = None) ou d'un FB (inst = préfixe de l'instance). `self.pos` est après « ( ».
+    fn user_call(&mut self, b: usize, inst: Option<String>, line: u32) -> Result<Stmt, String> {
+        let def = self.blocks[b].clone();
+        if self.calls.contains(&b) {
+            return err(line, &format!("« {} » s'appelle lui-même (directement ou par un autre bloc) : c'est interdit", def.name));
+        }
+        if self.calls.len() >= MAX_CALLS {
+            return err(line, "trop d'appels de blocs imbriqués");
+        }
+        self.ncall[b] += 1;
+        let site = format!("{}#{}", def.name, self.ncall[b]);
+        let mut scope: HashMap<String, Tgt> = HashMap::new();
+        for (sec, n, ty) in &def.secs {
+            match (sec, &inst) {
+                (Sec::InOut, _) => {}
+                (Sec::Temp, _) | (_, None) => {
+                    if let DTy::K(k) = ty {
+                        let i = self.add_var(format!("{}.{}", site, n), *k, line)?;
+                        scope.insert(n.clone(), Tgt::V(i));
+                    }
+                }
+                (_, Some(pre)) => {
+                    let full = format!("{}.{}", pre, n);
+                    if self.insts.contains_key(&full) {
+                        scope.insert(n.clone(), Tgt::I(full));
+                    } else {
+                        let i = self.find(&full).ok_or_else(|| format!("Ligne {} : instance incomplète", line))?;
+                        scope.insert(n.clone(), Tgt::V(i));
+                    }
+                }
+            }
+        }
+        let spec = |n: &str| def.secs.iter().find(|x| x.1 == n).map(|x| (x.0, x.2));
+        let ty_of = |d: DTy| if d == DTy::K(Kind::MemInt) { Ty::Int } else { Ty::Bool };
+        let mut pre = Vec::new();
+        let mut post = Vec::new();
+        let mut given: Vec<String> = Vec::new();
+        let list = def.secs.iter().filter(|x| matches!(x.0, Sec::In | Sec::Out | Sec::InOut)).map(|x| x.1.clone()).collect::<Vec<_>>().join(", ");
+        if *self.peek() != Tok::RP {
+            loop {
+                let pl = self.line();
+                let pname = match self.next() {
+                    Tok::Id(n) => n,
+                    _ => return err(pl, &format!("nom de paramètre attendu ({})", if list.is_empty() { "ce bloc n'en a pas".to_string() } else { list.clone() })),
+                };
+                if given.contains(&pname) {
+                    return err(pl, &format!("{} est donné deux fois", pname));
+                }
+                let (sec, dty) = match spec(&pname) {
+                    Some((s2, d)) if matches!(s2, Sec::In | Sec::Out | Sec::InOut) => (s2, d),
+                    _ => return err(pl, &format!("« {} » n'a pas de paramètre « {} » ({})", def.name, pname, if list.is_empty() { "aucun paramètre".to_string() } else { list.clone() })),
+                };
+                let want = ty_of(dty);
+                let tyname = if want == Ty::Bool { "une valeur vraie/fausse (BOOL)" } else { "un nombre (INT)" };
+                match self.next() {
+                    Tok::Assign if sec == Sec::Out => return err(pl, &format!("« {} » est une sortie : écrivez {} => variable", pname, pname)),
+                    Tok::Out if sec != Sec::Out => return err(pl, &format!("« {} » est une entrée : écrivez {} := valeur", pname, pname)),
+                    Tok::Assign | Tok::Out => {}
+                    _ => return err(pl, &format!("« := » ou « => » attendu après « {} »", pname)),
+                }
+                let (e, t) = self.expr()?;
+                if t != want {
+                    return err(pl, &format!("{} attend {}", pname, tyname));
+                }
+                match sec {
+                    Sec::In => {
+                        let tgt = match scope.get(&pname) {
+                            Some(Tgt::V(i)) => *i,
+                            _ => return err(pl, "paramètre invalide"),
+                        };
+                        pre.push(Stmt::Assign(tgt, e));
+                    }
+                    _ => {
+                        let actual = match e {
+                            Expr::Var(i) => i,
+                            _ => return err(pl, &format!("{} doit être relié à une variable, pas à un calcul", pname)),
+                        };
+                        if sec == Sec::Out {
+                            if matches!(self.vars[actual].kind, Kind::Input | Kind::InputInt) {
+                                return err(pl, &format!("« {} » est une entrée de la scène : on ne peut pas y écrire", self.vars[actual].name));
+                            }
+                            let from = match scope.get(&pname) {
+                                Some(Tgt::V(i)) => *i,
+                                _ => return err(pl, "paramètre invalide"),
+                            };
+                            post.push(Stmt::Assign(actual, Expr::Var(from)));
+                        } else {
+                            scope.insert(pname.clone(), Tgt::V(actual));
+                        }
+                    }
+                }
+                given.push(pname);
+                if *self.peek() == Tok::Comma {
+                    self.next();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(Tok::RP, ")")?;
+        self.expect(Tok::Semi, ";")?;
+        for (sec, n, _) in &def.secs {
+            let need = match sec {
+                Sec::InOut => true,
+                Sec::In => inst.is_none(),
+                _ => false,
+            };
+            if need && !given.contains(n) {
+                return err(line, &format!("il manque le paramètre {} dans l'appel de « {} »", n, def.name));
+            }
+        }
+        self.scopes.push(scope);
+        self.calls.push(b);
+        let save = self.pos;
+        self.pos = def.body;
+        let body = self.block(&[def.end_kw]);
+        self.pos = save;
+        self.calls.pop();
+        self.scopes.pop();
+        let mut all = pre;
+        all.extend(body?);
+        all.extend(post);
+        Ok(Stmt::Seq(all))
     }
 
     fn block(&mut self, enders: &[&str]) -> Result<Vec<Stmt>, String> {
@@ -474,19 +897,39 @@ impl Parser {
             self.depth -= 1;
             return Ok(Stmt::If(branches, otherwise));
         }
-        if self.is_kw("VAR") {
-            return err(line, "le bloc VAR doit être au début du programme");
+        if self.is_kw("VAR") || self.is_kw("VAR_TEMP") || self.is_kw("VAR_INPUT") || self.is_kw("VAR_OUTPUT") {
+            return err(line, if self.scopes.is_empty() { "les déclarations VAR se placent avant les instructions" } else { "les déclarations d'un bloc se placent avant BEGIN" });
         }
-        let name = match self.next() {
+        if self.is_kw("FUNCTION") || self.is_kw("FUNCTION_BLOCK") || self.is_kw("ORGANIZATION_BLOCK") {
+            return err(line, "un bloc ne peut pas être défini à l'intérieur d'un autre (il manque peut-être un END_...)");
+        }
+        if self.n_stmts > MAX_STMTS {
+            return err(line, "programme trop gros une fois les appels de blocs dépliés");
+        }
+        let name0 = match self.next() {
             Tok::Id(n) => n,
-            _ => return err(line, "instruction attendue (affectation, IF ou appel de temporisation)"),
+            _ => return err(line, "instruction attendue (affectation, IF ou appel de bloc)"),
         };
-        let idx = match self.find(&name) {
-            Some(i) => i,
+        let (idx, name) = match self.resolve(&name0, line)? {
+            Some(Res::V(i, shown)) => (i, shown),
+            Some(Res::I(pre, f)) => {
+                if *self.peek() != Tok::LP {
+                    return err(line, &format!("« {} » est une instance de « {} » : appelez-la avec des parenthèses, exemple : {}(...);", name0, self.blocks[f].name, name0));
+                }
+                self.next();
+                return self.user_call(f, Some(pre), line);
+            }
+            Some(Res::Fc(b)) => {
+                if *self.peek() != Tok::LP {
+                    return err(line, &format!("« {} » est une FUNCTION : appelez-la avec des parenthèses, exemple : {}(...);", name0, name0));
+                }
+                self.next();
+                return self.user_call(b, None, line);
+            }
             None => {
                 return err(
                     line,
-                    &format!("« {} » est inconnu : déclarez-le dans VAR ... END_VAR", name),
+                    &format!("« {} » est inconnu : déclarez-le (table des variables API ou interface du bloc)", name0),
                 )
             }
         };
@@ -521,7 +964,7 @@ impl Parser {
             Tok::LP => {
                 // Paramètres de chaque bloc : (nom, BOOL ?, obligatoire ?)
                 let spec: &[(&str, bool, bool)] = match kind {
-                    Kind::Ton | Kind::Tof => &[("IN", true, true), ("PT", false, true)],
+                    Kind::Ton | Kind::Tof | Kind::Tp => &[("IN", true, true), ("PT", false, true)],
                     Kind::Rtrig | Kind::Ftrig => &[("CLK", true, true)],
                     Kind::Ctu => &[("CU", true, true), ("R", true, false), ("PV", false, true)],
                     Kind::Ctd => &[("CD", true, true), ("LD", true, false), ("PV", false, true)],
@@ -530,6 +973,7 @@ impl Parser {
                 let bname = match kind {
                     Kind::Ton => "TON",
                     Kind::Tof => "TOF",
+                    Kind::Tp => "TP",
                     Kind::Rtrig => "R_TRIG",
                     Kind::Ftrig => "F_TRIG",
                     Kind::Ctu => "CTU",
@@ -575,7 +1019,7 @@ impl Parser {
                 for (k, p) in spec.iter().enumerate() {
                     if p.2 && got[k].is_none() {
                         let ex = match kind {
-                            Kind::Ton | Kind::Tof => "t(IN := ..., PT := T#1s);",
+                            Kind::Ton | Kind::Tof | Kind::Tp => "t(IN := ..., PT := T#1s);",
                             Kind::Rtrig | Kind::Ftrig => "f(CLK := ...);",
                             Kind::Ctu => "c(CU := ..., R := ..., PV := 5);",
                             _ => "c(CD := ..., LD := ..., PV := 5);",
@@ -593,6 +1037,10 @@ impl Parser {
                     Kind::Tof => {
                         let (inp, pt) = (take().unwrap(), take().unwrap());
                         Stmt::Tof { idx, inp, pt }
+                    }
+                    Kind::Tp => {
+                        let (inp, pt) = (take().unwrap(), take().unwrap());
+                        Stmt::Tp { idx, inp, pt }
                     }
                     Kind::Rtrig => Stmt::Rtrig { idx, clk: take().unwrap() },
                     Kind::Ftrig => Stmt::Ftrig { idx, clk: take().unwrap() },
@@ -759,10 +1207,14 @@ impl Parser {
                 if n == "FALSE" {
                     return Ok((Expr::B(false), Ty::Bool));
                 }
-                let idx = match self.find(&n) {
-                    Some(i) => i,
+                let idx = match self.resolve(&n, line)? {
+                    Some(Res::V(i, _)) => i,
+                    Some(Res::I(_, f)) => {
+                        return err(line, &format!("« {} » est une instance de « {} » : lisez un de ses membres, exemple : {}.Sortie", n, self.blocks[f].name, n))
+                    }
+                    Some(Res::Fc(_)) => return err(line, &format!("« {} » est une FUNCTION : on l'appelle comme une instruction, avec ses sorties (=>)", n)),
                     None => {
-                        return err(line, &format!("« {} » est inconnu : déclarez-le dans VAR ... END_VAR", n))
+                        return err(line, &format!("« {} » est inconnu : déclarez-le (table des variables API ou interface du bloc)", n))
                     }
                 };
                 match self.vars[idx].kind {
@@ -793,9 +1245,9 @@ impl Parser {
                         let fl = self.line();
                         match (k, self.next()) {
                             (_, Tok::Id(f)) if f == "Q" => Ok((Expr::FbQ(idx), Ty::Bool)),
-                            (Kind::Ton | Kind::Tof, Tok::Id(f)) if f == "ET" => Ok((Expr::FbEt(idx), Ty::Int)),
+                            (Kind::Ton | Kind::Tof | Kind::Tp, Tok::Id(f)) if f == "ET" => Ok((Expr::FbEt(idx), Ty::Int)),
                             (Kind::Ctu | Kind::Ctd, Tok::Id(f)) if f == "CV" => Ok((Expr::FbEt(idx), Ty::Int)),
-                            (Kind::Ton | Kind::Tof, _) => err(fl, "une temporisation donne .Q (sortie) et .ET (temps écoulé)"),
+                            (Kind::Ton | Kind::Tof | Kind::Tp, _) => err(fl, "une temporisation donne .Q (sortie) et .ET (temps écoulé)"),
                             (Kind::Ctu | Kind::Ctd, _) => err(fl, "un compteur donne .Q (atteint) et .CV (valeur courante)"),
                             _ => err(fl, "un front donne .Q"),
                         }
@@ -808,13 +1260,66 @@ impl Parser {
     }
 }
 
+/// Plan d'un programme : variables globales (nom, type écrit) et blocs (nom, genre FC/FB/OB,
+/// interface (section, nom, type écrit)). Sert à l'export TIA et à l'atelier ; ne vérifie pas les corps.
+pub struct Outline {
+    pub globals: Vec<(String, String)>,
+    pub blocks: Vec<(String, &'static str, Vec<(&'static str, String, String)>)>,
+}
+
+pub fn outline(src: &str) -> Result<Outline, String> {
+    let toks = lex(src)?;
+    let mut p = Parser { toks, pos: 0, vars: Vec::new(), depth: 0, n_stmts: 0, last_line: 1, blocks: Vec::new(), scopes: Vec::new(), insts: HashMap::new(), calls: Vec::new(), ncall: Vec::new(), n_glob: 0 };
+    let mut globals = Vec::new();
+    while *p.peek() != Tok::Eof {
+        if p.is_kw("FUNCTION") || p.is_kw("FUNCTION_BLOCK") || p.is_kw("ORGANIZATION_BLOCK") {
+            let b = p.block_header()?;
+            p.blocks.push(b);
+        } else if p.is_kw("VAR") {
+            p.next();
+            for (n, t, _) in p.decl_list()? {
+                globals.push((n, t));
+            }
+        } else {
+            p.next();
+        }
+    }
+    let blocks = p
+        .blocks
+        .iter()
+        .map(|b| {
+            let k = match b.kind {
+                BKind::Fc => "FC",
+                BKind::Fb => "FB",
+                BKind::Ob => "OB",
+            };
+            let v = b
+                .raw
+                .iter()
+                .map(|(sec, n, t, _)| {
+                    let s = match sec {
+                        Sec::In => "VAR_INPUT",
+                        Sec::Out => "VAR_OUTPUT",
+                        Sec::InOut => "VAR_IN_OUT",
+                        Sec::Stat => "VAR",
+                        Sec::Temp => "VAR_TEMP",
+                    };
+                    (s, n.clone(), t.clone())
+                })
+                .collect();
+            (b.name.clone(), k, v)
+        })
+        .collect();
+    Ok(Outline { globals, blocks })
+}
+
 /// Analyse un programme. `io` donne les entrées/sorties de la scène : (nom, est une entrée).
 pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String> {
     if src.len() > MAX_SRC {
         return Err(format!("Programme trop long (maximum {} caractères)", MAX_SRC));
     }
     let toks = lex(src)?;
-    let vars = io
+    let vars: Vec<Var> = io
         .iter()
         .map(|(n, inp, int)| Var {
             name: n.clone(),
@@ -826,15 +1331,167 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             },
         })
         .collect();
-    let mut p = Parser { toks, pos: 0, vars, depth: 0, n_stmts: 0, last_line: 1 };
-    while p.eat_kw("VAR") {
-        p.decls()?;
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        vars,
+        depth: 0,
+        n_stmts: 0,
+        last_line: 1,
+        blocks: Vec::new(),
+        scopes: Vec::new(),
+        insts: HashMap::new(),
+        calls: Vec::new(),
+        ncall: Vec::new(),
+        n_glob: 0,
+    };
+    // 1. Repérage : les blocs (interface lue, corps sauté) et les sections VAR globales.
+    let mut globals: Vec<(usize, usize)> = Vec::new();
+    while *p.peek() != Tok::Eof {
+        let at = p.pos;
+        if p.is_kw("FUNCTION") || p.is_kw("FUNCTION_BLOCK") || p.is_kw("ORGANIZATION_BLOCK") {
+            let l = p.line();
+            let b = p.block_header()?;
+            if p.blocks.iter().any(|x| x.name == b.name) {
+                return err(l, &format!("le bloc « {} » existe déjà", b.name));
+            }
+            if p.blocks.len() >= MAX_BLOCKS {
+                return err(l, "trop de blocs");
+            }
+            p.blocks.push(b);
+        } else if p.is_kw("VAR") {
+            p.next();
+            p.decl_list()?;
+            globals.push((at, p.pos));
+        } else {
+            p.next();
+        }
     }
+    p.ncall = vec![0; p.blocks.len()];
+    // 2. Types des interfaces (tous les noms de blocs sont connus maintenant)
+    for b in 0..p.blocks.len() {
+        let raw = p.blocks[b].raw.clone();
+        let mut secs = Vec::new();
+        for (sec, n, t, l) in raw {
+            if io.iter().any(|d| d.0 == n) {
+                return err(l, &format!("« {} » est déjà le nom d'une entrée ou d'une sortie de la scène", n));
+            }
+            let d = p.decl_ty(&t, l, Some(sec))?;
+            if d == DTy::Fb(b) {
+                return err(l, &format!("un FB ne peut pas contenir une instance de lui-même (« {} »)", n));
+            }
+            secs.push((sec, n, d));
+        }
+        p.blocks[b].secs = secs;
+    }
+    // 3. Variables globales (table des variables API), instances de FB comprises
+    for &(at, _) in &globals {
+        p.pos = at + 1;
+        for (n, t, l) in p.decl_list()? {
+            if p.find(&n).is_some() || p.insts.contains_key(&n) {
+                return err(l, &format!("« {} » existe déjà", n));
+            }
+            if p.block_named(&n).is_some() {
+                return err(l, &format!("« {} » est déjà le nom d'un bloc", n));
+            }
+            match p.decl_ty(&t, l, None)? {
+                DTy::K(k) => {
+                    p.add_var(n, k, l)?;
+                }
+                DTy::Fb(f) => p.alloc_inst(&n, f, 0, l)?,
+            }
+        }
+    }
+    for b in &p.blocks {
+        if let Some(i) = p.find(&b.name) {
+            let _ = i;
+            return Err(format!("« {} » est à la fois un bloc et une variable", b.name));
+        }
+    }
+    p.n_glob = p.vars.len();
+    // 4. Chaque FC et FB est vérifié une fois, même s'il n'est appelé nulle part.
+    for b in 0..p.blocks.len() {
+        if p.blocks[b].kind == BKind::Ob {
+            continue;
+        }
+        let (mark, ns) = (p.vars.len(), p.n_stmts);
+        let line = p.toks[p.blocks[b].start].1;
+        let inst = if p.blocks[b].kind == BKind::Fb {
+            let pre = format!("?{}", p.blocks[b].name);
+            p.alloc_inst(&pre, b, 0, line)?;
+            Some(pre)
+        } else {
+            None
+        };
+        // Appel fictif : les paramètres IN et IN_OUT sont reliés à des variables de vérification
+        let mut scope: HashMap<String, Tgt> = HashMap::new();
+        let secs = p.blocks[b].secs.clone();
+        for (sec, n, ty) in &secs {
+            let full = match &inst {
+                Some(pre) if !matches!(sec, Sec::Temp | Sec::InOut) => format!("{}.{}", pre, n),
+                _ => format!("?{}#.{}", p.blocks[b].name, n),
+            };
+            if p.insts.contains_key(&full) {
+                scope.insert(n.clone(), Tgt::I(full));
+            } else if let Some(i) = p.find(&full) {
+                scope.insert(n.clone(), Tgt::V(i));
+            } else if let DTy::K(k) = ty {
+                let i = p.add_var(full, *k, line)?;
+                scope.insert(n.clone(), Tgt::V(i));
+            }
+        }
+        p.scopes.push(scope);
+        p.calls.push(b);
+        p.pos = p.blocks[b].body;
+        let end_kw = p.blocks[b].end_kw;
+        p.block(&[end_kw])?;
+        p.calls.pop();
+        p.scopes.pop();
+        p.vars.truncate(mark);
+        p.insts.retain(|k, _| !k.starts_with('?'));
+        p.n_stmts = ns;
+        p.ncall[b] = 0;
+    }
+    // 5. Le programme cyclique : instructions hors blocs et corps des OB, dans l'ordre du texte.
     let mut stmts = Vec::new();
     let mut lines = Vec::new();
+    p.pos = 0;
     while *p.peek() != Tok::Eof {
         if *p.peek() == Tok::Semi {
             p.next();
+            continue;
+        }
+        if let Some(&(_, end)) = globals.iter().find(|g| g.0 == p.pos) {
+            p.pos = end;
+            continue;
+        }
+        if let Some(b) = p.blocks.iter().position(|x| x.start == p.pos) {
+            let def = p.blocks[b].clone();
+            if def.kind == BKind::Ob {
+                let mut scope = HashMap::new();
+                for (_, n, ty) in &def.secs {
+                    if let DTy::K(k) = ty {
+                        let i = p.add_var(format!("{}#.{}", def.name, n), *k, p.toks[def.start].1)?;
+                        scope.insert(n.clone(), Tgt::V(i));
+                    }
+                }
+                p.scopes.push(scope);
+                p.pos = def.body;
+                loop {
+                    if *p.peek() == Tok::Semi {
+                        p.next();
+                        continue;
+                    }
+                    if p.is_kw(def.end_kw) || *p.peek() == Tok::Eof {
+                        break;
+                    }
+                    let l0 = p.line();
+                    stmts.push(p.stmt()?);
+                    lines.push((l0, p.last_line));
+                }
+                p.scopes.pop();
+            }
+            p.pos = def.end;
             continue;
         }
         let l0 = p.line();
@@ -997,6 +1654,25 @@ fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32) -> Result<(),
                 m.prev = c;
                 m.b = m.i >= pv;
             }
+            Stmt::Tp { idx, inp, pt } => {
+                // Impulsion de durée PT sur un front montant de IN ; ET retombe à 0 quand IN est à 0 et l'impulsion finie.
+                let on = as_b(eval(inp, mem, vars)?);
+                let pt = as_i(eval(pt, mem, vars)?).max(0);
+                let m = &mut mem[*idx];
+                if m.b {
+                    m.i = m.i.saturating_add(dt_ms).min(pt);
+                    if m.i >= pt {
+                        m.b = false;
+                    }
+                } else if on && !m.prev {
+                    m.i = 0;
+                    m.b = pt > 0;
+                } else if !on {
+                    m.i = 0;
+                }
+                m.prev = on;
+            }
+            Stmt::Seq(body) => run(body, mem, vars, dt_ms)?,
             Stmt::Ctd { idx, cd, ld, pv } => {
                 let c = as_b(eval(cd, mem, vars)?);
                 let load = match ld {

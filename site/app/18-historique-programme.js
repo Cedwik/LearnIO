@@ -3,7 +3,7 @@
   var progHist = (() => { // « var » : compile() peut l'appeler avant que ce morceau soit lu
     try {
       const a = JSON.parse(store.get(K_HIST) || '[]');
-      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 16000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
+      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 64000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
     } catch (e) { return []; }
   })();
   // Appelé après chaque chargement réussi

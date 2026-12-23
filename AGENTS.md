@@ -52,7 +52,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 ### Organisation
 | Dossier / fichier | Rôle |
 |---|---|
-| `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL, schéma ladder calculé |
+| `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL (blocs FC, FB, OB dépliés à l'analyse), schéma ladder calculé |
 | `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 2`, en mètres ; l'ancien format 1 en cases est traduit) et pièces posées |
 | `core/src/motion.rs` | Mouvement des caisses sur les appuis (convoyeurs, courbes, plateaux), séparé pour un futur moteur physique |
 | `core/src/world.rs` | Relie la scène et l'automate : cycle de 10 ms, forçages, variateurs, historique, objectifs d'exercices |
@@ -60,7 +60,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `core/src/lib.rs` | Fonctions exportées vers WebAssembly (le seul `unsafe` du projet) |
 | `core/tests/scenarios.rs` | Tests du cœur, dont des tests au hasard (fuzz) |
 | `docs/index.html` | La page du site (structure, styles, aide) |
-| `site/app/*.js` | Le code du site, en morceaux numérotés par thème (dessin, éditeurs, table de forçage…). HTML + JavaScript sans bibliothèque |
+| `site/app/*.js` | Le code du site, en morceaux numérotés par thème (dessin, éditeurs, table de forçage, atelier de programmation 21 à 24…), tous dans une seule fonction fermée par `99-fin.js`. HTML + JavaScript sans bibliothèque |
 | `docs/app.js` | Le code du site **assemblé** par `./assemble-site.sh` à partir de `site/app/` : ne jamais le modifier directement |
 | `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
 | `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |
@@ -85,9 +85,9 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 
 ### Architecture
 - **Toute la logique est dans le cœur Rust.** L'interface ne fait qu'afficher et transmettre. Ce qui s'exécute ou se vérifie (programme, scène, objectifs, renommages, export) passe par le cœur.
-- Exception connue, à corriger avant l'application de bureau : la traduction des éditeurs ladder et GRAFCET en texte est faite dans `app.js`. Le cœur revérifie le texte produit.
+- Exception connue, à corriger avant l'application de bureau : la traduction des réseaux LAD/FBD de l'atelier et du GRAFCET en texte est faite dans le site (`site/app/21-atelier-modele.js`, `11-grafcet.js`). Le cœur revérifie le texte produit.
 - **Zéro dépendance externe** tant que ce n'est pas indispensable. Seule exception acceptée : three.js 0.187.0 pour la vue 3D, copié dans `docs/vendor/three/`. Toute autre dépendance : projet connu et maintenu, version fixée, et me le demander d'abord.
-- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (16 000 caractères, profondeur, nombre de variables, calculs vérifiés).
+- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (64 000 caractères, profondeur, 1 500 variables, 40 blocs, 8 appels imbriqués, 20 000 instructions dépliées, calculs vérifiés).
 
 ### Sécurité de la page
 - Règle CSP stricte dans `docs/index.html` : la page ne charge que ses propres fichiers. Ne pas l'assouplir.
