@@ -250,8 +250,21 @@
     if (v === b.lang) return;
     if (b.lang !== 'SCL' && v !== 'SCL') { atSnap(); b.lang = v; atCommit(); atRender(true); return; }
     if (b.lang === 'SCL') {
-      if ((b.body || '').replace(/\/\/.*$/gm, '').trim()) { atInfo('Un bloc SCL qui contient du code ne se convertit pas en ' + v + ' : créez un nouveau bloc ' + v + ', ou videz celui-ci.', 'err'); sel.value = b.lang; return; }
-      atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return;
+      if (!(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, '').trim()) { atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return; }
+      // Conversion : une instruction devient un réseau ; refusée (sans rien changer) si une ligne n'a pas d'équivalent en schéma
+      const types = {};
+      IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
+      atProj.tags.forEach((d) => { types[d.n] = d.t; });
+      b.iface.forEach((d) => { types[d.n] = d.t; });
+      const r = atSclToNets(b.body, types, atProj);
+      if (r.bad) {
+        if (sel) sel.value = b.lang;
+        atInfo('Conversion en ' + v + ' impossible : ' + r.bad.length + ' instruction' + (r.bad.length > 1 ? 's' : '') + ' sans équivalent en schéma. Le bloc reste en SCL, rien n\'a changé.', 'err');
+        r.bad.slice(0, 6).reverse().forEach((x) => atInfo(atBlockLabel(b, atCur) + ', ligne ' + x.line + ' : ' + x.why, 'err', { block: atCur, line: x.line }));
+        return;
+      }
+      atSnap(); b.lang = v; b.nets = r.nets.length ? r.nets : [atNewNet()]; b.body = ''; atSel = null;
+      atCommit(); atInfo('Bloc ' + b.name + ' converti en ' + v + ' : ' + r.nets.length + ' réseau' + (r.nets.length > 1 ? 'x' : '') + ' (Annuler pour revenir au SCL).', 'ok'); atRender(true); return;
     }
     // LAD/FBD → SCL : le code produit devient le texte du bloc (sans retour possible, sauf « Annuler »)
     atSnap();
@@ -490,7 +503,15 @@
   }
   $('atOpen').addEventListener('click', atOpenUI);
   $('atOpen2').addEventListener('click', atOpenUI);
-  $('atOpen3').addEventListener('click', atOpenUI);
+  // Depuis l'onglet Ladder : Main s'ouvre directement en LAD (converti s'il est en SCL)
+  $('atOpen3').addEventListener('click', () => {
+    atOpenUI();
+    const k = atProj.blocks.findIndex((x) => x.kind === 'OB');
+    if (k < 0) return;
+    atView = 'block'; atCur = k; atSel = null;
+    if (atProj.blocks[k].lang === 'SCL') atSetLang(atProj.blocks[k], 'LAD', null);
+    atRender(true);
+  });
   $('atClose').addEventListener('click', atClose);
   $('atCompile').addEventListener('click', atCompile);
   $('atLoad').addEventListener('click', atLoad);

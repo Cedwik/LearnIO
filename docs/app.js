@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.20.0', BUILD = '24/12/2026 00:27'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.20.1', BUILD = '24/12/2026 00:41'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -4211,6 +4211,8 @@
   // Sortie : { k: 'coil'|'ncoil'|'set'|'reset', v } | { k: 'box', f, i (instance), p: { paramètre: valeur }, q (bobine sur Q) }
   const AT_OPND = /^[#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*$/;
   const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|T#[0-9]{1,7}(MS|S)|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
+  // Expression de calcul (boîte CALCULATE) : noms, nombres, + - * / MOD et parenthèses, sans commentaire
+  const atExpr = (v) => { const u = atTxt(v, 160).toUpperCase(); return /^[A-Z0-9_#".%+\-*\/() ]{1,160}$/.test(u) && u.indexOf('//') < 0 && u.indexOf('(*') < 0 && u.indexOf('*)') < 0 ? u : ''; };
   const atOpnd = (v) => { const u = atTxt(v, 60).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) ? u : ''; };
   const AT_CMP = ['==', '<>', '<', '<=', '>', '>='];
   const AT_BOX = {
@@ -4218,6 +4220,8 @@
     CTU: { ins: ['R', 'PV'], outs: ['CV'], q: true, inst: 'CTU' }, CTD: { ins: ['LD', 'PV'], outs: ['CV'], q: true, inst: 'CTD' },
     MOVE: { ins: ['IN'], outs: ['OUT'] }, ADD: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, SUB: { ins: ['IN1', 'IN2'], outs: ['OUT'] },
     MUL: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, DIV: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, MOD: { ins: ['IN1', 'IN2'], outs: ['OUT'] }, CALL: { ins: [], outs: [] },
+    R_TRIG: { ins: [], outs: [], q: true, inst: 'R_TRIG' }, F_TRIG: { ins: [], outs: [], q: true, inst: 'F_TRIG' },
+    CALC: { ins: ['EXPR'], outs: ['OUT'] },
   };
   function atCleanElems(a, depth) {
     if (!Array.isArray(a) || depth > 6) return [];
@@ -4238,7 +4242,7 @@
         if (!x || typeof x !== 'object') return null;
         if (['coil', 'ncoil', 'set', 'reset'].indexOf(x.k) >= 0) return { k: x.k, v: atOpnd(x.v) };
         if (x.k === 'box' && AT_BOX[x.f]) {
-          const p = {}; if (x.p && typeof x.p === 'object') Object.keys(x.p).slice(0, 16).forEach((k2) => { const kk = String(k2).toUpperCase(); if (AT_NAME.test(kk)) { const v = atOpnd(x.p[k2]); if (v) p[kk] = v; } });
+          const p = {}; if (x.p && typeof x.p === 'object') Object.keys(x.p).slice(0, 16).forEach((k2) => { const kk = String(k2).toUpperCase(); if (AT_NAME.test(kk)) { const v = kk === 'EXPR' ? atExpr(x.p[k2]) : atOpnd(x.p[k2]); if (v) p[kk] = v; } });
           const r = { k: 'box', f: x.f, i: atOpnd(x.i), p, q: atOpnd(x.q) };
           if (x.f === 'CALL') r.b = AT_NAME.test(String(x.b || '').toUpperCase()) ? String(x.b).toUpperCase() : '';
           return r;
@@ -4269,8 +4273,11 @@
   }
   function atNetScl(nt, k, ctx) {
     const lines = ['// Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : '')], pre = [];
-    const rlo = atExprOf(nt.s, ctx, pre), cond = (body) => (rlo === 'TRUE' ? body : 'IF ' + rlo + ' THEN ' + body + ' END_IF;');
+    let rlo = atExprOf(nt.s, ctx, pre);
     pre.forEach((l) => lines.push(l));
+    // Plusieurs sorties : le résultat logique est calculé une seule fois (comme le RLO d'un réseau TIA)
+    if (nt.o.length > 1 && rlo !== 'TRUE' && !/^[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_%][A-Z0-9_]*)?$/.test(rlo)) { lines.push('_RLO := ' + rlo + ';'); rlo = '_RLO'; ctx.rlo = true; }
+    const cond = (body) => (rlo === 'TRUE' ? body : 'IF ' + rlo + ' THEN ' + body + ' END_IF;');
     nt.o.forEach((o) => {
       const v = o.v || '???';
       if (o.k === 'coil') lines.push(v + ' := ' + rlo + ';');
@@ -4286,13 +4293,16 @@
           const r = o.f === 'CTU' ? 'R' : 'LD';
           lines.push(inst + '(' + (o.f === 'CTU' ? 'CU' : 'CD') + ' := ' + rlo + (o.p[r] ? ', ' + r + ' := ' + o.p[r] : '') + ', PV := ' + P('PV', '1') + ');');
           if (o.q) lines.push(o.q + ' := ' + inst + '.Q;'); if (o.p.CV) lines.push(o.p.CV + ' := ' + inst + '.CV;');
+        } else if (o.f === 'R_TRIG' || o.f === 'F_TRIG') {
+          lines.push(inst + '(CLK := ' + rlo + ');'); if (o.q) lines.push(o.q + ' := ' + inst + '.Q;');
         } else if (o.f === 'MOVE') lines.push(cond(P('OUT', '???') + ' := ' + P('IN', '0') + ';'));
         else if (o.f === 'CALL') {
           const pj = atBuildProj || atProj, blk = pj && pj.blocks.find((b) => b.name === o.b), args = [];
           if (blk) blk.iface.forEach((d) => { const v2 = o.p[d.n]; if (!v2) return; if (d.s === 'OUT') args.push(d.n + ' => ' + v2); else if (d.s === 'IN' || d.s === 'INOUT') args.push(d.n + ' := ' + v2); });
           const who = blk && blk.kind === 'FB' ? inst : (o.b || '???');
           lines.push(cond(who + '(' + args.join(', ') + ');'));
-        } else { const sym = { ADD: '+', SUB: '-', MUL: '*', DIV: '/', MOD: 'MOD' }[o.f]; lines.push(cond(P('OUT', '???') + ' := ' + P('IN1', '0') + ' ' + sym + ' ' + P('IN2', '0') + ';')); }
+        } else if (o.f === 'CALC') lines.push(cond(P('OUT', '???') + ' := ' + P('EXPR', '0') + ';'));
+        else { const sym = { ADD: '+', SUB: '-', MUL: '*', DIV: '/', MOD: 'MOD' }[o.f]; lines.push(cond(P('OUT', '???') + ' := ' + P('IN1', '0') + ' ' + sym + ' ' + P('IN2', '0') + ';')); }
       }
     });
     if (!nt.o.length) lines.push('// (réseau sans sortie)');
@@ -4317,7 +4327,7 @@
         const n = ('_' + b.name).slice(0, 18) + '_F' + k; autoG.push({ n, t: kind === 'p' ? 'R_TRIG' : 'F_TRIG' }); return n;
       } };
       const nets = b.nets.map((nt, k) => atNetScl(nt, k, ctx));
-      bodies.set(b, { nets, autoS });
+      bodies.set(b, { nets, autoS, autoT: ctx.rlo ? [{ n: '_RLO', t: 'BOOL' }] : [] });
     });
     if (proj.head) proj.head.split('\n').forEach((l) => L.push(l));
     if (proj.tags.length || autoG.length) {
@@ -4343,7 +4353,7 @@
       const gen = bodies.get(b), autoS = gen ? gen.autoS : [];
       info.decl0 = L.length + 1;
       AT_SECS.forEach(([s, kwd]) => {
-        const list = b.iface.filter((d) => d.s === s), extra = s === 'STAT' ? autoS : [];
+        const list = b.iface.filter((d) => d.s === s), extra = s === 'STAT' ? autoS : s === 'TEMP' && gen ? gen.autoT : [];
         if (!list.length && !extra.length) return;
         L.push(kwd); list.forEach((d) => L.push(decl(d))); extra.forEach((d) => L.push('  ' + d.n + ' : ' + d.t + '; // @auto')); L.push('END_VAR');
       });
@@ -4375,6 +4385,227 @@
     return null;
   }
   let atProj = null;
+
+  // ---------- SCL → réseaux (pour passer un bloc SCL en LAD ou FBD) ----------
+  // Une instruction devient un réseau. Ce qui n'a pas d'équivalent simple en schéma est refusé, avec la ligne et la raison.
+  // types : nom → 'BOOL' | 'INT' | type d'instance (TON, CTU, nom de FB...) ; blocks : FC/FB du projet
+  function atSclToNets(body, types, proj) {
+    const T = [], cmts = []; let i = 0, line = 1; const n = body.length;
+    while (i < n) {
+      const ch = body[i];
+      if (ch === '\n') { line++; i++; continue; }
+      if (/\s/.test(ch)) { i++; continue; }
+      if (ch === '/' && body[i + 1] === '/') { const e = body.indexOf('\n', i); const t = body.slice(i + 2, e < 0 ? n : e).trim(); cmts.push({ line, t }); i = e < 0 ? n : e; continue; }
+      if (ch === '(' && body[i + 1] === '*') { const e = body.indexOf('*)', i + 2); const t = body.slice(i + 2, e < 0 ? n : e); line += (t.match(/\n/g) || []).length; i = e < 0 ? n : e + 2; continue; }
+      let m;
+      const rest = body.slice(i);
+      if ((m = /^(T#[0-9]+(?:MS|S)|16#[0-9A-F_]+|2#[01_]+|[0-9]+)/i.exec(rest))) { T.push({ t: 'v', v: m[1].toUpperCase().replace(/_/g, ''), line }); i += m[1].length; continue; }
+      if ((m = /^([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.(?:%[Xx][0-9]+|[A-Za-z_][A-Za-z0-9_]*))*)/.exec(rest))) {
+        const raw = m[1].toUpperCase(), w = raw.replace(/[#"]/g, '');
+        T.push(['IF', 'THEN', 'ELSIF', 'ELSE', 'END_IF', 'AND', 'OR', 'XOR', 'NOT', 'MOD', 'TRUE', 'FALSE'].indexOf(w) >= 0 ? { t: 'k', v: w, line } : { t: 'n', v: raw, line });
+        i += m[1].length; continue;
+      }
+      if ((m = /^(:=|=>|<>|<=|>=|[<>=();,+\-*/&])/.exec(rest))) { T.push({ t: 'o', v: m[1] === '&' ? 'AND' : m[1], line }); if (m[1] === '&') T[T.length - 1].t = 'k'; i += m[1].length; continue; }
+      return { bad: [{ line, why: 'caractère « ' + ch + ' » non reconnu' }] };
+    }
+    let p = 0;
+    const pk = () => T[p] || { t: 'eof', v: '', line };
+    const is = (t, v) => pk().t === t && pk().v === v;
+    class Fail { constructor(why) { this.why = why; } }
+    const need = (t, v) => { if (!is(t, v)) throw new Fail('« ' + v + ' » attendu'); p++; };
+    const bare = (x) => x.replace(/[#"]/g, '').split('.')[0];
+    const typeOf = (x) => {
+      const u = x.replace(/[#"]/g, ''), parts = u.split('.');
+      if (parts.length > 1) { const last = parts[parts.length - 1]; if (/^%X/.test(last) || last === 'Q') return 'BOOL'; if (last === 'ET' || last === 'CV') return 'INT'; }
+      return types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');
+    };
+    const neg = (list) => {
+      // NOT d'une série → OU des négations ; NOT d'un OU → série des négations (De Morgan)
+      if (list.length === 1) {
+        const e = list[0];
+        if (e.k === 'no') return [{ k: 'nc', v: e.v }];
+        if (e.k === 'nc') return [{ k: 'no', v: e.v }];
+        if (e.k === 'cmp') return [{ k: 'cmp', op: { '==': '<>', '<>': '==', '<': '>=', '<=': '>', '>': '<=', '>=': '<' }[e.op], a: e.a, b: e.b }];
+        if (e.k === 'par') return e.br.map(neg).reduce((a2, b2) => a2.concat(b2), []);
+        throw new Fail('front ou NOT impossible à inverser');
+      }
+      if (!list.length) throw new Fail('NOT TRUE n\'a pas d\'équivalent en schéma');
+      return [{ k: 'par', br: list.map((e) => neg([e])) }];
+    };
+    const opnd = () => {
+      const t = pk();
+      if (t.t === 'n' || t.t === 'v') { p++; const v = atOpnd(t.v); if (!v) throw new Fail('opérande « ' + t.v + ' » non reconnu'); return v; }
+      if (is('o', '-') && T[p + 1] && T[p + 1].t === 'v') { p += 2; return '-' + T[p - 1].v; }
+      throw new Fail('opérande attendu');
+    };
+    const CMPO = { '=': '==', '<>': '<>', '<': '<', '<=': '<=', '>': '>', '>=': '>=' };
+    function prim() {
+      if (is('o', '(')) { p++; const r = orx(); need('o', ')'); return r; }
+      if (is('k', 'TRUE')) { p++; return []; }
+      if (is('k', 'FALSE')) throw new Fail('FALSE seul n\'a pas d\'équivalent en schéma');
+      const a = opnd();
+      if (pk().t === 'o' && CMPO[pk().v]) { const op = CMPO[pk().v]; p++; const b = opnd(); if (pk().t === 'o' && '+-*/'.indexOf(pk().v) >= 0) throw new Fail('calcul dans une comparaison : faites le calcul dans un réseau à part'); return [{ k: 'cmp', op, a, b }]; }
+      if (pk().t === 'o' && '+-*/'.indexOf(pk().v) >= 0) throw new Fail('calcul dans une condition');
+      if (typeOf(a) !== 'BOOL' && !/^TRUE|FALSE$/.test(a)) throw new Fail('« ' + a + ' » est un nombre : comparez-le (= 0, > 5...)');
+      return [{ k: 'no', v: a }];
+    }
+    function una() { if (is('k', 'NOT')) { p++; return neg(una()); } return prim(); }
+    function andx() { let s2 = una(); while (is('k', 'AND')) { p++; s2 = s2.concat(una()); } return s2; }
+    function orx() {
+      const br = [andx()];
+      while (is('k', 'OR')) { p++; br.push(andx()); }
+      if (is('k', 'XOR')) throw new Fail('XOR n\'a pas d\'équivalent simple en schéma');
+      if (br.length === 1) return br[0];
+      if (br.some((b2) => !b2.length)) return [];
+      return [{ k: 'par', br }];
+    }
+    // Calcul entier simple → boîte MOVE / ADD / SUB / MUL / DIV / MOD
+    function intBox(dst) {
+      const a = opnd();
+      if (is('o', ';')) return { k: 'box', f: 'MOVE', i: '', p: { IN: a, OUT: dst }, q: '' };
+      const op = pk().v, f = { '+': 'ADD', '-': 'SUB', '*': 'MUL', '/': 'DIV', MOD: 'MOD' }[op];
+      if (!f) throw new Fail('calcul non reconnu');
+      p++; const b = opnd();
+      if (!is('o', ';')) throw new Fail('calcul à plusieurs opérations : découpez-le (une opération par réseau)');
+      return { k: 'box', f, i: '', p: { IN1: a, IN2: b, OUT: dst }, q: '' };
+    }
+    // Une affectation dans un IF (ou seule) → sortie
+    function assignOut(inIf) {
+      const dst = opnd(); need('o', ':=');
+      const ty = typeOf(dst);
+      if (ty === 'BOOL') {
+        if (inIf) {
+          if (is('k', 'TRUE') || is('k', 'FALSE')) { const set = pk().v === 'TRUE'; p++; need('o', ';'); return { out: { k: set ? 'set' : 'reset', v: dst } }; }
+          throw new Fail('dans un IF, une variable BOOL ne peut que passer à TRUE (S) ou FALSE (R)');
+        }
+        const s2 = orx(); need('o', ';');
+        return { rlo: s2, out: { k: 'coil', v: dst } };
+      }
+      if (ty !== 'INT' && ty !== 'DINT' && ty !== 'TIME') throw new Fail('« ' + dst + ' » ne s\'affecte pas directement');
+      const box = intBox(dst); need('o', ';'); return { out: box };
+    }
+    function callOut() {
+      const nm = opnd(), base = bare(nm), ty = types[base] || '';
+      need('o', '(');
+      const args = {};
+      while (!is('o', ')')) {
+        const k = pk(); if (k.t !== 'n') throw new Fail('paramètre attendu'); p++;
+        const dir = pk().v; if (dir !== ':=' && dir !== '=>') throw new Fail('« := » ou « => » attendu');
+        p++;
+        if (dir === ':=' && ['IN', 'CU', 'CD', 'CLK'].indexOf(k.v) >= 0) args[k.v] = { rlo: orx() };
+        else args[k.v.replace(/[#"]/g, '')] = { v: opnd() };
+        if (is('o', ',')) p++; else break;
+      }
+      need('o', ')'); need('o', ';');
+      const timer = ['TON', 'TOF', 'TP'].indexOf(ty) >= 0, cnt = ty === 'CTU' || ty === 'CTD', edge = ty === 'R_TRIG' || ty === 'F_TRIG';
+      if (timer || cnt || edge) {
+        const main = timer ? 'IN' : edge ? 'CLK' : ty === 'CTU' ? 'CU' : 'CD';
+        if (!args[main]) throw new Fail(ty + ' sans ' + main);
+        const o = { k: 'box', f: ty, i: nm, p: {}, q: '' };
+        Object.keys(args).forEach((k) => { if (k !== main) { if (!args[k].v) throw new Fail(k + ' doit être une variable ou une valeur'); o.p[k] = args[k].v; } });
+        return { rlo: args[main].rlo, out: o };
+      }
+      const blk = proj.blocks.find((b) => b.name === base) || proj.blocks.find((b) => b.name === ty);
+      if (!blk) throw new Fail('« ' + nm + ' » : appel non reconnu');
+      const o = { k: 'box', f: 'CALL', b: blk.name, i: blk.kind === 'FB' ? nm : '', p: {}, q: '' };
+      Object.keys(args).forEach((k) => { if (!args[k].v) throw new Fail('paramètre ' + k + ' : une variable ou une valeur seulement'); o.p[k] = args[k].v; });
+      return { rlo: [], out: o };
+    }
+    // Noms lus par une condition, et noms écrits par un réseau (pour vérifier que l'ordre des réseaux garde le sens du SCL)
+    const namesIn = (list, out2) => { list.forEach((e) => { if (e.k === 'par') e.br.forEach((b2) => namesIn(b2, out2)); else [e.v, e.a, e.b].forEach((x) => { if (x) out2.add(bare(x)); }); }); return out2; };
+    const writes = (nt) => { const w = new Set(); nt.o.forEach((o) => { if (o.v) w.add(bare(o.v)); if (o.q) w.add(bare(o.q)); if (o.i) w.add(bare(o.i)); if (o.p) Object.keys(o.p).forEach((k) => { if (['OUT', 'ET', 'CV'].indexOf(k) >= 0 || o.f === 'CALL') w.add(bare(o.p[k])); }); }); return w; };
+    const nets = [], bad = [];
+    let lastLine = 0, title = '';
+    // Ajoute un réseau ; terms : conditions figées [{ elems, at }] (at = nombre de réseaux quand le SCL les évalue)
+    function emit(terms, own, outs) {
+      const k = nets.length;
+      terms.forEach((t) => {
+        const used = namesIn(t.elems, new Set());
+        for (let j = t.at; j < k; j++) { for (const w of writes(nets[j])) if (used.has(w)) throw new Fail('« ' + w + ' » est modifié plus haut dans ce IF et sert aussi de condition : à garder en SCL'); }
+      });
+      nets.push({ t: title, c: '', s: terms.reduce((a2, t) => a2.concat(t.elems), []).concat(own || []), o: outs });
+      title = '';
+    }
+    // Instructions d'une branche (corps d'un IF, ou le bloc entier) jusqu'à un des mots de fin
+    function stmts(terms, enders) {
+      let group = null; // sorties simples consécutives sous la même condition : un seul réseau
+      const flush = () => { if (group && group.length) emit(terms, [], group); group = null; };
+      while (pk().t !== 'eof' && !enders.some((e) => is('k', e))) {
+        if (is('o', ';')) { p++; continue; }
+        if (!terms.length && !group) { const l0 = pk().line; title = atTxt(cmts.filter((x) => x.line > lastLine && x.line <= l0).map((x) => x.t).join(' ') || (cmts.find((x) => x.line === l0) || {}).t || '', 80); }
+        if (is('k', 'IF')) {
+          flush(); p++;
+          const at = nets.length, prev = [];
+          for (;;) {
+            const c = orx(); need('k', 'THEN');
+            if (!c.length) throw new Fail('IF TRUE n\'a pas d\'équivalent en schéma');
+            stmts(terms.concat(prev.map((e) => ({ elems: e, at })), [{ elems: c, at }]), ['ELSIF', 'ELSE', 'END_IF']);
+            prev.push(neg(c));
+            if (is('k', 'ELSIF')) { p++; continue; }
+            if (is('k', 'ELSE')) { p++; stmts(terms.concat(prev.map((e) => ({ elems: e, at }))), ['END_IF']); }
+            need('k', 'END_IF'); if (is('o', ';')) p++;
+            break;
+          }
+          continue;
+        }
+        if (pk().t !== 'n') throw new Fail('instruction non reconnue');
+        if (T[p + 1] && T[p + 1].v === '(') {
+          const r = callOut();
+          if (r.out.f !== 'CALL') { if (terms.length) throw new Fail('temporisation, compteur ou front appelé dans un IF : l\'appel serait sauté quand la condition est fausse'); flush(); emit([], r.rlo, [r.out]); }
+          else (group = group || []).push(r.out);
+          continue;
+        }
+        // Affectation
+        const save = p, dst = opnd(); need('o', ':='); const ty = typeOf(dst);
+        if (ty === 'BOOL') {
+          if (is('k', 'TRUE') || is('k', 'FALSE')) { const set = pk().v === 'TRUE'; p++; need('o', ';'); (group = group || []).push({ k: set ? 'set' : 'reset', v: dst }); continue; }
+          const e = orx(); need('o', ';'); flush();
+          if (!terms.length) { emit([], e, [{ k: 'coil', v: dst }]); continue; }
+          // Dans un IF : mise à 1 si l'expression est vraie, à 0 sinon (deux réseaux)
+          if (!e.length) { emit(terms, [], [{ k: 'set', v: dst }]); continue; }
+          if (namesIn(e, new Set()).has(bare(dst))) throw new Fail('« ' + dst + ' » dépend de lui-même dans un IF (exemple : x := NOT x) : à garder en SCL');
+          const at = nets.length;
+          emit(terms, e, [{ k: 'set', v: dst }]);
+          emit(terms.concat([{ elems: e, at }]).slice(0, -1), neg(e), [{ k: 'reset', v: dst }]);
+          continue;
+        }
+        p = save; opnd(); need('o', ':=');
+        if (ty !== 'INT' && ty !== 'DINT' && ty !== 'TIME') throw new Fail('« ' + dst + ' » ne s\'affecte pas directement');
+        // Calcul : MOVE, une opération (ADD...), sinon CALCULATE
+        const e0 = p; let box = null;
+        try { box = intBox(dst); } catch (x) { if (!(x instanceof Fail)) throw x; box = null; }
+        if (!box || !is('o', ';')) {
+          p = e0; const parts = [];
+          while (pk().t !== 'eof' && !is('o', ';')) { const t = pk(); if (t.t === 'k' && t.v !== 'MOD') throw new Fail('calcul non reconnu'); parts.push(t.v); p++; }
+          const ex = atExpr(parts.join(' ').replace(/\( /g, '(').replace(/ \)/g, ')'));
+          if (!ex) throw new Fail('calcul non reconnu');
+          box = { k: 'box', f: 'CALC', i: '', p: { EXPR: ex, OUT: dst }, q: '' };
+        }
+        need('o', ';');
+        (group = group || []).push(box);
+      }
+      flush();
+    }
+    // Chaque instruction du bloc est convertie à part : une erreur ne cache pas les suivantes
+    while (p < T.length) {
+      const l0 = pk().line, n0 = nets.length, sv = p;
+      // Limites de l'instruction (ou du IF complet)
+      let depth = 0, e = p;
+      while (e < T.length) { const t = T[e++]; if (t.v === 'IF') depth++; if (t.v === 'END_IF') { depth--; if (depth <= 0) { if (T[e] && T[e].v === ';') e++; break; } } if (t.v === ';' && depth <= 0) break; }
+      const tail = T.splice(e);
+      try {
+        p = sv; stmts([], []);
+      } catch (x) {
+        if (!(x instanceof Fail)) { T.push(...tail); throw x; }
+        nets.length = n0;
+        bad.push({ line: l0, why: x.why });
+      }
+      T.push(...tail);
+      p = e;
+      lastLine = T[p - 1] ? T[p - 1].line : l0;
+    }
+    return bad.length ? { bad } : { nets: atCleanNets(nets) };
+  }
   // ---------- Atelier : éditeur de réseaux, en schéma à contacts (LAD) ou en logigramme (FBD) ----------
   // Le même modèle sert aux deux langages : un réseau est une suite d'éléments en série (avec des branches
   // parallèles) qui commande une ou plusieurs sorties. On sélectionne un élément, puis on choisit une instruction :
@@ -4507,7 +4738,7 @@
     atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
     atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
     atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
-    const title = o.f === 'CALL' ? (o.b || '???') : o.f;
+    const title = o.f === 'CALL' ? (o.b || '???') : o.f === 'CALC' ? 'CALCULATE' : o.f;
     atSv('text', { x: bx + bw / 2, y: wy - 24, class: 'opnd mid' + ((o.f === 'CALL' && !o.b) || (spec.inst && !o.i) ? ' miss' : '') }, ge, spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB') ? (o.i || '<instance>') : '');
     atSv('text', { x: bx + bw / 2, y: wy - 3, class: 'op mid' }, ge, title);
     atSv('text', { x: bx + 6, y: wy + 19, class: 'pin' }, ge, spec.inst ? (o.f === 'CTU' ? 'CU' : o.f === 'CTD' ? 'CD' : 'IN') : 'EN');
@@ -4682,7 +4913,8 @@
     ['CTU', 'CTU Compteur', 'CTU Compteur', 'Compteurs'], ['CTD', 'CTD Décompteur', 'CTD Décompteur', 'Compteurs'],
     ['cmp', 'CMP Comparaison', 'CMP Comparaison', 'Comparaison'], ['MOVE', 'MOVE Copier', 'MOVE Copier', 'Transfert'],
     ['ADD', 'ADD Addition', 'ADD Addition', 'Calcul'], ['SUB', 'SUB Soustraction', 'SUB Soustraction', 'Calcul'], ['MUL', 'MUL Multiplication', 'MUL Multiplication', 'Calcul'],
-    ['DIV', 'DIV Division', 'DIV Division', 'Calcul'], ['MOD', 'MOD Reste', 'MOD Reste', 'Calcul'],
+    ['DIV', 'DIV Division', 'DIV Division', 'Calcul'], ['MOD', 'MOD Reste', 'MOD Reste', 'Calcul'], ['CALC', 'CALCULATE Calcul libre', 'CALCULATE Calcul libre', 'Calcul'],
+    ['R_TRIG', 'R_TRIG Front montant', 'R_TRIG Front montant', 'Fronts (boîtes)'], ['F_TRIG', 'F_TRIG Front descendant', 'F_TRIG Front descendant', 'Fronts (boîtes)'],
   ];
   // Nom libre : préfixe + numéro, absent des E/S, de la table des variables, des interfaces et des blocs
   function atFreeName(prefix) {
@@ -4725,7 +4957,7 @@
         o = { k: 'box', f: 'CALL', b: nm, i: tb.kind === 'FB' ? atNewInstance(b, nm.slice(0, 16) + '_I', nm) : '', p: {}, q: '' };
       } else {
         const spec = AT_BOX[id];
-        o = { k: 'box', f: id, i: spec.inst ? atNewInstance(b, spec.inst === 'CTU' || spec.inst === 'CTD' ? 'C' : 'T', spec.inst) : '', p: {}, q: '' };
+        o = { k: 'box', f: id, i: spec.inst ? atNewInstance(b, spec.inst === 'CTU' || spec.inst === 'CTD' ? 'C' : spec.inst === 'R_TRIG' || spec.inst === 'F_TRIG' ? 'FR' : 'T', spec.inst) : '', p: {}, q: '' };
         if (spec.inst && ['TON', 'TOF', 'TP'].indexOf(id) >= 0) o.p.PT = 'T#1S';
         if (spec.inst && (id === 'CTU' || id === 'CTD')) o.p.PV = '5';
       }
@@ -4754,7 +4986,7 @@
     else {
       inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 60; inp.setAttribute('list', 'atNames'); inp.spellcheck = false; inp.autocapitalize = 'characters';
       if (opts && opts.ph) inp.placeholder = opts.ph;
-      const go = () => { const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; const c = atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };
+      const go = () => { const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; const c = opts && opts.expr ? atExpr(v) : atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };
       inp.addEventListener('change', go); inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
     }
     wrap.appendChild(inp); return wrap;
@@ -4785,7 +5017,7 @@
         bar.appendChild(mk('strong', null, o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : o.f));
         if (spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB')) bar.appendChild(atField('Instance', o.i, set((v) => { o.i = v; }), { ph: 'T1' }));
         const params = o.f === 'CALL' ? atCallParams(o).map((d) => d.n) : spec.ins.concat(spec.outs);
-        params.forEach((n2) => bar.appendChild(atField(n2, o.p[n2], set((v) => { if (v) o.p[n2] = v; else delete o.p[n2]; }), { ph: n2 === 'PT' ? 'T#2S' : '' })));
+        params.forEach((n2) => bar.appendChild(atField(n2 === 'EXPR' ? 'Calcul' : n2, o.p[n2], set((v) => { if (v) o.p[n2] = v; else delete o.p[n2]; }), { ph: n2 === 'PT' ? 'T#2S' : n2 === 'EXPR' ? '(A + B) * 100 / C' : '', expr: n2 === 'EXPR' })));
         if (spec.q) bar.appendChild(atField('Q →', o.q, set((v) => { o.q = v; }), { ph: 'bobine sur Q' }));
       }
     } else {
@@ -5165,8 +5397,21 @@
     if (v === b.lang) return;
     if (b.lang !== 'SCL' && v !== 'SCL') { atSnap(); b.lang = v; atCommit(); atRender(true); return; }
     if (b.lang === 'SCL') {
-      if ((b.body || '').replace(/\/\/.*$/gm, '').trim()) { atInfo('Un bloc SCL qui contient du code ne se convertit pas en ' + v + ' : créez un nouveau bloc ' + v + ', ou videz celui-ci.', 'err'); sel.value = b.lang; return; }
-      atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return;
+      if (!(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, '').trim()) { atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return; }
+      // Conversion : une instruction devient un réseau ; refusée (sans rien changer) si une ligne n'a pas d'équivalent en schéma
+      const types = {};
+      IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
+      atProj.tags.forEach((d) => { types[d.n] = d.t; });
+      b.iface.forEach((d) => { types[d.n] = d.t; });
+      const r = atSclToNets(b.body, types, atProj);
+      if (r.bad) {
+        if (sel) sel.value = b.lang;
+        atInfo('Conversion en ' + v + ' impossible : ' + r.bad.length + ' instruction' + (r.bad.length > 1 ? 's' : '') + ' sans équivalent en schéma. Le bloc reste en SCL, rien n\'a changé.', 'err');
+        r.bad.slice(0, 6).reverse().forEach((x) => atInfo(atBlockLabel(b, atCur) + ', ligne ' + x.line + ' : ' + x.why, 'err', { block: atCur, line: x.line }));
+        return;
+      }
+      atSnap(); b.lang = v; b.nets = r.nets.length ? r.nets : [atNewNet()]; b.body = ''; atSel = null;
+      atCommit(); atInfo('Bloc ' + b.name + ' converti en ' + v + ' : ' + r.nets.length + ' réseau' + (r.nets.length > 1 ? 'x' : '') + ' (Annuler pour revenir au SCL).', 'ok'); atRender(true); return;
     }
     // LAD/FBD → SCL : le code produit devient le texte du bloc (sans retour possible, sauf « Annuler »)
     atSnap();
@@ -5405,7 +5650,15 @@
   }
   $('atOpen').addEventListener('click', atOpenUI);
   $('atOpen2').addEventListener('click', atOpenUI);
-  $('atOpen3').addEventListener('click', atOpenUI);
+  // Depuis l'onglet Ladder : Main s'ouvre directement en LAD (converti s'il est en SCL)
+  $('atOpen3').addEventListener('click', () => {
+    atOpenUI();
+    const k = atProj.blocks.findIndex((x) => x.kind === 'OB');
+    if (k < 0) return;
+    atView = 'block'; atCur = k; atSel = null;
+    if (atProj.blocks[k].lang === 'SCL') atSetLang(atProj.blocks[k], 'LAD', null);
+    atRender(true);
+  });
   $('atClose').addEventListener('click', atClose);
   $('atCompile').addEventListener('click', atCompile);
   $('atLoad').addEventListener('click', atLoad);
