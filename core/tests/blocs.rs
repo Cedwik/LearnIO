@@ -172,3 +172,29 @@ M1 := cell.m.run;
     assert!(t2.contains("\"LearnIO_Donnees\".MARCHE := TRUE"), "{}", t2);
     assert!(t2.contains("#TEMPO(IN := #GO, PT := T#30ms);"), "{}", t2);
 }
+
+#[test]
+fn adresses_absolues() {
+    let io = io();
+    let src = "VAR\n  marche AT %M2.1 : BOOL;\n  compte AT %MW10 : INT;\nEND_VAR\nIF %I0.0 THEN %M2.1 := TRUE; END_IF;\n%MW10 := %MW10 + 1;\n%Q0.0 := marche;\n";
+    let p = compile(src, &io).unwrap();
+    let mut mem = vec![Slot::default(); p.vars.len()];
+    let first_in = io.iter().position(|d| d.1 && !d.2).unwrap();
+    let first_out = io.iter().position(|d| !d.1 && !d.2).unwrap();
+    mem[first_in].b = true;
+    p.scan(&mut mem, 10).unwrap();
+    assert!(mem[var(&p, "MARCHE")].b && mem[first_out].b, "%I0.0 → %M2.1 → %Q0.0");
+    assert_eq!(mem[var(&p, "COMPTE")].i, 1);
+    let e = |s: &str| compile(s, &io).unwrap_err();
+    assert!(e("M1 := %M9.9;").contains("bit"));
+    assert!(e("M1 := %M3.0;").contains("aucune variable"));
+    assert!(e("VAR a AT %M1.0 : INT; END_VAR").contains("mot"));
+    assert!(e("VAR a AT %M1.0 : BOOL; b AT %M1.0 : BOOL; END_VAR").contains("déjà"));
+    assert!(e("VAR a AT %Q0.0 : BOOL; END_VAR").contains("usine"));
+    assert!(e("VAR a AT %M1.0 : BOOL; END_VAR %I0.0 := TRUE;").contains("entrée"));
+    // Export TIA : les adresses deviennent les noms
+    let mut w = World::new();
+    w.load(src).unwrap();
+    let t = w.export_scl(src).unwrap();
+    assert!(t.contains("#MARCHE := TRUE"), "{}", t);
+}

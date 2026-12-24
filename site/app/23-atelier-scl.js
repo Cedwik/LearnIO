@@ -15,6 +15,7 @@
         const ch = ln[i];
         if (ch === '/' && ln[i + 1] === '/') { push(ln.slice(i), 'c-cmt'); i = ln.length; break; }
         if (ch === '(' && ln[i + 1] === '*') { const e = ln.indexOf('*)', i + 2); const j = e < 0 ? ln.length : e + 2; push(ln.slice(i, j), 'c-cmt'); i = j; continue; }
+        if (ch === '%' && /^%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7])/.test(ln.slice(i))) { const m2 = /^%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7])/.exec(ln.slice(i))[0]; push(m2, 'c-glob'); i += m2.length; continue; }
         if (/[0-9]/.test(ch) || (ch === 'T' && ln[i + 1] === '#')) { let j = i + 1; while (j < ln.length && /[A-Za-z0-9_#]/.test(ln[j])) j++; push(ln.slice(i, j), 'c-num'); i = j; continue; }
         if (/[A-Za-z_#"]/.test(ch)) {
           let j = i + 1; while (j < ln.length && /[A-Za-z0-9_"]/.test(ln[j])) j++;

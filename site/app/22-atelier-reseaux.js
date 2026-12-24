@@ -101,6 +101,7 @@
         if (e.k !== 'not') atSv('text', { x: cx + LCW / 2, y: y + 15, class: 'opnd mid' + (e.v ? '' : ' miss') }, ge, e.v || '<??.?>');
         if (live && e.k !== 'not') { const v = live.val(e.v); if (v != null && !(v === 0 || v === 1)) atSv('text', { x: cx + LCW / 2, y: wy + 30, class: 'lv mid' }, ge, String(v)); }
       }
+      atTip(ge, e.k === 'cmp' ? [e.a, e.b] : [e.v]);
       ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
       cx += LCW;
     });
@@ -121,6 +122,7 @@
       const t = { coil: '', ncoil: '/', set: 'S', reset: 'R' }[o.k];
       if (t) atSv('text', { x: x + 52, y: wy + 5, class: 'op mid' }, ge, t);
       atSv('text', { x: x + 52, y: y + 15, class: 'opnd mid' + (o.v ? '' : ' miss') }, ge, o.v || '<??.?>');
+      atTip(ge, [o.v]);
       if (live) { const v = live.val(o.v); atSv('circle', { cx: x + 90, cy: wy, r: 4, class: 'lamp' + (v ? ' on' : '') }, ge); }
       return 1;
     }
@@ -417,4 +419,11 @@
       bar.appendChild(del); return;
     }
     bar.appendChild(del);
+  }
+
+  // Bulle au survol : le nom et l'adresse de chaque opérande (comme l'affichage symbole + adresse de TIA)
+  function atTip(g, ops) {
+    const A = atAddrs(atProj), parts = [];
+    ops.filter(Boolean).forEach((v) => { const u = String(v).replace(/[#"]/g, ''); if (A.byAddr[v]) parts.push(v + ' = ' + A.byAddr[v]); else if (A.byName[u]) parts.push(u + ' = ' + A.byName[u]); });
+    if (parts.length) atSv('title', null, g, parts.join('\n'));
   }

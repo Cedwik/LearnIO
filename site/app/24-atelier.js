@@ -292,7 +292,7 @@
         const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
         nm.addEventListener('change', () => {
           const v = nm.value.trim().toUpperCase(); if (v === d.n) return;
-          if (!atOkName(v) || b.iface.some((x) => x.n === v) || IO.some((x) => x.name === v)) { atInfo('« ' + v + ' » : nom invalide ou déjà pris dans ce bloc.', 'err'); nm.value = d.n; return; }
+          if (!atOkName(v) || b.iface.some((x) => x.n === v) || IO.some((x) => x.name === v)) { atInfo(atLooksAddr(v) ? '« ' + v + ' » est une adresse : les variables d\'un bloc n\'ont pas d\'adresse, donnez-leur un nom (exemple : MARCHE).' : '« ' + v + ' » : nom invalide ou déjà pris dans ce bloc.', 'err'); nm.value = d.n; return; }
           atSnap(); const old = d.n; d.n = v;
           if (b.lang === 'SCL') { const [ok, t] = renameInProgram([[old, v]], b.body || ''); if (ok) b.body = t; } else atRenameNets({ blocks: [b] }, [[old, v]]);
           // Les boîtes d'appel de ce bloc suivent le nouveau nom de paramètre
@@ -381,7 +381,7 @@
   // Table des variables API : entrées/sorties de la scène (lecture) et mémentos, instances...
   function atTagsRender(H, B) {
     H.appendChild(mk('h2', null, 'Variables API'));
-    H.appendChild(mk('p', 'sub', 'Les entrées et sorties viennent de l\'usine (renommez les pièces en mode Édition). Les autres variables sont globales : tous les blocs peuvent les lire et les écrire.'));
+    H.appendChild(mk('p', 'sub', 'Les entrées et sorties viennent de l\'usine (renommez les pièces en mode Édition). Les autres variables sont globales : tous les blocs peuvent les lire et les écrire. Dans le code, on écrit le nom ou l\'adresse (%I0.0, %M2.1, %MW10). Différence avec un vrai automate : une adresse ne désigne qu\'une variable (%MW2 et %M2.0 ne partagent pas la même mémoire).'));
     const tbl = mk('div', 'at-table');
     const hd = mk('div', 'at-sec'); hd.appendChild(mk('strong', null, 'Entrées et sorties de l\'usine')); tbl.appendChild(hd);
     let bi = 0, bq = 0, wi = 0, wq = 0;
@@ -394,22 +394,40 @@
       r.appendChild(cm); tbl.appendChild(r);
     });
     const hd2 = mk('div', 'at-sec'); hd2.appendChild(mk('strong', null, 'Variables globales (mémentos, temporisations, instances)'));
+    const auto = mk('button', 'mini', 'Adresses automatiques'); auto.title = 'Donne une adresse %M ou %MW à chaque variable BOOL ou INT qui n\'en a pas';
+    auto.addEventListener('click', () => { atSnap(); let n2 = 0; atProj.tags.forEach((d) => { if (!d.a && ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) >= 0) { d.a = atFreeAddr(atProj, d.t); n2++; } }); atCommit(); atInfo(n2 + ' adresse' + (n2 > 1 ? 's' : '') + ' donnée' + (n2 > 1 ? 's' : '') + '.', 'ok'); atRender(true); });
     const add = mk('button', 'mini', '＋'); add.title = 'Ajouter une variable';
-    add.addEventListener('click', () => { atSnap(); atProj.tags.push({ n: atFreeName('M'), t: 'BOOL', c: '' }); atCommit(); atRender(true); });
-    hd2.appendChild(add); tbl.appendChild(hd2);
+    add.addEventListener('click', () => { atSnap(); atProj.tags.push({ n: atFreeName('VAR_'), t: 'BOOL', c: '', a: atFreeAddr(atProj, 'BOOL') }); atCommit(); atRender(true); });
+    hd2.append(add, auto); tbl.appendChild(hd2);
+    const cols = mk('div', 'at-row tag at-cols'); ['Nom', 'Type', 'Adresse', 'Commentaire', ''].forEach((t) => cols.appendChild(mk('span', 'sub', t))); tbl.appendChild(cols);
     const fbs = atProj.blocks.filter((x) => x.kind === 'FB').map((x) => x.name);
     atProj.tags.forEach((d, j) => {
       const r = mk('div', 'at-row' + (j % 2 ? ' alt' : ''));
       const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
-      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo('« ' + v + ' » : nom invalide.', 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
+      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo(atBadName(v), 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
       const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
       AT_BASE.concat(fbs).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
       if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
-      ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; atCommit(); atRender(true); });
+      ty.value = d.t; ty.addEventListener('change', () => {
+        atSnap(); const was = d.t; d.t = ty.value;
+        // L'adresse suit le type : bit pour un BOOL, mot pour un INT, rien pour une temporisation ou une instance
+        const okBit = d.t === 'BOOL', okWord = ['INT', 'DINT', 'TIME'].indexOf(d.t) >= 0;
+        if (!(okBit && /\./.test(d.a || '')) && !(okWord && /^%MW/.test(d.a || ''))) d.a = (okBit || okWord) && (d.a || was) ? atFreeAddr(atProj, d.t) : '';
+        atCommit(); atRender(true);
+      });
+      const ad = mk('input', 'mono'); ad.value = d.a || ''; ad.maxLength = 10; ad.placeholder = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) >= 0 ? 'aucune' : '—'; ad.setAttribute('aria-label', 'Adresse de ' + d.n);
+      ad.disabled = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) < 0;
+      ad.addEventListener('change', () => {
+        let v = ad.value.trim().toUpperCase(); if (v && v[0] !== '%') v = '%' + v;
+        if (v && !AT_ADDR.test(v)) { atInfo('« ' + v + ' » : adresse invalide. Un BOOL prend un bit (%M2.1), un INT un mot (%MW10).', 'err'); ad.value = d.a || ''; return; }
+        if (v && /^%[IQ]/.test(v)) { atInfo(v + ' est une adresse d\'entrée ou de sortie de l\'usine : utilisez une adresse %M (mémento).', 'err'); ad.value = d.a || ''; return; }
+        if (v && atProj.tags.some((x) => x !== d && x.a === v)) { atInfo('L\'adresse ' + v + ' est déjà utilisée par ' + atProj.tags.find((x) => x !== d && x.a === v).n + '.', 'err'); ad.value = d.a || ''; return; }
+        atSnap(); d.a = v; atCommit(); atRender(true);
+      });
       const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + d.n);
       cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); if (d.c) comments[d.n] = d.c; else delete comments[d.n]; store.set(K_CMT, JSON.stringify(comments)); atCommit(); });
       const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); atProj.tags.splice(j, 1); atCommit(); atRender(true); });
-      r.append(nm, ty, cm, x); tbl.appendChild(r);
+      r.classList.add('tag'); r.append(nm, ty, ad, cm, x); tbl.appendChild(r);
     });
     B.appendChild(tbl);
   }
@@ -450,7 +468,9 @@
       const mother = atMonInst.split(' › ')[0], mi = atProj.tags.find((d) => d.t === mother);
       return mi ? mi.n + '.' + fbInst : '';
     })();
+    const AD = atAddrs(atProj);
     const key = (op) => {
+      if (AD.byAddr[String(op || '').toUpperCase()]) return AD.byAddr[String(op).toUpperCase()];
       const m = /^([#"]?)([A-Z_][A-Z0-9_]*)"?(.*)$/.exec(String(op || '').toUpperCase()); if (!m) return null;
       const loc = b.iface.find((d) => d.n === m[2]), base = m[2], rest = m[3];
       if (!loc || m[1] === '"') return base + rest;
@@ -541,3 +561,9 @@
     if (DET || typeof d !== 'string' || !d || d.length > 64000 || d === src.value) return;
     src.value = d;
   })();
+
+  // Message clair quand le nom tapé n'en est pas un (souvent une adresse façon Siemens)
+  function atBadName(v) {
+    if (atLooksAddr(v)) return '« ' + v + ' » est une adresse, pas un nom : donnez un nom à la variable (exemple : MARCHE) et mettez ' + (v[0] === '%' ? v : '%' + v) + ' dans la colonne Adresse.';
+    return '« ' + v + ' » : nom invalide (lettres, chiffres et _, 24 caractères au plus, sans commencer par un chiffre).';
+  }

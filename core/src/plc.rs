@@ -103,6 +103,8 @@ enum Tok {
     Pct,
     /// `=>` : sortie d'un paramètre de bloc
     Out,
+    /// Adresse absolue façon Siemens : %I0.0, %Q1.3, %M2.1, %IW64, %QW66, %MW10
+    Addr(String),
     Eof,
 }
 
@@ -226,6 +228,40 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
             out.push((Tok::Id(c[s..i].iter().collect::<String>().to_ascii_uppercase()), line));
             continue;
         }
+        // Adresse absolue : % puis I, Q ou M, éventuellement W (mot), puis l'octet (et le bit)
+        if ch == '%' && i + 2 < c.len() && "IQMiqm".contains(c[i + 1]) {
+            let mut j = i + 2;
+            let word = c[j] == 'W' || c[j] == 'w';
+            if word {
+                j += 1;
+            }
+            if j < c.len() && c[j].is_ascii_digit() {
+                let s = j;
+                while j < c.len() && c[j].is_ascii_digit() {
+                    j += 1;
+                }
+                let byte: String = c[s..j].iter().collect();
+                if byte.len() > 5 {
+                    return err(line, "adresse trop grande");
+                }
+                let mut a = format!("%{}{}{}", c[i + 1].to_ascii_uppercase(), if word { "W" } else { "" }, byte.parse::<u32>().unwrap_or(0));
+                if !word {
+                    if j + 1 < c.len() && c[j] == '.' && c[j + 1].is_ascii_digit() {
+                        let bit = c[j + 1].to_digit(10).unwrap_or(9);
+                        if bit > 7 || (j + 2 < c.len() && c[j + 2].is_ascii_digit()) {
+                            return err(line, "numéro de bit de 0 à 7 (exemple : %M2.1)");
+                        }
+                        a.push_str(&format!(".{}", bit));
+                        j += 2;
+                    } else {
+                        return err(line, "adresse de bit incomplète : écrivez l'octet et le bit (exemple : %M2.1), ou %MW pour un mot");
+                    }
+                }
+                out.push((Tok::Addr(a), line));
+                i = j;
+                continue;
+            }
+        }
         if ch == '"' {
             let s = i + 1;
             let mut j = s;
@@ -340,11 +376,11 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
     Ok(out)
 }
 
-const KEYWORDS: [&str; 37] = [
+const KEYWORDS: [&str; 38] = [
     "IF", "THEN", "ELSIF", "ELSE", "END_IF", "VAR", "END_VAR", "TRUE", "FALSE", "AND", "OR", "XOR",
     "NOT", "MOD", "BOOL", "INT", "TON", "R_TRIG", "TOF", "F_TRIG", "CTU", "CTD", "TP", "DINT", "TIME",
     "FUNCTION", "FUNCTION_BLOCK", "ORGANIZATION_BLOCK", "END_FUNCTION", "END_FUNCTION_BLOCK", "END_ORGANIZATION_BLOCK",
-    "VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR_TEMP", "BEGIN", "VOID",
+    "VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR_TEMP", "BEGIN", "VOID", "AT",
 ];
 
 /// Vrai si `name` (en majuscules) est un mot réservé du langage.
@@ -422,6 +458,8 @@ struct Parser {
     ncall: Vec<u32>,
     /// Nombre de variables globales (entrées/sorties et VAR) : les suivantes sont internes
     n_glob: usize,
+    /// Adresses absolues : adresse → variable
+    addr: HashMap<String, usize>,
 }
 
 impl Parser {
@@ -543,6 +581,13 @@ impl Parser {
 
     /// Lit des déclarations « a, b : TYPE; » jusqu'à END_VAR (compris). Le type est rendu tel qu'écrit.
     fn decl_list(&mut self) -> Result<Vec<(String, String, u32)>, String> {
+        Ok(self.decl_list_at()?.into_iter().map(|(n, t, l, a)| {
+            let _ = a;
+            (n, t, l)
+        }).collect())
+    }
+    /// Comme decl_list, avec l'adresse absolue éventuelle : « nom AT %M2.1 : BOOL; »
+    fn decl_list_at(&mut self) -> Result<Vec<(String, String, u32, Option<String>)>, String> {
         let mut out = Vec::new();
         while !self.is_kw("END_VAR") {
             let mut names: Vec<(String, u32)> = Vec::new();
@@ -564,6 +609,15 @@ impl Parser {
                     break;
                 }
             }
+            let mut at = None;
+            if self.eat_kw("AT") {
+                let al = self.line();
+                match self.next() {
+                    Tok::Addr(a) if names.len() == 1 => at = Some(a),
+                    Tok::Addr(_) => return err(al, "une adresse par variable : déclarez-les une par une"),
+                    _ => return err(al, "adresse attendue après AT, exemple : marche AT %M2.1 : BOOL;"),
+                }
+            }
             self.expect(Tok::Colon, ":")?;
             let tl = self.line();
             let ty = match self.next() {
@@ -576,7 +630,7 @@ impl Parser {
             }
             self.expect(Tok::Semi, ";")?;
             for (n, line) in names {
-                out.push((n, ty.clone(), line));
+                out.push((n, ty.clone(), line, at.clone()));
             }
         }
         self.next();
@@ -690,7 +744,10 @@ impl Parser {
                 });
             }
             self.next();
-            for (n, t, l) in self.decl_list()? {
+            for (n, t, l, a) in self.decl_list_at()? {
+                if a.is_some() {
+                    return err(l, "les adresses (%M...) se donnent dans la table des variables API, pas dans l'interface d'un bloc");
+                }
                 if raw.iter().any(|r: &(Sec, String, String, u32)| r.1 == n) {
                     return err(l, &format!("« {} » est déjà déclaré dans ce bloc", n));
                 }
@@ -906,7 +963,13 @@ impl Parser {
         if self.n_stmts > MAX_STMTS {
             return err(line, "programme trop gros une fois les appels de blocs dépliés");
         }
-        let name0 = match self.next() {
+        let first = self.next();
+        if let Tok::Addr(a) = &first {
+            let idx = self.addr_of(a, line)?;
+            let name = self.vars[idx].name.clone();
+            return self.assign_to(idx, &name, line);
+        }
+        let name0 = match first {
             Tok::Id(n) => n,
             _ => return err(line, "instruction attendue (affectation, IF ou appel de bloc)"),
         };
@@ -1191,10 +1254,38 @@ impl Parser {
         }
         self.primary()
     }
+    /// Variable à une adresse absolue
+    fn addr_of(&self, a: &str, line: u32) -> Result<usize, String> {
+        match self.addr.get(a) {
+            Some(&i) => Ok(i),
+            None => err(line, &format!("aucune variable à l'adresse {} : donnez-la à une variable dans la table des variables API", a)),
+        }
+    }
+    /// « adresse := valeur; » (une adresse ne désigne qu'une variable simple)
+    fn assign_to(&mut self, idx: usize, name: &str, line: u32) -> Result<Stmt, String> {
+        self.expect(Tok::Assign, ":=")?;
+        let kind = self.vars[idx].kind;
+        if matches!(kind, Kind::Input | Kind::InputInt) {
+            return err(line, &format!("« {} » est une entrée de la scène : on ne peut pas y écrire", name));
+        }
+        let (e, t) = self.expr()?;
+        let want = if matches!(kind, Kind::MemInt | Kind::OutputInt) { Ty::Int } else { Ty::Bool };
+        if t != want {
+            return err(line, &format!("« {} » attend {}", name, if want == Ty::Bool { "une valeur vraie/fausse (BOOL)" } else { "un nombre (INT)" }));
+        }
+        self.expect(Tok::Semi, ";")?;
+        self.n_stmts += 1;
+        Ok(Stmt::Assign(idx, e))
+    }
     fn primary(&mut self) -> Result<(Expr, Ty), String> {
         let line = self.line();
         match self.next() {
             Tok::Num(n) => Ok((Expr::I(n), Ty::Int)),
+            Tok::Addr(a) => {
+                let i = self.addr_of(&a, line)?;
+                let t = if matches!(self.vars[i].kind, Kind::MemInt | Kind::InputInt | Kind::OutputInt) { Ty::Int } else { Ty::Bool };
+                Ok((Expr::Var(i), t))
+            }
             Tok::LP => {
                 let r = self.expr()?;
                 self.expect(Tok::RP, ")")?;
@@ -1264,20 +1355,26 @@ impl Parser {
 /// interface (section, nom, type écrit)). Sert à l'export TIA et à l'atelier ; ne vérifie pas les corps.
 pub struct Outline {
     pub globals: Vec<(String, String)>,
+    /// (nom, adresse) des variables globales qui en ont une
+    pub addrs: Vec<(String, String)>,
     pub blocks: Vec<(String, &'static str, Vec<(&'static str, String, String)>)>,
 }
 
 pub fn outline(src: &str) -> Result<Outline, String> {
     let toks = lex(src)?;
-    let mut p = Parser { toks, pos: 0, vars: Vec::new(), depth: 0, n_stmts: 0, last_line: 1, blocks: Vec::new(), scopes: Vec::new(), insts: HashMap::new(), calls: Vec::new(), ncall: Vec::new(), n_glob: 0 };
+    let mut p = Parser { toks, pos: 0, vars: Vec::new(), depth: 0, n_stmts: 0, last_line: 1, blocks: Vec::new(), scopes: Vec::new(), insts: HashMap::new(), calls: Vec::new(), ncall: Vec::new(), n_glob: 0, addr: HashMap::new() };
     let mut globals = Vec::new();
+    let mut addrs = Vec::new();
     while *p.peek() != Tok::Eof {
         if p.is_kw("FUNCTION") || p.is_kw("FUNCTION_BLOCK") || p.is_kw("ORGANIZATION_BLOCK") {
             let b = p.block_header()?;
             p.blocks.push(b);
         } else if p.is_kw("VAR") {
             p.next();
-            for (n, t, _) in p.decl_list()? {
+            for (n, t, _, a) in p.decl_list_at()? {
+                if let Some(a) = a {
+                    addrs.push((n.clone(), a));
+                }
                 globals.push((n, t));
             }
         } else {
@@ -1310,7 +1407,7 @@ pub fn outline(src: &str) -> Result<Outline, String> {
             (b.name.clone(), k, v)
         })
         .collect();
-    Ok(Outline { globals, blocks })
+    Ok(Outline { globals, addrs, blocks })
 }
 
 /// Analyse un programme. `io` donne les entrées/sorties de la scène : (nom, est une entrée).
@@ -1344,6 +1441,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         calls: Vec::new(),
         ncall: Vec::new(),
         n_glob: 0,
+        addr: HashMap::new(),
     };
     // 1. Repérage : les blocs (interface lue, corps sauté) et les sections VAR globales.
     let mut globals: Vec<(usize, usize)> = Vec::new();
@@ -1385,18 +1483,42 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         p.blocks[b].secs = secs;
     }
     // 3. Variables globales (table des variables API), instances de FB comprises
+    // Adresses des entrées et sorties de la scène (même règle que l'export TIA)
+    for (k, a) in crate::export::addresses(io).into_iter().enumerate() {
+        p.addr.insert(a, k);
+    }
     for &(at, _) in &globals {
         p.pos = at + 1;
-        for (n, t, l) in p.decl_list()? {
+        for (n, t, l, adr) in p.decl_list_at()? {
             if p.find(&n).is_some() || p.insts.contains_key(&n) {
                 return err(l, &format!("« {} » existe déjà", n));
             }
             if p.block_named(&n).is_some() {
                 return err(l, &format!("« {} » est déjà le nom d'un bloc", n));
             }
-            match p.decl_ty(&t, l, None)? {
+            let d = p.decl_ty(&t, l, None)?;
+            if let Some(a) = &adr {
+                let ok = match d {
+                    DTy::K(Kind::MemBool) => a.starts_with("%M") && a.contains('.'),
+                    DTy::K(Kind::MemInt) => a.starts_with("%MW"),
+                    _ => false,
+                };
+                if a.starts_with("%I") || a.starts_with("%Q") {
+                    return err(l, &format!("{} est une adresse d'entrée ou de sortie de l'usine : utilisez une adresse %M (mémento)", a));
+                }
+                if !ok {
+                    return err(l, &format!("{} ne convient pas à « {} » : un BOOL prend une adresse de bit (%M2.1), un INT une adresse de mot (%MW10) ; les temporisations et instances n'ont pas d'adresse", a, n));
+                }
+                if p.addr.contains_key(a) {
+                    return err(l, &format!("l'adresse {} est déjà utilisée", a));
+                }
+            }
+            match d {
                 DTy::K(k) => {
-                    p.add_var(n, k, l)?;
+                    let i = p.add_var(n, k, l)?;
+                    if let Some(a) = adr {
+                        p.addr.insert(a, i);
+                    }
                 }
                 DTy::Fb(f) => p.alloc_inst(&n, f, 0, l)?,
             }

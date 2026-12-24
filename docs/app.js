@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.20.1', BUILD = '24/12/2026 00:41'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.20.2', BUILD = '24/12/2026 10:39'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -4136,9 +4136,9 @@
     text.split('\n').forEach((ln) => {
       const k = ln.indexOf('//'), cmt = k >= 0 ? atTxt(ln.slice(k + 2), 80) : '', code = (k >= 0 ? ln.slice(0, k) : ln).replace(/\(\*[\s\S]*?\*\)/g, ' ');
       code.split(';').forEach((part) => {
-        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
+        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)(?:\s+AT\s+(%[IQMiqm][Ww]?[0-9]{1,5}(?:\.[0-7])?))?\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/i.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
         if (!m) return;
-        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[2].toUpperCase(), c: cmt }));
+        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[3].toUpperCase(), c: cmt, a: m[2] ? m[2].toUpperCase() : '' }));
       });
     });
     return res;
@@ -4209,7 +4209,24 @@
   // Réseau : { t: titre, c: commentaire, s: [éléments en série], o: [sorties] }
   // Élément : { k: 'no'|'nc'|'p'|'n'|'not', v } | { k: 'cmp', op, a, b } | { k: 'par', br: [[...], [...]] }
   // Sortie : { k: 'coil'|'ncoil'|'set'|'reset', v } | { k: 'box', f, i (instance), p: { paramètre: valeur }, q (bobine sur Q) }
-  const AT_OPND = /^[#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*$/;
+  const AT_OPND = /^([#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*|%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7]))$/;
+  const AT_ADDR = /^%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7])$/;
+  // Ce que l'on tape parfois à la place d'un nom : une adresse (M2.1, %MW10...)
+  const atLooksAddr = (n) => /^%?[IQM][WBD]?[0-9]+(\.[0-9])?$/i.test(String(n).trim());
+  // Adresses : entrées et sorties de l'usine (même règle que le cœur), puis variables de la table
+  function atAddrs(proj) {
+    const byName = {}, byAddr = {}; let bi = 0, bq = 0, wi = 0, wq = 0;
+    IO.forEach((d) => { let a; if (d.int) a = '%' + (d.input ? 'I' : 'Q') + 'W' + (64 + 2 * (d.input ? wi++ : wq++)); else { const k = d.input ? bi++ : bq++; a = '%' + (d.input ? 'I' : 'Q') + Math.floor(k / 8) + '.' + (k % 8); } byName[d.name] = a; byAddr[a] = d.name; });
+    (proj ? proj.tags : []).forEach((d) => { if (d.a) { byName[d.n] = d.a; byAddr[d.a] = d.n; } });
+    return { byName, byAddr };
+  }
+  // Prochaine adresse libre : %M bit pour un BOOL, %MW mot pair pour un INT
+  function atFreeAddr(proj, type) {
+    const used = new Set(proj.tags.map((d) => d.a).filter(Boolean));
+    if (type === 'BOOL') { for (let k = 0; k < 8192 * 8; k++) { const a = '%M' + Math.floor(k / 8) + '.' + (k % 8); if (!used.has(a)) return a; } }
+    if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!used.has(a)) return a; } }
+    return '';
+  }
   const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|T#[0-9]{1,7}(MS|S)|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
   // Expression de calcul (boîte CALCULATE) : noms, nombres, + - * / MOD et parenthèses, sans commentaire
   const atExpr = (v) => { const u = atTxt(v, 160).toUpperCase(); return /^[A-Z0-9_#".%+\-*\/() ]{1,160}$/.test(u) && u.indexOf('//') < 0 && u.indexOf('(*') < 0 && u.indexOf('*)') < 0 ? u : ''; };
@@ -4317,7 +4334,7 @@
   }
   function atBuildIn(proj) {
     const L = [], map = { tags: null, blocks: [] };
-    const decl = (d) => '  ' + d.n + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
+    const decl = (d) => '  ' + d.n + (d.a ? ' AT ' + d.a : '') + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
     // Mémoires de fronts des réseaux : statiques dans un FB, globales ailleurs (créées automatiquement)
     const autoG = [], bodies = new Map();
     proj.blocks.forEach((b) => {
@@ -4400,6 +4417,7 @@
       let m;
       const rest = body.slice(i);
       if ((m = /^(T#[0-9]+(?:MS|S)|16#[0-9A-F_]+|2#[01_]+|[0-9]+)/i.exec(rest))) { T.push({ t: 'v', v: m[1].toUpperCase().replace(/_/g, ''), line }); i += m[1].length; continue; }
+      if ((m = /^(%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7]))/.exec(rest))) { T.push({ t: 'n', v: m[1].toUpperCase(), line }); i += m[1].length; continue; }
       if ((m = /^([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.(?:%[Xx][0-9]+|[A-Za-z_][A-Za-z0-9_]*))*)/.exec(rest))) {
         const raw = m[1].toUpperCase(), w = raw.replace(/[#"]/g, '');
         T.push(['IF', 'THEN', 'ELSIF', 'ELSE', 'END_IF', 'AND', 'OR', 'XOR', 'NOT', 'MOD', 'TRUE', 'FALSE'].indexOf(w) >= 0 ? { t: 'k', v: w, line } : { t: 'n', v: raw, line });
@@ -4415,6 +4433,8 @@
     const need = (t, v) => { if (!is(t, v)) throw new Fail('« ' + v + ' » attendu'); p++; };
     const bare = (x) => x.replace(/[#"]/g, '').split('.')[0];
     const typeOf = (x) => {
+      if (/^%[IQM]W/.test(x)) return 'INT';
+      if (/^%[IQM][0-9]/.test(x)) return 'BOOL';
       const u = x.replace(/[#"]/g, ''), parts = u.split('.');
       if (parts.length > 1) { const last = parts[parts.length - 1]; if (/^%X/.test(last) || last === 'Q') return 'BOOL'; if (last === 'ET' || last === 'CV') return 'INT'; }
       return types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');
@@ -4709,6 +4729,7 @@
         if (e.k !== 'not') atSv('text', { x: cx + LCW / 2, y: y + 15, class: 'opnd mid' + (e.v ? '' : ' miss') }, ge, e.v || '<??.?>');
         if (live && e.k !== 'not') { const v = live.val(e.v); if (v != null && !(v === 0 || v === 1)) atSv('text', { x: cx + LCW / 2, y: wy + 30, class: 'lv mid' }, ge, String(v)); }
       }
+      atTip(ge, e.k === 'cmp' ? [e.a, e.b] : [e.v]);
       ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
       cx += LCW;
     });
@@ -4729,6 +4750,7 @@
       const t = { coil: '', ncoil: '/', set: 'S', reset: 'R' }[o.k];
       if (t) atSv('text', { x: x + 52, y: wy + 5, class: 'op mid' }, ge, t);
       atSv('text', { x: x + 52, y: y + 15, class: 'opnd mid' + (o.v ? '' : ' miss') }, ge, o.v || '<??.?>');
+      atTip(ge, [o.v]);
       if (live) { const v = live.val(o.v); atSv('circle', { cx: x + 90, cy: wy, r: 4, class: 'lamp' + (v ? ' on' : '') }, ge); }
       return 1;
     }
@@ -5026,6 +5048,13 @@
     }
     bar.appendChild(del);
   }
+
+  // Bulle au survol : le nom et l'adresse de chaque opérande (comme l'affichage symbole + adresse de TIA)
+  function atTip(g, ops) {
+    const A = atAddrs(atProj), parts = [];
+    ops.filter(Boolean).forEach((v) => { const u = String(v).replace(/[#"]/g, ''); if (A.byAddr[v]) parts.push(v + ' = ' + A.byAddr[v]); else if (A.byName[u]) parts.push(u + ' = ' + A.byName[u]); });
+    if (parts.length) atSv('title', null, g, parts.join('\n'));
+  }
   // ---------- Atelier : éditeur SCL (numéros de ligne, couleurs, complétion, erreur sur la ligne fautive) ----------
   // Une zone de texte transparente posée sur un calque coloré : on tape dans un vrai champ de texte
   // (sélection, copier-coller, annuler du navigateur), le calque recopie le texte avec ses couleurs.
@@ -5043,6 +5072,7 @@
         const ch = ln[i];
         if (ch === '/' && ln[i + 1] === '/') { push(ln.slice(i), 'c-cmt'); i = ln.length; break; }
         if (ch === '(' && ln[i + 1] === '*') { const e = ln.indexOf('*)', i + 2); const j = e < 0 ? ln.length : e + 2; push(ln.slice(i, j), 'c-cmt'); i = j; continue; }
+        if (ch === '%' && /^%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7])/.test(ln.slice(i))) { const m2 = /^%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7])/.exec(ln.slice(i))[0]; push(m2, 'c-glob'); i += m2.length; continue; }
         if (/[0-9]/.test(ch) || (ch === 'T' && ln[i + 1] === '#')) { let j = i + 1; while (j < ln.length && /[A-Za-z0-9_#]/.test(ln[j])) j++; push(ln.slice(i, j), 'c-num'); i = j; continue; }
         if (/[A-Za-z_#"]/.test(ch)) {
           let j = i + 1; while (j < ln.length && /[A-Za-z0-9_"]/.test(ln[j])) j++;
@@ -5439,7 +5469,7 @@
         const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
         nm.addEventListener('change', () => {
           const v = nm.value.trim().toUpperCase(); if (v === d.n) return;
-          if (!atOkName(v) || b.iface.some((x) => x.n === v) || IO.some((x) => x.name === v)) { atInfo('« ' + v + ' » : nom invalide ou déjà pris dans ce bloc.', 'err'); nm.value = d.n; return; }
+          if (!atOkName(v) || b.iface.some((x) => x.n === v) || IO.some((x) => x.name === v)) { atInfo(atLooksAddr(v) ? '« ' + v + ' » est une adresse : les variables d\'un bloc n\'ont pas d\'adresse, donnez-leur un nom (exemple : MARCHE).' : '« ' + v + ' » : nom invalide ou déjà pris dans ce bloc.', 'err'); nm.value = d.n; return; }
           atSnap(); const old = d.n; d.n = v;
           if (b.lang === 'SCL') { const [ok, t] = renameInProgram([[old, v]], b.body || ''); if (ok) b.body = t; } else atRenameNets({ blocks: [b] }, [[old, v]]);
           // Les boîtes d'appel de ce bloc suivent le nouveau nom de paramètre
@@ -5528,7 +5558,7 @@
   // Table des variables API : entrées/sorties de la scène (lecture) et mémentos, instances...
   function atTagsRender(H, B) {
     H.appendChild(mk('h2', null, 'Variables API'));
-    H.appendChild(mk('p', 'sub', 'Les entrées et sorties viennent de l\'usine (renommez les pièces en mode Édition). Les autres variables sont globales : tous les blocs peuvent les lire et les écrire.'));
+    H.appendChild(mk('p', 'sub', 'Les entrées et sorties viennent de l\'usine (renommez les pièces en mode Édition). Les autres variables sont globales : tous les blocs peuvent les lire et les écrire. Dans le code, on écrit le nom ou l\'adresse (%I0.0, %M2.1, %MW10). Différence avec un vrai automate : une adresse ne désigne qu\'une variable (%MW2 et %M2.0 ne partagent pas la même mémoire).'));
     const tbl = mk('div', 'at-table');
     const hd = mk('div', 'at-sec'); hd.appendChild(mk('strong', null, 'Entrées et sorties de l\'usine')); tbl.appendChild(hd);
     let bi = 0, bq = 0, wi = 0, wq = 0;
@@ -5541,22 +5571,40 @@
       r.appendChild(cm); tbl.appendChild(r);
     });
     const hd2 = mk('div', 'at-sec'); hd2.appendChild(mk('strong', null, 'Variables globales (mémentos, temporisations, instances)'));
+    const auto = mk('button', 'mini', 'Adresses automatiques'); auto.title = 'Donne une adresse %M ou %MW à chaque variable BOOL ou INT qui n\'en a pas';
+    auto.addEventListener('click', () => { atSnap(); let n2 = 0; atProj.tags.forEach((d) => { if (!d.a && ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) >= 0) { d.a = atFreeAddr(atProj, d.t); n2++; } }); atCommit(); atInfo(n2 + ' adresse' + (n2 > 1 ? 's' : '') + ' donnée' + (n2 > 1 ? 's' : '') + '.', 'ok'); atRender(true); });
     const add = mk('button', 'mini', '＋'); add.title = 'Ajouter une variable';
-    add.addEventListener('click', () => { atSnap(); atProj.tags.push({ n: atFreeName('M'), t: 'BOOL', c: '' }); atCommit(); atRender(true); });
-    hd2.appendChild(add); tbl.appendChild(hd2);
+    add.addEventListener('click', () => { atSnap(); atProj.tags.push({ n: atFreeName('VAR_'), t: 'BOOL', c: '', a: atFreeAddr(atProj, 'BOOL') }); atCommit(); atRender(true); });
+    hd2.append(add, auto); tbl.appendChild(hd2);
+    const cols = mk('div', 'at-row tag at-cols'); ['Nom', 'Type', 'Adresse', 'Commentaire', ''].forEach((t) => cols.appendChild(mk('span', 'sub', t))); tbl.appendChild(cols);
     const fbs = atProj.blocks.filter((x) => x.kind === 'FB').map((x) => x.name);
     atProj.tags.forEach((d, j) => {
       const r = mk('div', 'at-row' + (j % 2 ? ' alt' : ''));
       const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
-      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo('« ' + v + ' » : nom invalide.', 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
+      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo(atBadName(v), 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
       const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
       AT_BASE.concat(fbs).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
       if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
-      ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; atCommit(); atRender(true); });
+      ty.value = d.t; ty.addEventListener('change', () => {
+        atSnap(); const was = d.t; d.t = ty.value;
+        // L'adresse suit le type : bit pour un BOOL, mot pour un INT, rien pour une temporisation ou une instance
+        const okBit = d.t === 'BOOL', okWord = ['INT', 'DINT', 'TIME'].indexOf(d.t) >= 0;
+        if (!(okBit && /\./.test(d.a || '')) && !(okWord && /^%MW/.test(d.a || ''))) d.a = (okBit || okWord) && (d.a || was) ? atFreeAddr(atProj, d.t) : '';
+        atCommit(); atRender(true);
+      });
+      const ad = mk('input', 'mono'); ad.value = d.a || ''; ad.maxLength = 10; ad.placeholder = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) >= 0 ? 'aucune' : '—'; ad.setAttribute('aria-label', 'Adresse de ' + d.n);
+      ad.disabled = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) < 0;
+      ad.addEventListener('change', () => {
+        let v = ad.value.trim().toUpperCase(); if (v && v[0] !== '%') v = '%' + v;
+        if (v && !AT_ADDR.test(v)) { atInfo('« ' + v + ' » : adresse invalide. Un BOOL prend un bit (%M2.1), un INT un mot (%MW10).', 'err'); ad.value = d.a || ''; return; }
+        if (v && /^%[IQ]/.test(v)) { atInfo(v + ' est une adresse d\'entrée ou de sortie de l\'usine : utilisez une adresse %M (mémento).', 'err'); ad.value = d.a || ''; return; }
+        if (v && atProj.tags.some((x) => x !== d && x.a === v)) { atInfo('L\'adresse ' + v + ' est déjà utilisée par ' + atProj.tags.find((x) => x !== d && x.a === v).n + '.', 'err'); ad.value = d.a || ''; return; }
+        atSnap(); d.a = v; atCommit(); atRender(true);
+      });
       const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + d.n);
       cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); if (d.c) comments[d.n] = d.c; else delete comments[d.n]; store.set(K_CMT, JSON.stringify(comments)); atCommit(); });
       const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); atProj.tags.splice(j, 1); atCommit(); atRender(true); });
-      r.append(nm, ty, cm, x); tbl.appendChild(r);
+      r.classList.add('tag'); r.append(nm, ty, ad, cm, x); tbl.appendChild(r);
     });
     B.appendChild(tbl);
   }
@@ -5597,7 +5645,9 @@
       const mother = atMonInst.split(' › ')[0], mi = atProj.tags.find((d) => d.t === mother);
       return mi ? mi.n + '.' + fbInst : '';
     })();
+    const AD = atAddrs(atProj);
     const key = (op) => {
+      if (AD.byAddr[String(op || '').toUpperCase()]) return AD.byAddr[String(op).toUpperCase()];
       const m = /^([#"]?)([A-Z_][A-Z0-9_]*)"?(.*)$/.exec(String(op || '').toUpperCase()); if (!m) return null;
       const loc = b.iface.find((d) => d.n === m[2]), base = m[2], rest = m[3];
       if (!loc || m[1] === '"') return base + rest;
@@ -5688,5 +5738,11 @@
     if (DET || typeof d !== 'string' || !d || d.length > 64000 || d === src.value) return;
     src.value = d;
   })();
+
+  // Message clair quand le nom tapé n'en est pas un (souvent une adresse façon Siemens)
+  function atBadName(v) {
+    if (atLooksAddr(v)) return '« ' + v + ' » est une adresse, pas un nom : donnez un nom à la variable (exemple : MARCHE) et mettez ' + (v[0] === '%' ? v : '%' + v) + ' dans la colonne Adresse.';
+    return '« ' + v + ' » : nom invalide (lettres, chiffres et _, 24 caractères au plus, sans commencer par un chiffre).';
+  }
   // Fin du code du site (tout est dans une seule fonction : rien n'est exposé à la page).
 })();

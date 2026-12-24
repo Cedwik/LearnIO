@@ -38,9 +38,9 @@
     text.split('\n').forEach((ln) => {
       const k = ln.indexOf('//'), cmt = k >= 0 ? atTxt(ln.slice(k + 2), 80) : '', code = (k >= 0 ? ln.slice(0, k) : ln).replace(/\(\*[\s\S]*?\*\)/g, ' ');
       code.split(';').forEach((part) => {
-        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
+        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)(?:\s+AT\s+(%[IQMiqm][Ww]?[0-9]{1,5}(?:\.[0-7])?))?\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/i.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
         if (!m) return;
-        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[2].toUpperCase(), c: cmt }));
+        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[3].toUpperCase(), c: cmt, a: m[2] ? m[2].toUpperCase() : '' }));
       });
     });
     return res;
@@ -111,7 +111,24 @@
   // Réseau : { t: titre, c: commentaire, s: [éléments en série], o: [sorties] }
   // Élément : { k: 'no'|'nc'|'p'|'n'|'not', v } | { k: 'cmp', op, a, b } | { k: 'par', br: [[...], [...]] }
   // Sortie : { k: 'coil'|'ncoil'|'set'|'reset', v } | { k: 'box', f, i (instance), p: { paramètre: valeur }, q (bobine sur Q) }
-  const AT_OPND = /^[#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*$/;
+  const AT_OPND = /^([#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*|%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7]))$/;
+  const AT_ADDR = /^%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7])$/;
+  // Ce que l'on tape parfois à la place d'un nom : une adresse (M2.1, %MW10...)
+  const atLooksAddr = (n) => /^%?[IQM][WBD]?[0-9]+(\.[0-9])?$/i.test(String(n).trim());
+  // Adresses : entrées et sorties de l'usine (même règle que le cœur), puis variables de la table
+  function atAddrs(proj) {
+    const byName = {}, byAddr = {}; let bi = 0, bq = 0, wi = 0, wq = 0;
+    IO.forEach((d) => { let a; if (d.int) a = '%' + (d.input ? 'I' : 'Q') + 'W' + (64 + 2 * (d.input ? wi++ : wq++)); else { const k = d.input ? bi++ : bq++; a = '%' + (d.input ? 'I' : 'Q') + Math.floor(k / 8) + '.' + (k % 8); } byName[d.name] = a; byAddr[a] = d.name; });
+    (proj ? proj.tags : []).forEach((d) => { if (d.a) { byName[d.n] = d.a; byAddr[d.a] = d.n; } });
+    return { byName, byAddr };
+  }
+  // Prochaine adresse libre : %M bit pour un BOOL, %MW mot pair pour un INT
+  function atFreeAddr(proj, type) {
+    const used = new Set(proj.tags.map((d) => d.a).filter(Boolean));
+    if (type === 'BOOL') { for (let k = 0; k < 8192 * 8; k++) { const a = '%M' + Math.floor(k / 8) + '.' + (k % 8); if (!used.has(a)) return a; } }
+    if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!used.has(a)) return a; } }
+    return '';
+  }
   const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|T#[0-9]{1,7}(MS|S)|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
   // Expression de calcul (boîte CALCULATE) : noms, nombres, + - * / MOD et parenthèses, sans commentaire
   const atExpr = (v) => { const u = atTxt(v, 160).toUpperCase(); return /^[A-Z0-9_#".%+\-*\/() ]{1,160}$/.test(u) && u.indexOf('//') < 0 && u.indexOf('(*') < 0 && u.indexOf('*)') < 0 ? u : ''; };
@@ -219,7 +236,7 @@
   }
   function atBuildIn(proj) {
     const L = [], map = { tags: null, blocks: [] };
-    const decl = (d) => '  ' + d.n + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
+    const decl = (d) => '  ' + d.n + (d.a ? ' AT ' + d.a : '') + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
     // Mémoires de fronts des réseaux : statiques dans un FB, globales ailleurs (créées automatiquement)
     const autoG = [], bodies = new Map();
     proj.blocks.forEach((b) => {
@@ -302,6 +319,7 @@
       let m;
       const rest = body.slice(i);
       if ((m = /^(T#[0-9]+(?:MS|S)|16#[0-9A-F_]+|2#[01_]+|[0-9]+)/i.exec(rest))) { T.push({ t: 'v', v: m[1].toUpperCase().replace(/_/g, ''), line }); i += m[1].length; continue; }
+      if ((m = /^(%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7]))/.exec(rest))) { T.push({ t: 'n', v: m[1].toUpperCase(), line }); i += m[1].length; continue; }
       if ((m = /^([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.(?:%[Xx][0-9]+|[A-Za-z_][A-Za-z0-9_]*))*)/.exec(rest))) {
         const raw = m[1].toUpperCase(), w = raw.replace(/[#"]/g, '');
         T.push(['IF', 'THEN', 'ELSIF', 'ELSE', 'END_IF', 'AND', 'OR', 'XOR', 'NOT', 'MOD', 'TRUE', 'FALSE'].indexOf(w) >= 0 ? { t: 'k', v: w, line } : { t: 'n', v: raw, line });
@@ -317,6 +335,8 @@
     const need = (t, v) => { if (!is(t, v)) throw new Fail('« ' + v + ' » attendu'); p++; };
     const bare = (x) => x.replace(/[#"]/g, '').split('.')[0];
     const typeOf = (x) => {
+      if (/^%[IQM]W/.test(x)) return 'INT';
+      if (/^%[IQM][0-9]/.test(x)) return 'BOOL';
       const u = x.replace(/[#"]/g, ''), parts = u.split('.');
       if (parts.length > 1) { const last = parts[parts.length - 1]; if (/^%X/.test(last) || last === 'Q') return 'BOOL'; if (last === 'ET' || last === 'CV') return 'INT'; }
       return types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');

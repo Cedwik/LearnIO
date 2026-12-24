@@ -29,9 +29,55 @@ pub fn addresses(io: &[(String, bool, bool)]) -> Vec<String> {
         .collect()
 }
 
+/// Remplace les adresses absolues (%M2.1, %I0.0...) par le nom de leur variable, hors commentaires.
+fn names_for_addresses(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outline) -> String {
+    let mut map: Vec<(String, String)> = addresses(io).into_iter().zip(io.iter().map(|d| d.0.clone())).collect();
+    map.extend(plan.addrs.iter().map(|(n, a)| (a.clone(), n.clone())));
+    let c: Vec<char> = src.chars().collect();
+    let n = c.len();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < n {
+        if c[i] == '/' && i + 1 < n && c[i + 1] == '/' {
+            while i < n && c[i] != '\n' {
+                out.push(c[i]);
+                i += 1;
+            }
+            continue;
+        }
+        if c[i] == '(' && i + 1 < n && c[i + 1] == '*' {
+            let s = i;
+            i += 2;
+            while i + 1 < n && !(c[i] == '*' && c[i + 1] == ')') {
+                i += 1;
+            }
+            i = (i + 2).min(n);
+            out.extend(&c[s..i]);
+            continue;
+        }
+        if c[i] == '%' && i + 1 < n && "IQMiqm".contains(c[i + 1]) {
+            let mut j = i + 2;
+            while j < n && (c[j].is_ascii_alphanumeric() || (c[j] == '.' && j + 1 < n && c[j + 1].is_ascii_digit())) {
+                j += 1;
+            }
+            let a: String = c[i..j].iter().collect::<String>().to_ascii_uppercase();
+            if let Some((_, name)) = map.iter().find(|(x, _)| *x == a) {
+                out.push_str(name);
+                i = j;
+                continue;
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
 pub fn export_scl(src: &str, io: &[(String, bool, bool)]) -> Result<String, String> {
     let p = compile(src, io)?;
     let plan = outline(src)?;
+    let named = names_for_addresses(src, io, &plan);
+    let src = named.as_str();
     if !plan.blocks.is_empty() {
         return export_blocks(src, io, &plan);
     }

@@ -384,6 +384,9 @@ body.at-open{overflow:hidden}
 .at-row{display:grid;grid-template-columns:170px 120px 1fr 40px;gap:6px;align-items:center;padding:3px 10px;background:#1b2027}
 .at-row.alt{background:#222831}
 .at-row.io{grid-template-columns:170px 60px 80px 1fr}
+.at-row.tag{grid-template-columns:170px 110px 100px 1fr 40px}
+.at-cols{background:transparent;padding-top:0;padding-bottom:0}
+.at-row input:disabled{opacity:.45}
 .at-row input,.at-row select{min-height:34px;width:100%}
 .mini{min-height:30px;min-width:32px;padding:2px 8px}
 .danger{color:var(--red)}
@@ -467,6 +470,7 @@ body.at-open{overflow:hidden}
 .at-row{grid-template-columns:1fr 100px 40px}.at-row input:nth-child(3){grid-column:1/-1;order:4}
 .at-bar .lg{display:none}.at-bar{gap:6px}.at-bar .sp{display:none}.at-state{flex:1}
 .at-row.io{grid-template-columns:1fr 50px 70px}.at-row.io input{grid-column:1/-1}
+.at-row.tag{grid-template-columns:1fr 90px 40px}.at-row.tag input:nth-child(3){order:3}.at-row.tag input:nth-child(4){grid-column:1/-1;order:5}.at-cols{display:none}
 .at-info{max-height:18vh}
 .hdat{padding:6px 8px}
 }
@@ -864,7 +868,7 @@ body.at-open{overflow:hidden}
 <li>Chaque bloc est écrit dans <b>un seul langage</b> : <b>LAD</b> (schéma à contacts), <b>FBD</b> (logigramme) ou <b>SCL</b> (texte). LAD et FBD se changent l'un en l'autre à tout moment. Un bloc SCL se <b>convertit en LAD ou FBD</b> : une instruction devient un réseau (IF → mise à 1 / mise à 0 ou MOVE, ELSIF et ELSE compris, calculs → ADD, DIV… ou CALCULATE). Si une ligne n'a pas d'équivalent en schéma (par exemple <code>x := NOT x</code> dans un IF), rien ne change et l'atelier dit laquelle. Dans l'onglet Ladder, « Modifier en LAD dans l'atelier » ouvre Main directement en LAD.</li>
 <li><b>LAD / FBD</b> : touchez un élément d'un réseau, puis une instruction à droite : elle se place juste après (ou glissez-la sur le réseau à la souris). Les réglages de l'élément choisi (opérande, temps, instance...) sont dans la barre au-dessus des réseaux. « Branche parallèle » met l'élément choisi en parallèle avec un nouveau contact.</li>
 <li><b>SCL</b> : couleurs, numéros de ligne, liste des noms en tapant (ou Ctrl+Espace). Comme dans TIA, on peut écrire <code>#local</code> et <code>"GLOBAL"</code>.</li>
-<li><b>Interface</b> d'un bloc : Input, Output, InOut, Static (FB) et Temp. <b>Variables API</b> : les entrées et sorties de l'usine (avec leur adresse) et les variables globales.</li>
+<li><b>Interface</b> d'un bloc : Input, Output, InOut, Static (FB) et Temp. <b>Variables API</b> : les entrées et sorties de l'usine (%I, %Q) et les variables globales, avec une colonne <b>Adresse</b> : %M2.1 pour un BOOL, %MW10 pour un INT (« Adresses automatiques » en donne une à chacune). Dans le code, on écrit le nom ou l'adresse : <code>IF %I0.0 THEN %M2.1 := TRUE; END_IF;</code>. Différence avec un vrai automate : une adresse ne désigne qu'une variable (%MW2 et %M2.0 ne se recouvrent pas).</li>
 <li>Une erreur s'affiche tout de suite, avec le bloc et la ligne ou le réseau : touchez-la pour y aller. <b>Compiler</b> vérifie sans toucher à l'automate ; <b>Charger</b> envoie le programme (Ctrl+Entrée). Tant qu'il n'est pas chargé, l'automate garde l'ancien.</li>
 <li><b>👓 Visualiser</b> : contacts et fils passants en vert, valeurs en direct. Pour un FB, choisissez l'instance visualisée.</li>
 </ul>
@@ -928,6 +932,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.20.1"></script>
+<script src="app.js?v=0.20.2"></script>
 </body>
 </html>
