@@ -474,6 +474,9 @@ body.at-open{overflow:hidden}
 .at-info{max-height:18vh}
 .hdat{padding:6px 8px}
 }
+.ladnets{display:flex;flex-direction:column;gap:10px}
+.ladnets .net-svg{pointer-events:none}
+.ladnets h4{margin:6px 0 0;font-size:14px}
 </style>
 </head>
 <body>
@@ -640,7 +643,8 @@ body.at-open{overflow:hidden}
 <div class="card" id="tab-lad" hidden>
 <div class="row"><div class="seg" role="group" aria-label="Ladder"><button id="ladSee" aria-pressed="true">Voir le programme</button><button id="ladMod" aria-pressed="false" hidden>Modifier en ladder</button></div><button id="atOpen3" class="big">⌨ Modifier en LAD dans l'atelier</button></div>
 <div id="ladView" class="stack">
-<p class="sub">Le programme chargé, vu en schéma à contacts. En vert : ce qui laisse passer le courant en ce moment.</p>
+<p class="sub">Le programme chargé, vu en schéma à contacts (les blocs écrits en LAD ou FBD dans l'atelier apparaissent tels quels). En vert : ce qui laisse passer le courant en ce moment.</p>
+<div id="ladNets" class="ladnets" hidden></div>
 <div class="scroll"><svg id="lad" role="img" aria-label="Programme en schéma à contacts"></svg></div>
 <p class="sub">Contact <b class="mono">┤ ├</b> : passant quand la variable est à 1. Contact <b class="mono">┤/├</b> : passant quand elle est à 0. Bobine <b class="mono">( )</b> : écrit la variable ; <b class="mono">(S)</b> la met à 1, <b class="mono">(R)</b> la remet à 0.</p>
 </div>
@@ -932,6 +936,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.20.2"></script>
+<script src="app.js?v=0.20.3"></script>
 </body>
 </html>

@@ -69,6 +69,9 @@
   const CW = 86, CH = 50, RX = 34, ON = '#4ccb7f', OFF = '#5b6573', TXT = '#e6e9ed';
   let ladLast = null;
   function renderLadder() {
+    // Programme écrit en LAD/FBD dans l'atelier : on montre ses réseaux tels quels (et non le SCL produit)
+    if (atLadderView()) { $('lad').parentNode.hidden = true; ladLast = null; return; }
+    $('lad').parentNode.hidden = false;
     X.ladder_dump();
     const raw = out();
     if (raw === ladLast) return;

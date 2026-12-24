@@ -567,3 +567,36 @@
     if (atLooksAddr(v)) return '« ' + v + ' » est une adresse, pas un nom : donnez un nom à la variable (exemple : MARCHE) et mettez ' + (v[0] === '%' ? v : '%' + v) + ' dans la colonne Adresse.';
     return '« ' + v + ' » : nom invalide (lettres, chiffres et _, 24 caractères au plus, sans commencer par un chiffre).';
   }
+
+  // ---------- Onglet Ladder : les réseaux du programme chargé, tels qu'écrits dans l'atelier ----------
+  let ladProjKey = null, ladProj = null, ladT = 0;
+  function atLadderView() {
+    const box = $('ladNets');
+    if (ladProjKey !== loadedSrc) { ladProjKey = loadedSrc; ladProj = loadedSrc ? atParse(loadedSrc) : null; ladT = 0; }
+    const useIt = !!(ladProj && ladProj.blocks.some((b) => b.lang !== 'SCL'));
+    box.hidden = !useIt;
+    if (!useIt) return false;
+    const now = performance.now(); if (now - ladT < 200) return true; ladT = now;
+    // Le dessin des réseaux lit le projet « courant » : on prête le programme chargé le temps du dessin
+    const keep = [atProj, atSel, atMonInst, atCur];
+    try {
+      atProj = ladProj; atSel = null;
+      const frag = document.createDocumentFragment();
+      ladProj.blocks.forEach((b, k) => {
+        atCur = k;
+        frag.appendChild(mk('h4', null, atBlockLabel(b, k) + ' · ' + b.lang));
+        if (b.lang === 'SCL') { frag.appendChild(mk('p', 'sub', 'Bloc écrit en SCL : ouvrez l\'atelier pour le voir.')); return; }
+        atMonInst = b.kind === 'FB' ? ((ladProj.tags.find((d) => d.t === b.name) || {}).n || '') : '';
+        const live = progOk ? atLive(b) : null, st = new Map(); st.edge = 0;
+        b.nets.forEach((nt, j) => {
+          const card = mk('div', 'net');
+          card.appendChild(mk('div', 'net-h', 'Réseau ' + (j + 1) + (nt.t ? ' : ' + nt.t : '')));
+          if (nt.c) card.appendChild(mk('p', 'sub', nt.c));
+          const w = mk('div', 'net-w'); w.appendChild(atNetSvg(b, nt, j, live, st)); card.appendChild(w);
+          frag.appendChild(card);
+        });
+      });
+      box.textContent = ''; box.appendChild(frag);
+    } finally { [atProj, atSel, atMonInst, atCur] = keep; }
+    return true;
+  }
