@@ -30,7 +30,7 @@
   const pose = (p) => fnum(p.x) + ' ' + fnum(p.y) + ' ' + fnum(p.z || 0) + ' ' + fnum(wrapDeg(p.a || 0));
 
   function toText(sc) {
-    const L = ['learnio-scene 2', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
+    const L = ['learnio-scene 3', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
     for (const p of sc.parts) {
       const at = POSED(p) ? p.t + ' ' + pose(p) : '';
       if (p.t === 'conv') L.push(at + ' ' + p.name + ' long ' + fnum(p.len || 1) + (p.rol ? ' rouleaux' : ''));
@@ -49,13 +49,13 @@
     }
     return L.join('\n') + '\n';
   }
-  // Une scène au format 1 (cases) est traduite au format 2 par le cœur. Renvoie [ok, texte ou message].
+  // Une scène au format 1 (cases) ou 2 (capteurs qui voyaient trop tard) est traduite au format 3 par le cœur. Renvoie [ok, texte ou message].
   function upgradeScene(text) {
     const first = String(text || '').split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#') || '';
-    if (!/^learnio-scene\s+1$/.test(first)) return [true, text];
+    if (!/^learnio-scene\s+[12]$/.test(first)) return [true, text];
     return send(X.scene_v2, text);
   }
-  // Lit un texte au format 2 déjà vérifié par le cœur.
+  // Lit un texte au format 3 déjà vérifié par le cœur.
   function fromText(text) {
     const sc = { w: 12, h: 8, parts: [] };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };

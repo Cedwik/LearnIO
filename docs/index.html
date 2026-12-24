@@ -808,6 +808,7 @@ body.at-open{overflow:hidden}
 <li>Un <b>variateur</b> posé sur un convoyeur remplace son moteur tout ou rien. Il se pilote par un mot de commande (<code>VF1_CMD</code>) et une consigne (<code>VF1_CONS</code>, 16384 = 100 %), et renvoie un mot d'état (<code>VF1_ETAT</code>) et sa vitesse (<code>VF1_VIT</code>).</li>
 <li>Séquence : <code>16#047E</code> (prêt), puis <code>16#047F</code> (marche). Après un défaut : <code>16#04FE</code> pour acquitter, puis de nouveau prêt et marche.</li>
 <li>Bits utiles du mot d'état : <code>.%X2</code> en fonctionnement, <code>.%X3</code> défaut, <code>.%X6</code> enclenchement bloqué.</li>
+<li>Une <b>cellule</b> ou un <b>capteur inductif</b> détecte à l'endroit exact où il est posé : 1 quand l'avant de la caisse l'atteint, 0 quand l'arrière le quitte. Pour arrêter une caisse bien centrée devant un vérin, posez donc la cellule <b>40 cm après l'axe du vérin</b> (une caisse fait 84 cm de long). Les anciennes usines sont converties toutes seules : leurs capteurs avancent un peu, les caisses sont vues au même moment qu'avant.</li>
 <li>La <b>détection directe</b> est une cellule sans réflecteur, posée à côté de la bande, qui regarde vers l'amont : 1 quand une caisse arrive à moins de sa <b>portée</b> (réglable de 10 à 500 cm). Idéale au bout d'un convoyeur, sans rien mettre sur le passage. Les cellules peuvent aussi ne voir que le <b>métal</b> ou le <b>carton</b>, et qu'une <b>couleur</b> (fiche de la pièce).</li>
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
@@ -955,6 +956,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.21.0"></script>
+<script src="app.js?v=0.21.1"></script>
 </body>
 </html>

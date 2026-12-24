@@ -4,7 +4,10 @@
 //! (son centre, ou son point d'entrée pour une courbe), une hauteur et un angle (0 vers l'est, 90° vers le sud).
 //! Deux formats de texte sont lus :
 //! - format 1 (`learnio-scene 1`) : pièces posées sur une grille de cases de 1 m (anciennes usines) ;
-//! - format 2 (`learnio-scene 2`) : pièces placées librement, comme dans un logiciel de CAO.
+//! - format 2 (`learnio-scene 2`) : pièces placées librement, comme dans un logiciel de CAO ;
+//! - format 3 (`learnio-scene 3`) : comme le 2, mais les cellules, inductifs et lasers détectent à l'endroit exact où
+//!   ils sont posés. Avant, ils voyaient les caisses 40 à 50 cm trop tard : en lisant une scène 1 ou 2, on avance donc
+//!   ces capteurs d'autant (voir `advance_sensors`), et la caisse est vue au même moment qu'avant.
 //! Le format 1 est traduit en positions : centre de la case, virages et tronçons retrouvés automatiquement.
 //! Tout est vérifié ici avant usage. Le mouvement des caisses est dans `motion.rs`.
 
@@ -596,11 +599,15 @@ impl Layout {
                 continue;
             }
             if version == 0 {
-                if t.len() == 2 && t[0] == "learnio-scene" && (t[1] == "1" || t[1] == "2") {
-                    version = if t[1] == "1" { 1 } else { 2 };
+                if t.len() == 2 && t[0] == "learnio-scene" && matches!(t[1], "1" | "2" | "3") {
+                    version = match t[1] {
+                        "1" => 1,
+                        "2" => 2,
+                        _ => 3,
+                    };
                     continue;
                 }
-                return err(line, "la première ligne doit être « learnio-scene 1 » ou « learnio-scene 2 »");
+                return err(line, "la première ligne doit être « learnio-scene 3 » (ou 1, 2 : anciens formats)");
             }
             let v1 = version == 1;
             if (v1 && t[0] == "grid") || (!v1 && t[0] == "sol") {
@@ -1038,18 +1045,19 @@ impl Layout {
             parts.push((p, line));
         }
         if version == 0 {
-            return Err("Scène vide : la première ligne doit être « learnio-scene 1 » ou « learnio-scene 2 ».".to_string());
+            return Err("Scène vide : la première ligne doit être « learnio-scene 3 » (ou 1, 2 : anciens formats).".to_string());
         }
         let (w, h) = match floor {
             Some(g) => g,
             None => return Err(if version == 1 { "Scène sans ligne « grid »." } else { "Scène sans ligne « sol »." }.to_string()),
         };
-        build(parts, used, w, h, version == 1, src)
+        build(parts, used, w, h, version, src)
     }
 }
 
 /// Assemble la scène : appuis, tronçons, capteurs, entrées/sorties ; vérifie les recouvrements.
-fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: bool, src: &str) -> Result<Layout, String> {
+fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, version: u8, src: &str) -> Result<Layout, String> {
+    let v1 = version == 1;
     let mut lay = Layout {
         w,
         h,
@@ -1569,10 +1577,105 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: 
         return Err(format!("Trop d'entrées/sorties dans la scène (maximum {}).", MAX_IO));
     }
     lay.v2 = if v1 { to_v2(&lay, &parts, &run_motor, src) } else { src.to_string() };
+    if version < 3 {
+        advance_sensors(&mut lay);
+    }
     Ok(lay)
 }
 
-/// Réécrit une scène du format 1 au format 2 : mêmes pièces, à leur position en mètres.
+/// Scène d'un ancien format (1 ou 2) : ses capteurs voyaient les caisses trop tard. On les avance le long de la bande
+/// (40 cm pour une cellule ou un inductif, 50 cm pour un laser), dans les positions comme dans le texte au format 3,
+/// pour que chaque caisse soit vue au même moment qu'avant. Un capteur trop près du bout avance moins.
+fn advance_sensors(lay: &mut Layout) {
+    let before = lay.sensors.clone();
+    let shift = |s: &SensDef| match s.kind {
+        SensKind::Opt | SensKind::Ind if !s.on_mach && s.reach == 0.0 => 0.4f32,
+        SensKind::Las => 0.5,
+        _ => 0.0,
+    };
+    let near = |a: &Pose, b: &Pose| (a.x - b.x).abs() < 0.3 && (a.y - b.y).abs() < 0.3 && (a.z - b.z).abs() < 0.3;
+    for k in 0..before.len() {
+        let s = before[k];
+        let mut d = shift(&s);
+        while d > 0.01 {
+            if let Some((host, p)) = along(lay, &s, d) {
+                // Les règles de pose restent vraies : pas deux capteurs à la même hauteur au même endroit, balance et lecteur seuls
+                let clash = lay.sensors.iter().enumerate().any(|(j, o)| {
+                    j != k && (j < k || shift(o) == 0.0) && near(&o.p, &p) && (o.lvl == s.lvl || matches!(o.kind, SensKind::Bal | SensKind::Code))
+                });
+                if !clash {
+                    lay.sensors[k].p = p;
+                    lay.sensors[k].host = host;
+                    break;
+                }
+            }
+            d -= 0.02;
+        }
+    }
+    let rank: Vec<usize> = lay.io.iter().filter(|d| d.input && matches!(d.kind, "sens" | "las" | "bal" | "code" | "col")).map(|d| d.part).collect();
+    lay.v2 = v3_text(lay, &rank);
+    // Dernier contrôle : si le nouveau texte était refusé, on garde la scène telle qu'elle était.
+    if Layout::parse(&lay.v2).is_err() {
+        lay.sensors = before;
+        lay.v2 = v3_text(lay, &rank);
+    }
+}
+
+/// Point situé `d` mètres plus loin que le capteur sur sa bande, ou sur la bande qui suit au même niveau.
+fn along(lay: &Layout, s: &SensDef, d: f32) -> Option<(usize, Pose)> {
+    let sup = lay.supports.get(s.host)?;
+    let (x, y) = match sup.kind {
+        SupKind::Curve { r, sweep, cx, cy, w, .. } => {
+            // Au bout de la courbe, on s'arrête : la direction change
+            let o = sup.locate(s.p.x, s.p.y, false)?;
+            if o.a + d > sweep.abs() * r - 0.02 {
+                return None;
+            }
+            let (vx, vy, th) = (s.p.x - cx, s.p.y - cy, d / r * w);
+            (cx + vx * th.cos() - vy * th.sin(), cy + vx * th.sin() + vy * th.cos())
+        }
+        _ => s.p.at(d, 0.0),
+    };
+    let belt = |k: &SupKind| matches!(k, SupKind::Belt { .. } | SupKind::Curve { .. });
+    let on = |h: usize| lay.supports.get(h).filter(|o| belt(&o.kind) && (o.p.z - s.p.z).abs() < 0.01).and_then(|o| o.locate_tol(x, y, false, -0.015));
+    let (host, o) = on(s.host).map(|o| (s.host, o)).or_else(|| (0..lay.supports.len()).find_map(|h| on(h).map(|o| (h, o))))?;
+    // Bande suivante : seulement si elle continue à peu près dans le même sens
+    let (ux, uy) = s.p.u();
+    if o.tx * ux + o.ty * uy < 0.7 && host != s.host {
+        return None;
+    }
+    Some((host, Pose { x, y, z: s.p.z, a: o.ty.atan2(o.tx) }))
+}
+
+/// Réécrit `lay.v2` au format 3, avec la position actuelle des capteurs (`rank` : pièce de chaque capteur).
+fn v3_text(lay: &Layout, rank: &[usize]) -> String {
+    let mut pi = 0usize;
+    let mut head = false;
+    let mut out = String::with_capacity(lay.v2.len() + 64);
+    for raw in lay.v2.lines() {
+        let t: Vec<&str> = raw.split_whitespace().collect();
+        if t.is_empty() || t[0].starts_with('#') {
+            out.push_str(raw);
+        } else if !head {
+            head = true;
+            out.push_str("learnio-scene 3");
+        } else if t[0] == "sol" {
+            out.push_str(raw);
+        } else {
+            match rank.iter().position(|&p| p == pi).and_then(|k| lay.sensors.get(k)) {
+                Some(s) if t[0] == "sens" && t.len() > 5 => {
+                    out.push_str(&format!("sens {} {} {} {} {}", fnum(s.p.x), fnum(s.p.y), t[3], fnum(wrap(s.p.a).to_degrees()), t[5..].join(" ")))
+                }
+                _ => out.push_str(raw),
+            }
+            pi += 1;
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Réécrit une scène du format 1 au format 2 (puis `advance_sensors` la passe au format 3) : mêmes pièces, à leur position en mètres.
 fn to_v2(lay: &Layout, parts: &[(P, usize)], run_motor: &[String], src: &str) -> String {
     let lines: Vec<&str> = src.lines().collect();
     let pos = |q: &Pose| format!("{} {} {} {}", fnum(q.x), fnum(q.y), fnum(q.z), fnum(wrap(q.a).to_degrees().round()));

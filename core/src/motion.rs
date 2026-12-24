@@ -15,6 +15,9 @@ pub enum BoxState {
     Lost,
 }
 
+/// Demi-longueur d'une caisse le long de la bande, en mètres (la même pour toutes les tailles)
+pub const BOX_HALF: f32 = 0.42;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Crate {
     pub x: f32,
@@ -207,7 +210,6 @@ impl Sim {
     fn beam(&self, lay: &Layout, k: usize, filtered: bool) -> f32 {
         let s = lay.sensors[k];
         let (dx, dy) = s.p.u();
-        let (ex, ey) = s.p.at(0.5, 0.0);
         let mut best = LASER_RANGE;
         let h = self.deck_of(lay, s.host).0;
         for b in self.boxes.iter() {
@@ -215,10 +217,11 @@ impl Sim {
             if b.state != BoxState::On || (b.z - h).abs() > 0.5 || (filtered && !Self::sees(&s, b)) {
                 continue;
             }
-            let (rx, ry) = (ex - b.x, ey - b.y);
-            let a = rx * dx + ry * dy - 0.42;
+            let (rx, ry) = (s.p.x - b.x, s.p.y - b.y);
+            // De la tête du capteur à la face avant de la caisse
+            let a = rx * dx + ry * dy - BOX_HALF;
             let l = -rx * dy + ry * dx;
-            if l.abs() < 0.6 && a > -0.84 && a < best {
+            if l.abs() < 0.6 && a > -2.0 * BOX_HALF && a < best {
                 best = a.max(0.0);
             }
         }
@@ -278,7 +281,8 @@ impl Sim {
                 return false;
             }
             let (a, l) = s.p.local(b.x, b.y);
-            if s.on_mach { a.abs() < 0.25 && l.abs() < 0.25 } else { a > -0.02 && a < 1.0 && l.abs() < 0.6 }
+            // En travers de la bande : coupé de la face avant à la face arrière de la caisse
+            if s.on_mach { a.abs() < 0.25 && l.abs() < 0.25 } else { a.abs() < BOX_HALF && l.abs() < 0.6 }
         })
     }
 
