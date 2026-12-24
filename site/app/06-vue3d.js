@@ -14,6 +14,7 @@
     convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
     rotate: (dir) => rotateSel(dir),
     partMenu: (i, x, y) => partMenu(i, x, y),
+    sensLook: (p) => sensLook(p),
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },
@@ -252,7 +253,7 @@
     if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
     let type = TYPE_TXT[p.t] || '';
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
-    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'col' ? 'Capteur de couleur' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
+    if (p.t === 'sens') type = sensName(p);
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '');
     const named = BELTS.has(p.t) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
@@ -261,7 +262,7 @@
       $('inspNameRow').firstChild.textContent = BELTS.has(p.t) ? 'Moteur (toutes les bandes de ce nom)' : 'Nom dans le programme';
     }
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
-      : p.t === 'sens' && !meas ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
+      : p.t === 'sens' && !meas ? [['opt', 'Optique']].concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].court]), [['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']])
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
       : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']]
       : p.t === 'deco' ? [['barriere', 'Barrière'], ['rayonnage', 'Rayonnage'], ['armoire', 'Armoire'], ['cone', 'Cône'], ['marquage', 'Marquage au sol']] : [];
@@ -270,7 +271,8 @@
     if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
       if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop';
       else if (p.t === 'deco') { p.kind = v; decoKind = v; } // le cœur refuse si la case est déjà prise
-      else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
+      else if (p.t === 'sens') { p.kind = v; p.reach = SENS_TYPES[v] ? SENS_TYPES[v].portee || 0 : 0; if (sensBase(v) !== 'opt') p.mat = ''; if (v === 'las') { p.lvl = 'bas'; p.nf = false; p.col = ''; } }
+      else p.kind = v;
     }) && refreshInspector());
     const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
       : p.t === 'sens' && p.kind !== 'las' && !meas ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
@@ -323,6 +325,11 @@
     } else if (p.t === 'src') {
       srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
       chipRow2('Couleurs', [['non', 'Sans'], ['oui', 'Rouge, vert, bleu au hasard']], p.colors ? 'oui' : 'non', (v) => edit(() => { p.colors = v === 'oui'; }) && refreshInspector());
+    } else if (p.t === 'sens' && sensTor(p.kind)) {
+      // Réglages en données des capteurs tout ou rien (le moteur les lit dans la scène)
+      if (p.reach) numRow('Portée', [['reach', 'Portée (cm)', p.reach, 10, 500, 5, (v) => edit(() => { cur().reach = Math.round(v); })]]);
+      if (sensBase(p.kind) === 'opt') chipRow2('Matière', [['', 'Toutes'], ['metal', 'Métal'], ['carton', 'Carton']], p.mat || '', (v) => edit(() => { p.mat = v; }) && refreshInspector());
+      chipRow2('Couleur', [['', 'Toutes'], ['rouge', 'Rouge'], ['vert', 'Vert'], ['bleu', 'Bleu']], p.col || '', (v) => edit(() => { p.col = v; }) && refreshInspector());
     }
     $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
       : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
@@ -338,7 +345,7 @@
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : BELTS.has(p.t) && runIo[p.name] && runIo[p.name].drive ? 'Ce moteur est piloté par un variateur.'
       : BELTS.has(p.t) ? 'Les bandes qui portent le même nom de moteur tournent ensemble. Changez le nom pour leur donner un moteur à part.'
-      : p.t === 'sens' && p.kind !== 'las' ? 'Basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' : '';
+      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + 'Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;

@@ -99,7 +99,7 @@
     edMsg(clip.length + (clip.length > 1 ? ' pièces copiées.' : ' pièce copiée.') + ' « Coller » puis touchez où les poser.', false);
     return true;
   }
-  const PREFIX = (p) => (p.t === 'door' ? 'PORTE' : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'door' ? 'PORTE' : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].pref : 'S') : '');
   // Pièces collées : chacune a un nouveau nom ; les bandes d'un même moteur gardent un moteur commun (nouveau).
   function pasteSpecs(c) {
     if (!clip) return null;

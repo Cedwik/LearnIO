@@ -315,6 +315,22 @@ pub struct SensDef {
     pub lvl: u8,
     /// Posé sur un ascenseur ou une table tournante
     pub on_mach: bool,
+    /// Réglages en données (capteurs tout ou rien), pour ajouter des genres de capteurs sans toucher au moteur :
+    /// portée en mètres (0 = faisceau en travers de la bande ; sinon visée le long de la bande, vers l'amont,
+    /// comme le laser, et vrai si une caisse est à moins de cette distance)
+    pub reach: f32,
+    /// Matière vue : 0 toutes, 1 métal seulement, 2 carton seulement
+    pub mat: u8,
+    /// Couleur vue : 0 toutes, 1 rouge, 2 vert, 3 bleu
+    pub col: u8,
+}
+
+/// Options en données d'un capteur tout ou rien (voir SensDef).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct SensOpt {
+    pub reach: f32,
+    pub mat: u8,
+    pub col: u8,
 }
 
 /// Butée ou aiguillage : appui (convoyeur droit), position le long de l'appui, côté (aiguillage : +1 droite, -1 gauche).
@@ -517,7 +533,7 @@ enum P {
     Pal(Pose, String),
     Bin(Pose),
     Push(Pose, String),
-    Sens(Pose, SensKind, String, bool, u8),
+    Sens(Pose, SensKind, String, bool, u8, SensOpt),
     Vfd(Pose, String, u32),
     Pot(String),
     Disp(String),
@@ -860,13 +876,41 @@ impl Layout {
                         Some("col") => SensKind::Col,
                         _ => return err(line, "type de capteur attendu : opt, ind, las, bal, code ou col"),
                     };
-                    let bad = "un capteur s'écrit : sens (position) type NOM, suivi si besoin de nf (contact inversé) et de bas, milieu ou haut (hauteur)";
-                    if tl.len() < 2 || tl.len() > 4 {
+                    let bad = "un capteur s'écrit : sens (position) type NOM, suivi si besoin de nf (contact inversé), de bas, milieu ou haut (hauteur), de portee=…, metal, carton, rouge, vert, bleu et modele=…";
+                    if tl.len() < 2 || tl.len() > 9 {
                         return err(line, bad);
                     }
+                    let tor = matches!(k, SensKind::Opt | SensKind::Ind);
                     let (mut nf, mut lvl, mut seen_lvl) = (false, 0u8, false);
+                    let (mut so, mut seen_reach, mut seen_model) = (SensOpt::default(), false, false);
                     for opt in &tl[2..] {
+                        // Options en données : chacune une seule fois, valeurs vérifiées
+                        if let Some(v) = opt.strip_prefix("portee=") {
+                            let cm: u32 = match v.parse() {
+                                Ok(n) if tor && !seen_reach && (10..=500).contains(&n) => n,
+                                _ => return err(line, "portee= : un nombre entier de centimètres, de 10 à 500, une seule fois, pour une cellule ou un capteur inductif"),
+                            };
+                            seen_reach = true;
+                            so.reach = cm as f32 / 100.0;
+                            continue;
+                        }
+                        if let Some(v) = opt.strip_prefix("modele=") {
+                            let ok = !seen_model && !v.is_empty() && v.len() <= 16 && v.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_');
+                            if !ok {
+                                return err(line, "modele= : de 1 à 16 lettres minuscules, chiffres ou _, une seule fois");
+                            }
+                            seen_model = true;
+                            continue;
+                        }
                         match *opt {
+                            "metal" | "carton" if tor && so.mat == 0 && k == SensKind::Opt => so.mat = if *opt == "metal" { 1 } else { 2 },
+                            "rouge" | "vert" | "bleu" if tor && so.col == 0 => {
+                                so.col = match *opt {
+                                    "rouge" => 1,
+                                    "vert" => 2,
+                                    _ => 3,
+                                }
+                            }
                             "nf" if !nf && matches!(k, SensKind::Opt | SensKind::Ind) => nf = true,
                             "bas" | "milieu" | "haut" if !seen_lvl && matches!(k, SensKind::Opt | SensKind::Ind) => {
                                 seen_lvl = true;
@@ -881,7 +925,7 @@ impl Layout {
                     }
                     // Format 1 : la hauteur sera celle de la bande sous le capteur (z négatif = à retrouver)
                     let pose = if v1 { Pose { z: -1.0, ..pose } } else { pose };
-                    P::Sens(pose, k, check_name(tl[1], line, &mut used)?, nf, lvl)
+                    P::Sens(pose, k, check_name(tl[1], line, &mut used)?, nf, lvl, so)
                 }
                 "vfd" => {
                     if tl.is_empty() || tl.len() > 2 {
@@ -1280,15 +1324,15 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: 
     let mut outs: Vec<IoDef> = Vec::new();
     for (pi, (p, line)) in parts.iter().enumerate() {
         match p {
-            P::Sens(q, k, n, nf, lvl) => {
+            P::Sens(q, k, n, nf, lvl, so) => {
                 let host = match host_at(&lay, q.x, q.y, q.z) {
                     Some(hh) => hh,
                     None => return err(*line, "un capteur se pose sur un convoyeur, un ascenseur ou une table tournante"),
                 };
                 let hs = lay.supports[host];
                 let on_mach = matches!(hs.kind, SupKind::Lift { .. } | SupKind::Turn { .. });
-                if on_mach && !matches!(k, SensKind::Opt | SensKind::Ind) {
-                    return err(*line, "sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif");
+                if on_mach && (!matches!(k, SensKind::Opt | SensKind::Ind) || so.reach > 0.0) {
+                    return err(*line, "sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif, sans portée");
                 }
                 // Repère du capteur : celui de la bande sous lui
                 let o = hs.locate(q.x, q.y, false).unwrap_or(OnSup { a: 0.0, l: 0.0, tx: 1.0, ty: 0.0 });
@@ -1303,7 +1347,7 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, v1: 
                         return err(*line, "une balance ou un lecteur de code se pose seul à son endroit");
                     }
                 }
-                lay.sensors.push(SensDef { p: pose, host, kind: *k, nf: *nf, lvl: *lvl, on_mach });
+                lay.sensors.push(SensDef { p: pose, host, kind: *k, nf: *nf, lvl: *lvl, on_mach, reach: so.reach, mat: if *k == SensKind::Ind { 1 } else { so.mat }, col: so.col });
                 let (kind, int) = match k {
                     SensKind::Las => ("las", true),
                     SensKind::Bal => ("bal", true),

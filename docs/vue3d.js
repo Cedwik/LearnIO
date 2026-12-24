@@ -562,13 +562,22 @@ function build() {
       const piece = (n) => copie(node(models.capteurs, n));
       const post = (s, h) => { const po = piece('Poteau'); po.scale.y = h; add(po, 0, 0, off * s); add(piece('Pied'), 0, 0, off * s); };
       const head = (n, s, own2) => { const h = copie(node(models.capteurs, n), own2); h.rotation.y = s > 0 ? 0 : Math.PI; add(h, 0, y, off * s); const e = piece('Équerre'); e.rotation.y = h.rotation.y; add(e, 0, y, off * s); return h; };
-      if (p.kind === 'opt') {
+      const look = api.sensLook ? api.sensLook(p) : p.kind === 'ind' ? 'inductif' : p.kind === 'las' ? 'las' : 'travers';
+      if (look === 'visee') {
+        // Détection directe : une tête sur un poteau à côté de la bande, qui vise vers l'amont sur sa portée
+        post(1, y + 0.06); head('Tête laser', 1);
+        const bm = new THREE.MeshBasicMaterial({ color: 0x3fc1b0, transparent: true, opacity: 0.6 });
+        const beam = new THREE.Mesh(geoBox(1, 0.012, 0.012), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
+        beam.scale.x = Math.max(0.1, Math.min(5, (p.reach || 60) / 100));
+        const g = new THREE.Group(); g.position.set(cx - 0.05, y + 0.005, cz); g.add(beam); tgt.add(g);
+        live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, cx, y + 0.16, off, LV[p.lvl] || 0) });
+      } else if (look === 'travers' && p.kind !== 'las') {
         for (const s of [-1, 1]) post(s, y + 0.08);
         head('Tête optique', 1); head('Réflecteur', -1);
         const bm = new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, opacity: 0.8 });
         tgt.add(mesh(geoBox(0.012, 0.012, off * 2 - 0.2), bm, cx, y, cz));
         live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, cx, y + 0.16, off, LV[p.lvl] || 0) });
-      } else if (p.kind === 'ind') {
+      } else if (look === 'inductif') {
         post(1, y + 0.04);
         const h = head('Tête inductive', 1, [nameOf('Bout inductif')]);
         const tip = h.getObjectByName(nameOf('Bout inductif')), m = tip.material; m.emissive = new THREE.Color(0x000000);

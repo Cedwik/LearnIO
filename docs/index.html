@@ -808,6 +808,7 @@ body.at-open{overflow:hidden}
 <li>Un <b>variateur</b> posé sur un convoyeur remplace son moteur tout ou rien. Il se pilote par un mot de commande (<code>VF1_CMD</code>) et une consigne (<code>VF1_CONS</code>, 16384 = 100 %), et renvoie un mot d'état (<code>VF1_ETAT</code>) et sa vitesse (<code>VF1_VIT</code>).</li>
 <li>Séquence : <code>16#047E</code> (prêt), puis <code>16#047F</code> (marche). Après un défaut : <code>16#04FE</code> pour acquitter, puis de nouveau prêt et marche.</li>
 <li>Bits utiles du mot d'état : <code>.%X2</code> en fonctionnement, <code>.%X3</code> défaut, <code>.%X6</code> enclenchement bloqué.</li>
+<li>La <b>détection directe</b> est une cellule sans réflecteur, posée à côté de la bande, qui regarde vers l'amont : 1 quand une caisse arrive à moins de sa <b>portée</b> (réglable de 10 à 500 cm). Idéale au bout d'un convoyeur, sans rien mettre sur le passage. Les cellules peuvent aussi ne voir que le <b>métal</b> ou le <b>carton</b>, et qu'une <b>couleur</b> (fiche de la pièce).</li>
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
@@ -891,6 +892,7 @@ body.at-open{overflow:hidden}
 <li><b>Interface</b> d'un bloc : Input, Output, InOut, Static (FB) et Temp. <b>Variables API</b> : les entrées et sorties de l'usine (%I, %Q) et les variables globales, avec une colonne <b>Adresse</b> : %M2.1 pour un BOOL, %MW10 pour un INT (« Adresses automatiques » en donne une à chacune). Dans le code, on écrit le nom ou l'adresse : <code>IF %I0.0 THEN %M2.1 := TRUE; END_IF;</code>. Différence avec un vrai automate : une adresse ne désigne qu'une variable (%MW2 et %M2.0 ne se recouvrent pas).</li>
 <li>Une erreur s'affiche tout de suite, avec le bloc et la ligne ou le réseau : touchez-la pour y aller. <b>Compiler</b> vérifie sans toucher à l'automate ; <b>Charger</b> envoie le programme (Ctrl+Entrée). Tant qu'il n'est pas chargé, l'automate garde l'ancien.</li>
 <li><b>👓 Visualiser</b> : contacts et fils passants en vert, valeurs en direct. Pour un FB, choisissez l'instance visualisée.</li>
+<li><b>Clic droit</b> (ou appui long au doigt) sur un élément d'un réseau : ses variables avec leur adresse et leur valeur en direct (1, 0, × pour forcer une entrée ou une sortie), puis Modifier, Supprimer, Références croisées et Copier le nom. Sur le fond d'un réseau : ajouter un réseau après, ou le supprimer. En SCL, le clic droit porte sur le mot sous le pointeur ; Maj + clic droit garde le menu du navigateur (copier, coller).</li>
 </ul>
 <h3>GRAFCET</h3>
 <ul>
@@ -953,6 +955,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.20.4"></script>
+<script src="app.js?v=0.21.0"></script>
 </body>
 </html>

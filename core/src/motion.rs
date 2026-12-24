@@ -199,6 +199,12 @@ impl Sim {
     /// Mesure du capteur laser n° `k` : distance jusqu'à la caisse la plus proche en amont,
     /// de 0 (au contact) à 27648 (rien à moins de 5 mètres).
     pub fn laser(&self, lay: &Layout, k: usize) -> i32 {
+        (self.beam(lay, k, false) / LASER_RANGE * ANALOG_MAX as f32).round() as i32
+    }
+
+    /// Distance en mètres de la première caisse sur le faisceau du capteur `k`, qui vise le long de sa bande
+    /// vers l'amont (LASER_RANGE si rien). Avec `filtered`, seules comptent les caisses que ce capteur sait voir.
+    fn beam(&self, lay: &Layout, k: usize, filtered: bool) -> f32 {
         let s = lay.sensors[k];
         let (dx, dy) = s.p.u();
         let (ex, ey) = s.p.at(0.5, 0.0);
@@ -206,7 +212,7 @@ impl Sim {
         let h = self.deck_of(lay, s.host).0;
         for b in self.boxes.iter() {
             // Le faisceau passe à la hauteur de sa bande : les caisses d'un autre étage ne le coupent pas.
-            if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
+            if b.state != BoxState::On || (b.z - h).abs() > 0.5 || (filtered && !Self::sees(&s, b)) {
                 continue;
             }
             let (rx, ry) = (ex - b.x, ey - b.y);
@@ -216,7 +222,12 @@ impl Sim {
                 best = a.max(0.0);
             }
         }
-        (best / LASER_RANGE * ANALOG_MAX as f32).round() as i32
+        best
+    }
+
+    /// Ce que le capteur sait voir : taille (hauteur de montage), matière et couleur.
+    fn sees(s: &SensDef, b: &Crate) -> bool {
+        b.size >= s.lvl && (s.mat == 0 || (s.mat == 1) == (b.mat == Mat::Metal)) && (s.col == 0 || b.col == s.col)
     }
 
     /// Après un réglage en marche : la prochaine caisse ne tarde pas plus que la nouvelle cadence.
@@ -252,10 +263,14 @@ impl Sim {
     /// État du capteur tout ou rien n° `k` (avant inversion éventuelle).
     pub fn sensor(&self, lay: &Layout, k: usize) -> bool {
         let s = lay.sensors[k];
+        // Visée le long de la bande (réglage « portée ») : une caisse vue à moins de cette distance
+        if s.reach > 0.0 {
+            return self.beam(lay, k, true) < s.reach;
+        }
         let h = self.deck_of(lay, s.host).0;
         self.boxes.iter().any(|b| {
             // Un capteur monté plus haut ne voit que les caisses assez grandes pour l'atteindre.
-            if b.state != BoxState::On || b.size < s.lvl || (s.kind == SensKind::Ind && b.mat != Mat::Metal) {
+            if b.state != BoxState::On || !Self::sees(&s, b) {
                 return false;
             }
             // Pas une caisse d'un autre étage

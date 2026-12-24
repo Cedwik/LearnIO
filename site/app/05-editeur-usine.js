@@ -2,11 +2,12 @@
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['courbe', 'Convoyeur courbe', '#5f6873'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
     ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
-    ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
+    ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']]
+    .concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].nom, SENS_TYPES[k].couleur])); // genres de capteurs en données
   let tool = 'sel', toolAng = 0, decoKind = 'barriere';
   // Liste des composants à gauche de l'usine (mode Édition), rangée par familles ; une ligne sur deux un peu plus claire.
   const GROUPS = [['Outils', ['sel', 'move', 'erase']], ['Convoyeurs', ['conv', 'courbe', 'src', 'bin', 'div', 'lift', 'turn', 'pal']],
-    ['Capteurs', ['opt', 'ind', 'las', 'bal', 'code', 'col']], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
+    ['Capteurs', ['opt'].concat(Object.keys(SENS_TYPES), ['ind', 'las', 'bal', 'code', 'col'])], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
   const TOOL_BY = {}; TOOLS.forEach((t) => { TOOL_BY[t[0]] = t; });
   GROUPS.forEach(([title, ids]) => {
     $('tools').appendChild(mk('h3', null, title));
@@ -62,7 +63,8 @@
   }
   const TYPE_TXT = { door: 'Porte de sécurité', div: 'Aiguillage', light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', courbe: 'Convoyeur courbe', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
-  const SENS = new Set(['opt', 'ind', 'las', 'bal', 'code', 'col']);
+  const SENS = new Set(['opt', 'ind', 'las', 'bal', 'code', 'col'].concat(Object.keys(SENS_TYPES)));
+  const CELL = (k) => sensTor(k) || k === 'las'; // capteurs qui peuvent changer de genre sur place
   const MAXN = { tank: 4, door: 4, lift: 6, turn: 6, pal: 6, light: 6 };
   // Bout de bande le plus proche (à 0,6 m au plus) : pour continuer une ligne.
   function nearEnd(pt, onlyOut) {
@@ -113,17 +115,17 @@
     }
     if (tool === 'paste') { const pl = pastePlan(P0); return pl ? { specs: pl.specs } : { specs: [] }; }
     if (SENS.has(tool) || tool === 'stop' || tool === 'div' || tool === 'vfd') {
-      const machOk = tool === 'opt' || tool === 'ind', host = beltAt(pt.x, pt.y, machOk);
+      const machOk = sensTor(tool) && !(SENS_TYPES[tool] && SENS_TYPES[tool].portee), host = beltAt(pt.x, pt.y, machOk);
       const t = SENS.has(tool) ? 'sens' : tool;
-      if (!machOk && SENS.has(tool)) { const m = beltAt(pt.x, pt.y, true); if (m && m.mach) return { specs: [{ t, kind: tool, x: m.x, y: m.y, z: m.z, a: m.ang }], bad: 'Sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif.' }; }
-      if (!host) return { specs: [{ t, kind: tool, x: pt.x, y: pt.y, z: 0, a: toolAng }], bad: tool === 'opt' || tool === 'ind' ? 'Ce capteur se pose sur un convoyeur, un ascenseur ou une table tournante.' : 'Cette pièce se pose sur un convoyeur.' };
+      if (!machOk && SENS.has(tool)) { const m = beltAt(pt.x, pt.y, true); if (m && m.mach) return { specs: [{ t, kind: tool, x: m.x, y: m.y, z: m.z, a: m.ang }], bad: 'Sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif, sans portée.' }; }
+      if (!host) return { specs: [{ t, kind: tool, x: pt.x, y: pt.y, z: 0, a: toolAng }], bad: machOk ? 'Ce capteur se pose sur un convoyeur, un ascenseur ou une table tournante.' : 'Cette pièce se pose sur un convoyeur.' };
       const x = snapAlong(host, pt), y = x[1];
       const sp = { t, x: Math.round(x[0] * 1000) / 1000, y: Math.round(y * 1000) / 1000, z: host.z, a: host.ang, mach: !!host.mach };
       if (t === 'sens') {
-        sp.kind = tool; sp.nf = false; sp.lvl = 'bas'; sp.name = freeName(tool === 'las' ? 'LASER' : tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : tool === 'code' ? 'CODE' : 'S');
+        sp.kind = tool; sp.nf = false; sp.lvl = 'bas'; sp.reach = SENS_TYPES[tool] ? SENS_TYPES[tool].portee || 0 : 0; sp.mat = ''; sp.col = ''; sp.name = freeName(SENS_TYPES[tool] ? SENS_TYPES[tool].pref : tool === 'las' ? 'LASER' : tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : tool === 'code' ? 'CODE' : 'S');
         // Cellules superposées : à la première hauteur libre
         const near = scene.parts.filter((q) => q.t === 'sens' && Math.abs(q.x - sp.x) < 0.3 && Math.abs(q.y - sp.y) < 0.3 && Math.abs((q.z || 0) - sp.z) < 0.3);
-        const r0 = { specs: [sp] }, oneKind = near.length === 1 && near[0].kind !== tool && ['opt', 'ind', 'las'].indexOf(near[0].kind) >= 0 && ['opt', 'ind', 'las'].indexOf(tool) >= 0;
+        const r0 = { specs: [sp] }, oneKind = near.length === 1 && near[0].kind !== tool && CELL(near[0].kind) && CELL(tool);
         if (near.length && !oneKind) {
           if (host.mach) r0.bad = 'Cette plate-forme a déjà son capteur.';
           else if (['bal', 'code', 'col'].indexOf(tool) >= 0 || near.some((q) => ['bal', 'code', 'col'].indexOf(q.kind) >= 0)) r0.bad = 'Une balance, un lecteur de code ou un capteur de couleur se pose seul à son endroit.';
@@ -176,9 +178,9 @@
     const sp = r.specs[0];
     if (t === 'sens' && sp.kind !== 'bal' && sp.kind !== 'code' && sp.kind !== 'col') {
       const near = scene.parts.map((q, i) => i).filter((i) => scene.parts[i].t === 'sens' && Math.abs(scene.parts[i].x - sp.x) < 0.3 && Math.abs(scene.parts[i].y - sp.y) < 0.3 && Math.abs((scene.parts[i].z || 0) - sp.z) < 0.3);
-      if (near.length === 1 && scene.parts[near[0]].kind !== sp.kind && ['opt', 'ind', 'las'].indexOf(scene.parts[near[0]].kind) >= 0) {
+      if (near.length === 1 && scene.parts[near[0]].kind !== sp.kind && CELL(scene.parts[near[0]].kind)) {
         const q = scene.parts[near[0]];
-        edit(() => { q.kind = sp.kind; if (sp.kind === 'las') { q.lvl = 'bas'; q.nf = false; } }); return;
+        edit(() => { q.kind = sp.kind; q.reach = sp.reach || 0; if (sensBase(sp.kind) !== 'opt') q.mat = ''; if (sp.kind === 'las') { q.lvl = 'bas'; q.nf = false; q.col = ''; } }); return;
       }
     }
     delete sp.mach;

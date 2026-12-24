@@ -414,10 +414,20 @@
         labels.push({ t: p.name + ' ' + Math.round(v), p: P(ex, ey + 0.5, 2.0), on: v < 27648 });
         return;
       }
+      if (p.t === 'sens' && sensLook(p) === 'visee') { // détection directe : à côté de la bande, elle vise vers l'amont sur sa portée
+        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv, len = (p.reach || 60) / 100, sees = on !== !!p.nf;
+        B.push({ k: dk(ex, ey) + 0.3, f: () => {
+          seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], '#9aa4b2', 3);
+          seg([ex, ey + 0.5, zb], [ex, ey, zb], '#9aa4b2', 3);
+          ctx.globalAlpha = sees ? 0.95 : 0.5; seg([ex, ey, zb - 0.05], [ex - len, ey, zb - 0.05], sees ? '#4ccb7f' : '#3fc1b0', 2); ctx.globalAlpha = 1;
+        } });
+        labels.push({ t: p.name, p: P(ex, ey + 0.5, 2.25), on, up: lv });
+        return;
+      }
       if (p.t === 'sens') {
         const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv; // hauteur du faisceau
         const post = (sd, h2) => { const x2 = ex + q[0] * sd, y2 = ey + q[1] * sd; return { k: dk(x2, y2), x2, y2, h: h2 }; };
-        if (p.kind === 'opt') {
+        if (sensLook(p) === 'travers') {
           const a2 = post(-0.5, zb + 0.15), b2 = post(0.5, zb + 0.15), far = a2.k <= b2.k ? a2 : b2, near = far === a2 ? b2 : a2;
           B.push({ k: far.k - 0.02, f: () => {
             seg([far.x2, far.y2, 1], [far.x2, far.y2, zb + 0.15], '#9aa4b2', 3);
@@ -526,7 +536,8 @@
       else if (t === 'code' || t === 'col') box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835']));
       else {
         const ex = 0.5, ey = 0.5, zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(sp.lvl || 'bas'));
-        if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex, ey + s2, 1], [ex, ey + s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey - 0.5, zb], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
+        if (SENS_TYPES[t] && SENS_TYPES[t].vue === 'visee') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, zb - 0.05], [ex - (SENS_TYPES[t].portee || 60) / 100, ey, zb - 0.05], bad ? '#ff6b5e' : '#3fc1b0', 2); }
+        else if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex, ey + s2, 1], [ex, ey + s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey - 0.5, zb], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
         else if (t === 'ind') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey + 0.5, zb], [ex, ey + 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
         else if (t === 'las') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - 2, ey, 1.4], '#ff6b5e', 1.5); }
         else if (t === 'stop') box3(ex - 0.04, ey - 0.4, ex + 0.04, ey + 0.4, 1, 1.4, col(['#f2b53a', '#c98f1f', '#a87616']));

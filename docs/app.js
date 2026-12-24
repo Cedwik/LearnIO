@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.20.4', BUILD = '24/12/2026 11:01'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.21.0', BUILD = '24/12/2026 11:46'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -97,6 +97,64 @@
   try { const o = JSON.parse(store.get(K_CMT) || '{}'); if (o && typeof o === 'object') Object.keys(o).slice(0, 400).forEach((k) => { if (/^[A-Z_][A-Z0-9_]{0,23}$/.test(k) && okCmt(o[k])) comments[k] = okCmt(o[k]); }); } catch (e) { comments = {}; }
 
 
+  // ---------- Genres de capteurs, en données ----------
+  // Les capteurs tout ou rien du moteur (cellule « opt », inductif « ind ») acceptent des réglages en données :
+  // portee=… (cm, visée le long de la bande vers l'amont), metal / carton, rouge / vert / bleu, et modele=… (le nom du
+  // genre ci-dessous, que le moteur garde sans s'en servir). Ajouter un genre de capteur = ajouter une entrée ici :
+  // pas besoin de recompiler le moteur.
+  //   base : genre du moteur (opt ou ind) ; portee : portée par défaut en cm (absente = faisceau en travers) ;
+  //   mat : 'metal' ou 'carton' imposé ; col : 'rouge', 'vert' ou 'bleu' imposé ; vue : dessin (travers, visee, inductif) ;
+  //   nom, court (dans les choix), couleur (catalogue), pref (début du nom), aide (fiche).
+  const SENS_TYPES = {
+    diffus: { base: 'opt', portee: 60, vue: 'visee', nom: 'Détection directe', court: 'Détection directe', couleur: '#3fc1b0', pref: 'S',
+      aide: 'Cellule sans réflecteur, posée à côté de la bande et qui regarde vers l\'amont : 1 quand une caisse arrive à moins de sa portée. Pratique au bout d\'un convoyeur, sans rien mettre sur le passage.' },
+  };
+  const SENS_BASE_TXT = { opt: 'optique', ind: 'inductif' };
+  // Genre du moteur d'un capteur (opt, ind, las, bal, code, col)
+  const sensBase = (k) => (SENS_TYPES[k] ? SENS_TYPES[k].base : k);
+  // Capteur tout ou rien (cellule, inductif, et tous les genres en données)
+  const sensTor = (k) => sensBase(k) === 'opt' || sensBase(k) === 'ind';
+  // Dessin : travers (cellule et réflecteur), inductif, visee (le long de la bande)
+  const sensLook = (p) => (p.reach ? 'visee' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].vue : sensBase(p.kind) === 'ind' ? 'inductif' : 'travers');
+  // Lecture des options d'une ligne « sens » (après le genre et le nom). Tout ce qui n'est pas reconnu est ignoré ici :
+  // le moteur, lui, refuse la ligne entière et l'explique.
+  function sensReadOpts(p, base, r) {
+    p.reach = 0; p.mat = ''; p.col = '';
+    let model = '';
+    for (const w of r) {
+      if (/^portee=\d{1,3}$/.test(w)) { const n = parseInt(w.slice(7), 10); if (n >= 10 && n <= 500) p.reach = n; }
+      else if (w === 'metal' || w === 'carton') p.mat = w;
+      else if (w === 'rouge' || w === 'vert' || w === 'bleu') p.col = w;
+      else if (/^modele=[a-z0-9_]{1,16}$/.test(w)) model = w.slice(7);
+    }
+    const ty = SENS_TYPES[model];
+    p.kind = ty && ty.base === base ? model : base;
+    // Réglages imposés par le genre : la ligne fait foi s'ils y sont, sinon ceux du genre
+    if (ty && p.kind === model) { if (!p.reach && ty.portee) p.reach = ty.portee; }
+  }
+  // Écriture des options d'un capteur, dans l'ordre accepté par le moteur
+  function sensWriteOpts(p) {
+    if (!sensTor(p.kind)) return '';
+    const ty = SENS_TYPES[p.kind];
+    let s = '';
+    if (p.reach) s += ' portee=' + Math.max(10, Math.min(500, Math.round(p.reach)));
+    const mat = (ty && ty.mat) || p.mat;
+    if (mat && sensBase(p.kind) === 'opt') s += ' ' + mat;
+    const col = (ty && ty.col) || p.col;
+    if (col) s += ' ' + col;
+    if (ty) s += ' modele=' + p.kind;
+    return s;
+  }
+  // Nom affiché d'un capteur
+  function sensName(p) {
+    const k = p.kind, ty = SENS_TYPES[k];
+    let s = ty ? ty.nom : k === 'bal' ? 'Balance' : k === 'col' ? 'Capteur de couleur' : k === 'code' ? 'Lecteur de code' : k === 'las' ? 'Capteur laser' : 'Capteur ' + (SENS_BASE_TXT[k] || 'optique');
+    if (sensTor(k)) {
+      if (p.mat && sensBase(k) === 'opt') s += p.mat === 'metal' ? ', métal seulement' : ', carton seulement';
+      if (p.col) s += ', ' + p.col + ' seulement';
+    }
+    return s;
+  }
   // ---------- Modèles ----------
   const files = {};
   async function grab(path) {
@@ -140,7 +198,7 @@
       else if (p.t === 'deco') L.push(at + ' ' + p.kind);
       else if (p.t === 'div') L.push(at + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
       else if (p.t === 'bin') L.push(at);
-      else if (p.t === 'sens') L.push(at + ' ' + p.kind + ' ' + p.name + (p.nf && p.kind !== 'las' ? ' nf' : '') + (p.lvl && p.lvl !== 'bas' && p.kind !== 'las' ? ' ' + p.lvl : ''));
+      else if (p.t === 'sens') L.push(at + ' ' + sensBase(p.kind) + ' ' + p.name + (p.nf && sensTor(p.kind) ? ' nf' : '') + (p.lvl && p.lvl !== 'bas' && sensTor(p.kind) ? ' ' + p.lvl : '') + sensWriteOpts(p));
       else if (p.t === 'vfd') L.push(at + ' ' + p.name + ' ' + (p.ramp || 2000));
       else if (p.t === 'tank') L.push(at + ' ' + p.name + (p.prop ? ' prop' : '') + (p.pump ? ' pompe' : '') + (p.conso ? ' conso' : ''));
       else if (p.t === 'aru' || p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
@@ -181,7 +239,7 @@
       else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') p.name = U(o[0]);
       else if (p.t === 'deco') p.kind = DECOS.indexOf(o[0]) >= 0 ? o[0] : 'cone';
       else if (p.t === 'div') { p.name = U(o[0]); p.side = o[1] === 'gauche' ? 'gauche' : 'droite'; }
-      else if (p.t === 'sens') { p.kind = o[0]; p.name = U(o[1]); const r = o.slice(2); p.nf = r.indexOf('nf') >= 0; p.lvl = r.indexOf('haut') >= 0 ? 'haut' : r.indexOf('milieu') >= 0 ? 'milieu' : 'bas'; }
+      else if (p.t === 'sens') { p.name = U(o[1]); const r = o.slice(2); sensReadOpts(p, o[0], r); p.nf = r.indexOf('nf') >= 0; p.lvl = r.indexOf('haut') >= 0 ? 'haut' : r.indexOf('milieu') >= 0 ? 'milieu' : 'bas'; }
       else if (p.t === 'vfd') { p.name = U(o[0]); p.ramp = n(o[1]) || 2000; }
       else if (p.t === 'tank') { p.name = U(o[0]); p.prop = o.indexOf('prop') >= 0; p.pump = o.indexOf('pompe') >= 0; p.conso = o.indexOf('conso') >= 0; }
       else if (p.t !== 'bin') continue;
@@ -801,10 +859,20 @@
         labels.push({ t: p.name + ' ' + Math.round(v), p: P(ex, ey + 0.5, 2.0), on: v < 27648 });
         return;
       }
+      if (p.t === 'sens' && sensLook(p) === 'visee') { // détection directe : à côté de la bande, elle vise vers l'amont sur sa portée
+        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv, len = (p.reach || 60) / 100, sees = on !== !!p.nf;
+        B.push({ k: dk(ex, ey) + 0.3, f: () => {
+          seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], '#9aa4b2', 3);
+          seg([ex, ey + 0.5, zb], [ex, ey, zb], '#9aa4b2', 3);
+          ctx.globalAlpha = sees ? 0.95 : 0.5; seg([ex, ey, zb - 0.05], [ex - len, ey, zb - 0.05], sees ? '#4ccb7f' : '#3fc1b0', 2); ctx.globalAlpha = 1;
+        } });
+        labels.push({ t: p.name, p: P(ex, ey + 0.5, 2.25), on, up: lv });
+        return;
+      }
       if (p.t === 'sens') {
         const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv; // hauteur du faisceau
         const post = (sd, h2) => { const x2 = ex + q[0] * sd, y2 = ey + q[1] * sd; return { k: dk(x2, y2), x2, y2, h: h2 }; };
-        if (p.kind === 'opt') {
+        if (sensLook(p) === 'travers') {
           const a2 = post(-0.5, zb + 0.15), b2 = post(0.5, zb + 0.15), far = a2.k <= b2.k ? a2 : b2, near = far === a2 ? b2 : a2;
           B.push({ k: far.k - 0.02, f: () => {
             seg([far.x2, far.y2, 1], [far.x2, far.y2, zb + 0.15], '#9aa4b2', 3);
@@ -913,7 +981,8 @@
       else if (t === 'code' || t === 'col') box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835']));
       else {
         const ex = 0.5, ey = 0.5, zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(sp.lvl || 'bas'));
-        if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex, ey + s2, 1], [ex, ey + s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey - 0.5, zb], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
+        if (SENS_TYPES[t] && SENS_TYPES[t].vue === 'visee') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, zb - 0.05], [ex - (SENS_TYPES[t].portee || 60) / 100, ey, zb - 0.05], bad ? '#ff6b5e' : '#3fc1b0', 2); }
+        else if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex, ey + s2, 1], [ex, ey + s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey - 0.5, zb], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
         else if (t === 'ind') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey + 0.5, zb], [ex, ey + 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
         else if (t === 'las') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - 2, ey, 1.4], '#ff6b5e', 1.5); }
         else if (t === 'stop') box3(ex - 0.04, ey - 0.4, ex + 0.04, ey + 0.4, 1, 1.4, col(['#f2b53a', '#c98f1f', '#a87616']));
@@ -1037,7 +1106,7 @@
     edMsg(clip.length + (clip.length > 1 ? ' pièces copiées.' : ' pièce copiée.') + ' « Coller » puis touchez où les poser.', false);
     return true;
   }
-  const PREFIX = (p) => (p.t === 'door' ? 'PORTE' : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : 'S') : '');
+  const PREFIX = (p) => (p.t === 'door' ? 'PORTE' : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].pref : 'S') : '');
   // Pièces collées : chacune a un nouveau nom ; les bandes d'un même moteur gardent un moteur commun (nouveau).
   function pasteSpecs(c) {
     if (!clip) return null;
@@ -1140,7 +1209,7 @@
         $('drives').appendChild(b);
       }
       const part = scene.parts[v.part];
-      const desc = v.kind === 'sens' ? (part && part.kind === 'ind' ? 'Capteur inductif (métal)' : 'Capteur optique') : KIND_TXT[v.kind] || '';
+      const desc = v.kind === 'sens' ? (part ? sensName(part) : 'Capteur optique') : KIND_TXT[v.kind] || '';
       const row = mk('div', 'io'), nm = mk('div', 'nm');
       nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc), cmtField(v.name));
       const owner = scene.parts[v.part];
@@ -1290,11 +1359,12 @@
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['courbe', 'Convoyeur courbe', '#5f6873'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
     ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
-    ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']];
+    ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']]
+    .concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].nom, SENS_TYPES[k].couleur])); // genres de capteurs en données
   let tool = 'sel', toolAng = 0, decoKind = 'barriere';
   // Liste des composants à gauche de l'usine (mode Édition), rangée par familles ; une ligne sur deux un peu plus claire.
   const GROUPS = [['Outils', ['sel', 'move', 'erase']], ['Convoyeurs', ['conv', 'courbe', 'src', 'bin', 'div', 'lift', 'turn', 'pal']],
-    ['Capteurs', ['opt', 'ind', 'las', 'bal', 'code', 'col']], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
+    ['Capteurs', ['opt'].concat(Object.keys(SENS_TYPES), ['ind', 'las', 'bal', 'code', 'col'])], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
   const TOOL_BY = {}; TOOLS.forEach((t) => { TOOL_BY[t[0]] = t; });
   GROUPS.forEach(([title, ids]) => {
     $('tools').appendChild(mk('h3', null, title));
@@ -1350,7 +1420,8 @@
   }
   const TYPE_TXT = { door: 'Porte de sécurité', div: 'Aiguillage', light: 'Colonne lumineuse', deco: 'Décor', aru: "Arrêt d'urgence", conv: 'Convoyeur', courbe: 'Convoyeur courbe', src: 'Arrivée de caisses', bin: 'Bac', push: 'Vérin', sens: 'Capteur', stop: 'Butée', vfd: 'Variateur de vitesse', tank: 'Citerne', lift: 'Ascenseur', turn: 'Table tournante', pal: 'Palettiseur' };
   const LEVELS = ['bas', 'milieu', 'haut'], LVL_TXT = { bas: 'basse', milieu: 'moyenne', haut: 'haute' };
-  const SENS = new Set(['opt', 'ind', 'las', 'bal', 'code', 'col']);
+  const SENS = new Set(['opt', 'ind', 'las', 'bal', 'code', 'col'].concat(Object.keys(SENS_TYPES)));
+  const CELL = (k) => sensTor(k) || k === 'las'; // capteurs qui peuvent changer de genre sur place
   const MAXN = { tank: 4, door: 4, lift: 6, turn: 6, pal: 6, light: 6 };
   // Bout de bande le plus proche (à 0,6 m au plus) : pour continuer une ligne.
   function nearEnd(pt, onlyOut) {
@@ -1401,17 +1472,17 @@
     }
     if (tool === 'paste') { const pl = pastePlan(P0); return pl ? { specs: pl.specs } : { specs: [] }; }
     if (SENS.has(tool) || tool === 'stop' || tool === 'div' || tool === 'vfd') {
-      const machOk = tool === 'opt' || tool === 'ind', host = beltAt(pt.x, pt.y, machOk);
+      const machOk = sensTor(tool) && !(SENS_TYPES[tool] && SENS_TYPES[tool].portee), host = beltAt(pt.x, pt.y, machOk);
       const t = SENS.has(tool) ? 'sens' : tool;
-      if (!machOk && SENS.has(tool)) { const m = beltAt(pt.x, pt.y, true); if (m && m.mach) return { specs: [{ t, kind: tool, x: m.x, y: m.y, z: m.z, a: m.ang }], bad: 'Sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif.' }; }
-      if (!host) return { specs: [{ t, kind: tool, x: pt.x, y: pt.y, z: 0, a: toolAng }], bad: tool === 'opt' || tool === 'ind' ? 'Ce capteur se pose sur un convoyeur, un ascenseur ou une table tournante.' : 'Cette pièce se pose sur un convoyeur.' };
+      if (!machOk && SENS.has(tool)) { const m = beltAt(pt.x, pt.y, true); if (m && m.mach) return { specs: [{ t, kind: tool, x: m.x, y: m.y, z: m.z, a: m.ang }], bad: 'Sur un ascenseur ou une table tournante, seulement une cellule ou un capteur inductif, sans portée.' }; }
+      if (!host) return { specs: [{ t, kind: tool, x: pt.x, y: pt.y, z: 0, a: toolAng }], bad: machOk ? 'Ce capteur se pose sur un convoyeur, un ascenseur ou une table tournante.' : 'Cette pièce se pose sur un convoyeur.' };
       const x = snapAlong(host, pt), y = x[1];
       const sp = { t, x: Math.round(x[0] * 1000) / 1000, y: Math.round(y * 1000) / 1000, z: host.z, a: host.ang, mach: !!host.mach };
       if (t === 'sens') {
-        sp.kind = tool; sp.nf = false; sp.lvl = 'bas'; sp.name = freeName(tool === 'las' ? 'LASER' : tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : tool === 'code' ? 'CODE' : 'S');
+        sp.kind = tool; sp.nf = false; sp.lvl = 'bas'; sp.reach = SENS_TYPES[tool] ? SENS_TYPES[tool].portee || 0 : 0; sp.mat = ''; sp.col = ''; sp.name = freeName(SENS_TYPES[tool] ? SENS_TYPES[tool].pref : tool === 'las' ? 'LASER' : tool === 'bal' ? 'POIDS' : tool === 'col' ? 'COUL' : tool === 'code' ? 'CODE' : 'S');
         // Cellules superposées : à la première hauteur libre
         const near = scene.parts.filter((q) => q.t === 'sens' && Math.abs(q.x - sp.x) < 0.3 && Math.abs(q.y - sp.y) < 0.3 && Math.abs((q.z || 0) - sp.z) < 0.3);
-        const r0 = { specs: [sp] }, oneKind = near.length === 1 && near[0].kind !== tool && ['opt', 'ind', 'las'].indexOf(near[0].kind) >= 0 && ['opt', 'ind', 'las'].indexOf(tool) >= 0;
+        const r0 = { specs: [sp] }, oneKind = near.length === 1 && near[0].kind !== tool && CELL(near[0].kind) && CELL(tool);
         if (near.length && !oneKind) {
           if (host.mach) r0.bad = 'Cette plate-forme a déjà son capteur.';
           else if (['bal', 'code', 'col'].indexOf(tool) >= 0 || near.some((q) => ['bal', 'code', 'col'].indexOf(q.kind) >= 0)) r0.bad = 'Une balance, un lecteur de code ou un capteur de couleur se pose seul à son endroit.';
@@ -1464,9 +1535,9 @@
     const sp = r.specs[0];
     if (t === 'sens' && sp.kind !== 'bal' && sp.kind !== 'code' && sp.kind !== 'col') {
       const near = scene.parts.map((q, i) => i).filter((i) => scene.parts[i].t === 'sens' && Math.abs(scene.parts[i].x - sp.x) < 0.3 && Math.abs(scene.parts[i].y - sp.y) < 0.3 && Math.abs((scene.parts[i].z || 0) - sp.z) < 0.3);
-      if (near.length === 1 && scene.parts[near[0]].kind !== sp.kind && ['opt', 'ind', 'las'].indexOf(scene.parts[near[0]].kind) >= 0) {
+      if (near.length === 1 && scene.parts[near[0]].kind !== sp.kind && CELL(scene.parts[near[0]].kind)) {
         const q = scene.parts[near[0]];
-        edit(() => { q.kind = sp.kind; if (sp.kind === 'las') { q.lvl = 'bas'; q.nf = false; } }); return;
+        edit(() => { q.kind = sp.kind; q.reach = sp.reach || 0; if (sensBase(sp.kind) !== 'opt') q.mat = ''; if (sp.kind === 'las') { q.lvl = 'bas'; q.nf = false; q.col = ''; } }); return;
       }
     }
     delete sp.mach;
@@ -1531,6 +1602,7 @@
     convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
     rotate: (dir) => rotateSel(dir),
     partMenu: (i, x, y) => partMenu(i, x, y),
+    sensLook: (p) => sensLook(p),
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },
@@ -1769,7 +1841,7 @@
     if (!p) { $('inspType').textContent = list.length + ' pièces sélectionnées'; $('inspNote').textContent = 'Glissez-les pour les déplacer ensemble. Suppr efface, Ctrl+C copie, Ctrl+D duplique.'; return; }
     let type = TYPE_TXT[p.t] || '';
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
-    if (p.t === 'sens') type = p.kind === 'bal' ? 'Balance' : p.kind === 'col' ? 'Capteur de couleur' : p.kind === 'code' ? 'Lecteur de code' : type + (p.kind === 'ind' ? ' inductif' : p.kind === 'las' ? ' laser' : ' optique');
+    if (p.t === 'sens') type = sensName(p);
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '');
     const named = BELTS.has(p.t) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
@@ -1778,7 +1850,7 @@
       $('inspNameRow').firstChild.textContent = BELTS.has(p.t) ? 'Moteur (toutes les bandes de ce nom)' : 'Nom dans le programme';
     }
     const opts = p.t === 'src' ? [['carton', 'Carton'], ['metal', 'Métal'], ['mix', 'Mélange']]
-      : p.t === 'sens' && !meas ? [['opt', 'Optique'], ['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']]
+      : p.t === 'sens' && !meas ? [['opt', 'Optique']].concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].court]), [['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']])
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
       : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']]
       : p.t === 'deco' ? [['barriere', 'Barrière'], ['rayonnage', 'Rayonnage'], ['armoire', 'Armoire'], ['cone', 'Cône'], ['marquage', 'Marquage au sol']] : [];
@@ -1787,7 +1859,8 @@
     if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
       if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop';
       else if (p.t === 'deco') { p.kind = v; decoKind = v; } // le cœur refuse si la case est déjà prise
-      else { p.kind = v; if (p.t === 'sens' && v === 'las') { p.lvl = 'bas'; p.nf = false; } }
+      else if (p.t === 'sens') { p.kind = v; p.reach = SENS_TYPES[v] ? SENS_TYPES[v].portee || 0 : 0; if (sensBase(v) !== 'opt') p.mat = ''; if (v === 'las') { p.lvl = 'bas'; p.nf = false; p.col = ''; } }
+      else p.kind = v;
     }) && refreshInspector());
     const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
       : p.t === 'sens' && p.kind !== 'las' && !meas ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
@@ -1840,6 +1913,11 @@
     } else if (p.t === 'src') {
       srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
       chipRow2('Couleurs', [['non', 'Sans'], ['oui', 'Rouge, vert, bleu au hasard']], p.colors ? 'oui' : 'non', (v) => edit(() => { p.colors = v === 'oui'; }) && refreshInspector());
+    } else if (p.t === 'sens' && sensTor(p.kind)) {
+      // Réglages en données des capteurs tout ou rien (le moteur les lit dans la scène)
+      if (p.reach) numRow('Portée', [['reach', 'Portée (cm)', p.reach, 10, 500, 5, (v) => edit(() => { cur().reach = Math.round(v); })]]);
+      if (sensBase(p.kind) === 'opt') chipRow2('Matière', [['', 'Toutes'], ['metal', 'Métal'], ['carton', 'Carton']], p.mat || '', (v) => edit(() => { p.mat = v; }) && refreshInspector());
+      chipRow2('Couleur', [['', 'Toutes'], ['rouge', 'Rouge'], ['vert', 'Vert'], ['bleu', 'Bleu']], p.col || '', (v) => edit(() => { p.col = v; }) && refreshInspector());
     }
     $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
       : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
@@ -1855,7 +1933,7 @@
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : BELTS.has(p.t) && runIo[p.name] && runIo[p.name].drive ? 'Ce moteur est piloté par un variateur.'
       : BELTS.has(p.t) ? 'Les bandes qui portent le même nom de moteur tournent ensemble. Changez le nom pour leur donner un moteur à part.'
-      : p.t === 'sens' && p.kind !== 'las' ? 'Basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' : '';
+      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + 'Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;
@@ -5783,8 +5861,9 @@
   }
   // ---------- Menu d'une pièce (clic droit, ou appui long au doigt), en 2D comme en 3D ----------
   // Fiche, signaux en direct (avec forçage), renommer, régler, voir dans le programme, pivoter, supprimer.
-  let pmOpen = -1, pmT = 0;
-  function pmClose() { pmOpen = -1; clearInterval(pmT); const m = $('pmenu'); if (m) m.hidden = true; }
+  // pmOpen : n° de la pièce, -2 pour le menu de l'atelier, -1 fermé. pmEval : valeur en direct d'un opérande de l'atelier.
+  let pmOpen = -1, pmT = 0, pmEval = null;
+  function pmClose() { pmOpen = -1; pmEval = null; clearInterval(pmT); const m = $('pmenu'); if (m) m.hidden = true; }
   function pmPlace(m, x, y) {
     m.hidden = false;
     const w = m.offsetWidth, h = m.offsetHeight;
@@ -5847,8 +5926,9 @@
   }
   // Valeurs en direct (et forcées : marquées)
   function pmTick() {
-    if (pmOpen < 0) return;
-    if (!scene.parts[pmOpen]) { pmClose(); return; }
+    if (pmOpen === -1) return;
+    if (pmOpen >= 0 && !scene.parts[pmOpen]) { pmClose(); return; }
+    if (pmOpen === -2 && !atOpen) { pmClose(); return; }
     const st = state();
     document.querySelectorAll('#pmenu .pm-v').forEach((el) => {
       const k = +el.dataset.k, dd = IO[k]; if (!dd) return;
@@ -5856,10 +5936,11 @@
       el.textContent = (dd.int ? String(Math.round(v)) : (v > 0.5 ? '1' : '0')) + (forced ? ' F' : '');
       el.classList.toggle('on', !dd.int && v > 0.5); el.classList.toggle('forced', forced);
     });
+    if (pmEval) document.querySelectorAll('#pmenu .pm-x').forEach((el) => { const v = pmEval(el.dataset.op); el.textContent = v == null ? '—' : String(v); });
   }
-  document.addEventListener('pointerdown', (e) => { const m = $('pmenu'); if (pmOpen >= 0 && m && !m.contains(e.target)) pmClose(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pmOpen >= 0) pmClose(); });
-  window.addEventListener('scroll', () => { if (pmOpen >= 0) pmClose(); }, { passive: true });
+  document.addEventListener('pointerdown', (e) => { const m = $('pmenu'); if (pmOpen !== -1 && m && !m.contains(e.target)) pmClose(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pmOpen !== -1) pmClose(); });
+  window.addEventListener('scroll', () => { if (pmOpen !== -1) pmClose(); }, { passive: true });
   // Clic droit sur l'usine en 2D (sans glisser : un glisser au clic droit déplace la vue)
   let pmDown = null;
   cv.addEventListener('pointerdown', (e) => { pmDown = { x: e.clientX, y: e.clientY }; }, true);
@@ -5890,5 +5971,106 @@
     hits.slice(0, 20).reverse().forEach((h) => atInfo(names.join(', ') + ' → ' + atBlockLabel(atProj.blocks[h.k], h.k) + (h.net != null ? ', réseau ' + (h.net + 1) : ', ligne ' + h.line) + (h.txt ? ' : ' + h.txt.slice(0, 70) : ''), 'sub', h.net != null ? { block: h.k, net: h.net } : { block: h.k, line: h.line }));
     atInfo('Références croisées de ' + names.join(', ') + ' : ' + hits.length + ' endroit' + (hits.length > 1 ? 's' : '') + ' (touchez une ligne pour y aller).', 'ok');
   }
+
+  // ---------- Menu de l'atelier (clic droit, ou appui long au doigt, sur un élément d'un réseau ou un mot du SCL) ----------
+  // Infos de chaque opérande (adresse, valeur en direct, forçage d'une entrée ou sortie), modifier, références croisées,
+  // copier, supprimer ; sur un réseau vide : ajouter un réseau après, supprimer le réseau.
+  const AT_KIND_TXT = { no: 'Contact (NO)', nc: 'Contact inversé (NF)', p: 'Front montant P', n: 'Front descendant N', cmp: 'Comparaison', not: 'NOT', par: 'Branche parallèle',
+    coil: 'Bobine', ncoil: 'Bobine inversée', set: 'Mise à 1 (S)', reset: 'Mise à 0 (R)' };
+  // Noms de variables d'un opérande ou d'une expression (pas les valeurs : 5, TRUE, T#2S)
+  function atOpNames(v) {
+    const out = [];
+    String(v || '').toUpperCase().replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)?/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
+    return out;
+  }
+  function atCtxMenu(x, y, title, ops, b, extra) {
+    pmClose(); pmOpen = -2;
+    const L = atLive(b), A = atAddrs(atProj);
+    pmEval = (op) => { const v = L.val(op); return v == null ? null : L.isBool(op) ? (v ? 1 : 0) : v; };
+    const m = $('pmenu'); m.textContent = '';
+    const head = mk('div', 'pm-h'); head.appendChild(mk('strong', null, title));
+    const x0 = mk('button', 'mini', '✕'); x0.setAttribute('aria-label', 'Fermer'); x0.addEventListener('click', pmClose); head.appendChild(x0);
+    m.appendChild(head);
+    const tbl = mk('div', 'pm-sig');
+    if (ops.length) m.appendChild(mk('p', 'sub pm-w', 'Valeurs en direct (automate en marche)'));
+    ops.forEach((op, j) => {
+      const u = op.replace(/[#"]/g, ''), base = u.split('.')[0], io = IO.findIndex((d) => d.name === (A.byAddr[op] || base));
+      const tag = atProj.tags.find((d) => d.n === base), loc = b.iface.find((d) => d.n === base);
+      const r = mk('div', 'pm-row' + (j % 2 ? ' alt' : ''));
+      r.appendChild(mk('span', 'mono', op));
+      const info = io >= 0 ? (IO[io].input ? 'entrée ' : 'sortie ') + (A.byName[IO[io].name] || '') + (KIND_TXT[IO[io].kind] ? ' · ' + KIND_TXT[IO[io].kind] : '')
+        : loc ? 'variable du bloc (' + loc.s + ', ' + loc.t + ')' : tag ? 'variable API ' + tag.t + (tag.a ? ' ' + tag.a : '') + (tag.c ? ' · ' + tag.c : '') : A.byAddr[op] ? A.byAddr[op] : 'variable';
+      r.appendChild(mk('span', 'sub', info));
+      const v = mk('span', 'mono ' + (io >= 0 ? 'pm-v' : 'pm-x'));
+      if (io >= 0) v.dataset.k = String(io); else v.dataset.op = op;
+      r.appendChild(v);
+      const fz = mk('span', 'pm-f');
+      if (io >= 0 && !IO[io].int) [['1', 2], ['0', 1], ['×', 0]].forEach(([t, mo]) => { const bt = mk('button', 'mini', t); bt.title = mo ? 'Forcer à ' + t : 'Arrêter le forçage'; bt.addEventListener('click', () => { X.set_force(io, mo); pmTick(); }); fz.appendChild(bt); });
+      r.appendChild(fz); tbl.appendChild(r);
+    });
+    if (ops.length) m.appendChild(tbl);
+    const acts = mk('div', 'pm-acts');
+    const act = (t, fn) => { const bt = mk('button', null, t); bt.addEventListener('click', fn); acts.appendChild(bt); return bt; };
+    extra.forEach(([t, fn, confirm]) => { const bt = act(t, confirm ? () => {} : () => { pmClose(); fn(); }); if (confirm) twoStep(bt, t, confirm, () => { pmClose(); fn(); }); });
+    if (ops.length) {
+      act('⌕ Références croisées', () => { pmClose(); atShowRefs(ops.map((o) => o.replace(/[#"]/g, '').split('.')[0])); });
+      act('⧉ Copier le nom', () => { pmClose(); try { navigator.clipboard.writeText(ops[0]).catch(() => {}); } catch (e) { /* presse-papiers refusé */ } atInfo('« ' + ops[0] + ' » copié.', 'sub'); });
+    }
+    m.appendChild(acts);
+    pmPlace(m, x, y);
+    pmTick(); clearInterval(pmT); pmT = setInterval(pmTick, 200);
+  }
+  // Ouvre le menu de l'élément choisi d'un réseau (après l'avoir sélectionné comme d'un clic gauche)
+  function atNetMenu(x, y) {
+    const b = atProj.blocks[atCur];
+    if (!b || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
+    const nt = b.nets[atSel.net], k = atSel.net;
+    const focusProps = () => { const f = $('atProps').querySelector('input, select'); if (f) { f.focus(); if (f.select) f.select(); } };
+    const del = ['🗑 Supprimer', () => atDelete(), 'Confirmer la suppression'];
+    if (atSel.path) {
+      const e = atElemAt(nt, atSel.path); if (!e) return;
+      const ops = e.k === 'cmp' ? atOpNames(e.a).concat(atOpNames(e.b)) : atOpNames(e.v);
+      atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : [['✎ Modifier', focusProps], del]);
+    } else if (atSel.out != null) {
+      const o = nt.o[atSel.out]; if (!o) return;
+      let ops = [];
+      if (o.k === 'box') { if (o.i) ops.push(o.i); Object.keys(o.p || {}).forEach((pk) => atOpNames(o.p[pk]).forEach((n) => { if (ops.indexOf(n) < 0) ops.push(n); })); if (o.q) atOpNames(o.q).forEach((n) => ops.push(n)); }
+      else ops = atOpNames(o.v);
+      const title = o.k === 'box' ? (o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : 'Boîte ' + o.f) + (o.i ? ' · ' + o.i : '') : (AT_KIND_TXT[o.k] || 'Sortie') + (o.v ? ' · ' + o.v : '');
+      atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, [['✎ Modifier', focusProps], del]);
+    } else {
+      atCtxMenu(x, y, 'Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : ''), [], b, [
+        ['＋ Ajouter un réseau après', () => { atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],
+        ['🗑 Supprimer le réseau', () => atDelete(), 'Confirmer la suppression du réseau']]);
+    }
+  }
+  // Clic droit dans les réseaux : on choisit l'élément touché (même chemin qu'un clic gauche), puis son menu
+  $('atBody').addEventListener('contextmenu', (e) => {
+    const b = atProj && atProj.blocks[atCur];
+    if (!b) return;
+    if (b.lang === 'SCL') {
+      // SCL : le menu porte sur le mot sous le curseur ; Maj + clic droit garde le menu du navigateur (copier, coller)
+      const ta = e.target && e.target.tagName === 'TEXTAREA' ? e.target : null;
+      if (!ta || e.shiftKey) return;
+      e.preventDefault();
+      const cx = e.clientX, cy = e.clientY;
+      setTimeout(() => { // le navigateur place d'abord le curseur au point du clic
+        const t = ta.value, s = ta.selectionStart, s2 = ta.selectionEnd;
+        let a = s, z = s2 > s ? s2 : s;
+        if (s2 === s) { while (a > 0 && /[A-Za-z0-9_#".%]/.test(t[a - 1])) a--; while (z < t.length && /[A-Za-z0-9_#".%]/.test(t[z])) z++; }
+        const lineStart = t.lastIndexOf('\n', a - 1) + 1, cmt = t.slice(lineStart, a).indexOf('//') >= 0; // dans un commentaire : rien
+        const ops = cmt ? [] : atOpNames(t.slice(a, z).slice(0, 80)).slice(0, 6);
+        const ln = t.slice(0, s).split('\n').length;
+        atCtxMenu(cx, cy, 'SCL, ligne ' + ln + (ops.length ? ' · ' + ops[0] : ''), ops, b, []);
+      }, 0);
+      return;
+    }
+    const el = e.target && e.target.closest ? e.target.closest('.lad-el, .lad-out, .lad-par, .fbd-leaf, .fbd-box, .fbd-out, .net-svg') : null;
+    if (!el) return;
+    e.preventDefault();
+    const tgt = el.classList.contains('lad-par') ? el.querySelector('.lad-node') : el;
+    if (tgt) tgt.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    atNetMenu(e.clientX, e.clientY);
+  });
   // Fin du code du site (tout est dans une seule fonction : rien n'est exposé à la page).
 })();

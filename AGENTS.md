@@ -61,6 +61,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `core/tests/scenarios.rs` | Tests du cœur, dont des tests au hasard (fuzz) |
 | `docs/index.html` | La page du site (structure, styles, aide) |
 | `site/app/*.js` | Le code du site, en morceaux numérotés par thème (dessin, éditeurs, table de forçage, atelier de programmation 21 à 24…), tous dans une seule fonction fermée par `99-fin.js`. HTML + JavaScript sans bibliothèque |
+| `site/app/01-capteurs.js` | Genres de capteurs en données (`SENS_TYPES`) : un nouveau capteur tout ou rien (portée, matière, couleur) s'ajoute ici sans recompiler le cœur |
 | `docs/app.js` | Le code du site **assemblé** par `./assemble-site.sh` à partir de `site/app/` : ne jamais le modifier directement |
 | `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
 | `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |

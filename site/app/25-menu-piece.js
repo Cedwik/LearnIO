@@ -1,7 +1,8 @@
   // ---------- Menu d'une pièce (clic droit, ou appui long au doigt), en 2D comme en 3D ----------
   // Fiche, signaux en direct (avec forçage), renommer, régler, voir dans le programme, pivoter, supprimer.
-  let pmOpen = -1, pmT = 0;
-  function pmClose() { pmOpen = -1; clearInterval(pmT); const m = $('pmenu'); if (m) m.hidden = true; }
+  // pmOpen : n° de la pièce, -2 pour le menu de l'atelier, -1 fermé. pmEval : valeur en direct d'un opérande de l'atelier.
+  let pmOpen = -1, pmT = 0, pmEval = null;
+  function pmClose() { pmOpen = -1; pmEval = null; clearInterval(pmT); const m = $('pmenu'); if (m) m.hidden = true; }
   function pmPlace(m, x, y) {
     m.hidden = false;
     const w = m.offsetWidth, h = m.offsetHeight;
@@ -64,8 +65,9 @@
   }
   // Valeurs en direct (et forcées : marquées)
   function pmTick() {
-    if (pmOpen < 0) return;
-    if (!scene.parts[pmOpen]) { pmClose(); return; }
+    if (pmOpen === -1) return;
+    if (pmOpen >= 0 && !scene.parts[pmOpen]) { pmClose(); return; }
+    if (pmOpen === -2 && !atOpen) { pmClose(); return; }
     const st = state();
     document.querySelectorAll('#pmenu .pm-v').forEach((el) => {
       const k = +el.dataset.k, dd = IO[k]; if (!dd) return;
@@ -73,10 +75,11 @@
       el.textContent = (dd.int ? String(Math.round(v)) : (v > 0.5 ? '1' : '0')) + (forced ? ' F' : '');
       el.classList.toggle('on', !dd.int && v > 0.5); el.classList.toggle('forced', forced);
     });
+    if (pmEval) document.querySelectorAll('#pmenu .pm-x').forEach((el) => { const v = pmEval(el.dataset.op); el.textContent = v == null ? '—' : String(v); });
   }
-  document.addEventListener('pointerdown', (e) => { const m = $('pmenu'); if (pmOpen >= 0 && m && !m.contains(e.target)) pmClose(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pmOpen >= 0) pmClose(); });
-  window.addEventListener('scroll', () => { if (pmOpen >= 0) pmClose(); }, { passive: true });
+  document.addEventListener('pointerdown', (e) => { const m = $('pmenu'); if (pmOpen !== -1 && m && !m.contains(e.target)) pmClose(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pmOpen !== -1) pmClose(); });
+  window.addEventListener('scroll', () => { if (pmOpen !== -1) pmClose(); }, { passive: true });
   // Clic droit sur l'usine en 2D (sans glisser : un glisser au clic droit déplace la vue)
   let pmDown = null;
   cv.addEventListener('pointerdown', (e) => { pmDown = { x: e.clientX, y: e.clientY }; }, true);
@@ -107,3 +110,104 @@
     hits.slice(0, 20).reverse().forEach((h) => atInfo(names.join(', ') + ' → ' + atBlockLabel(atProj.blocks[h.k], h.k) + (h.net != null ? ', réseau ' + (h.net + 1) : ', ligne ' + h.line) + (h.txt ? ' : ' + h.txt.slice(0, 70) : ''), 'sub', h.net != null ? { block: h.k, net: h.net } : { block: h.k, line: h.line }));
     atInfo('Références croisées de ' + names.join(', ') + ' : ' + hits.length + ' endroit' + (hits.length > 1 ? 's' : '') + ' (touchez une ligne pour y aller).', 'ok');
   }
+
+  // ---------- Menu de l'atelier (clic droit, ou appui long au doigt, sur un élément d'un réseau ou un mot du SCL) ----------
+  // Infos de chaque opérande (adresse, valeur en direct, forçage d'une entrée ou sortie), modifier, références croisées,
+  // copier, supprimer ; sur un réseau vide : ajouter un réseau après, supprimer le réseau.
+  const AT_KIND_TXT = { no: 'Contact (NO)', nc: 'Contact inversé (NF)', p: 'Front montant P', n: 'Front descendant N', cmp: 'Comparaison', not: 'NOT', par: 'Branche parallèle',
+    coil: 'Bobine', ncoil: 'Bobine inversée', set: 'Mise à 1 (S)', reset: 'Mise à 0 (R)' };
+  // Noms de variables d'un opérande ou d'une expression (pas les valeurs : 5, TRUE, T#2S)
+  function atOpNames(v) {
+    const out = [];
+    String(v || '').toUpperCase().replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)?/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
+    return out;
+  }
+  function atCtxMenu(x, y, title, ops, b, extra) {
+    pmClose(); pmOpen = -2;
+    const L = atLive(b), A = atAddrs(atProj);
+    pmEval = (op) => { const v = L.val(op); return v == null ? null : L.isBool(op) ? (v ? 1 : 0) : v; };
+    const m = $('pmenu'); m.textContent = '';
+    const head = mk('div', 'pm-h'); head.appendChild(mk('strong', null, title));
+    const x0 = mk('button', 'mini', '✕'); x0.setAttribute('aria-label', 'Fermer'); x0.addEventListener('click', pmClose); head.appendChild(x0);
+    m.appendChild(head);
+    const tbl = mk('div', 'pm-sig');
+    if (ops.length) m.appendChild(mk('p', 'sub pm-w', 'Valeurs en direct (automate en marche)'));
+    ops.forEach((op, j) => {
+      const u = op.replace(/[#"]/g, ''), base = u.split('.')[0], io = IO.findIndex((d) => d.name === (A.byAddr[op] || base));
+      const tag = atProj.tags.find((d) => d.n === base), loc = b.iface.find((d) => d.n === base);
+      const r = mk('div', 'pm-row' + (j % 2 ? ' alt' : ''));
+      r.appendChild(mk('span', 'mono', op));
+      const info = io >= 0 ? (IO[io].input ? 'entrée ' : 'sortie ') + (A.byName[IO[io].name] || '') + (KIND_TXT[IO[io].kind] ? ' · ' + KIND_TXT[IO[io].kind] : '')
+        : loc ? 'variable du bloc (' + loc.s + ', ' + loc.t + ')' : tag ? 'variable API ' + tag.t + (tag.a ? ' ' + tag.a : '') + (tag.c ? ' · ' + tag.c : '') : A.byAddr[op] ? A.byAddr[op] : 'variable';
+      r.appendChild(mk('span', 'sub', info));
+      const v = mk('span', 'mono ' + (io >= 0 ? 'pm-v' : 'pm-x'));
+      if (io >= 0) v.dataset.k = String(io); else v.dataset.op = op;
+      r.appendChild(v);
+      const fz = mk('span', 'pm-f');
+      if (io >= 0 && !IO[io].int) [['1', 2], ['0', 1], ['×', 0]].forEach(([t, mo]) => { const bt = mk('button', 'mini', t); bt.title = mo ? 'Forcer à ' + t : 'Arrêter le forçage'; bt.addEventListener('click', () => { X.set_force(io, mo); pmTick(); }); fz.appendChild(bt); });
+      r.appendChild(fz); tbl.appendChild(r);
+    });
+    if (ops.length) m.appendChild(tbl);
+    const acts = mk('div', 'pm-acts');
+    const act = (t, fn) => { const bt = mk('button', null, t); bt.addEventListener('click', fn); acts.appendChild(bt); return bt; };
+    extra.forEach(([t, fn, confirm]) => { const bt = act(t, confirm ? () => {} : () => { pmClose(); fn(); }); if (confirm) twoStep(bt, t, confirm, () => { pmClose(); fn(); }); });
+    if (ops.length) {
+      act('⌕ Références croisées', () => { pmClose(); atShowRefs(ops.map((o) => o.replace(/[#"]/g, '').split('.')[0])); });
+      act('⧉ Copier le nom', () => { pmClose(); try { navigator.clipboard.writeText(ops[0]).catch(() => {}); } catch (e) { /* presse-papiers refusé */ } atInfo('« ' + ops[0] + ' » copié.', 'sub'); });
+    }
+    m.appendChild(acts);
+    pmPlace(m, x, y);
+    pmTick(); clearInterval(pmT); pmT = setInterval(pmTick, 200);
+  }
+  // Ouvre le menu de l'élément choisi d'un réseau (après l'avoir sélectionné comme d'un clic gauche)
+  function atNetMenu(x, y) {
+    const b = atProj.blocks[atCur];
+    if (!b || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
+    const nt = b.nets[atSel.net], k = atSel.net;
+    const focusProps = () => { const f = $('atProps').querySelector('input, select'); if (f) { f.focus(); if (f.select) f.select(); } };
+    const del = ['🗑 Supprimer', () => atDelete(), 'Confirmer la suppression'];
+    if (atSel.path) {
+      const e = atElemAt(nt, atSel.path); if (!e) return;
+      const ops = e.k === 'cmp' ? atOpNames(e.a).concat(atOpNames(e.b)) : atOpNames(e.v);
+      atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : [['✎ Modifier', focusProps], del]);
+    } else if (atSel.out != null) {
+      const o = nt.o[atSel.out]; if (!o) return;
+      let ops = [];
+      if (o.k === 'box') { if (o.i) ops.push(o.i); Object.keys(o.p || {}).forEach((pk) => atOpNames(o.p[pk]).forEach((n) => { if (ops.indexOf(n) < 0) ops.push(n); })); if (o.q) atOpNames(o.q).forEach((n) => ops.push(n)); }
+      else ops = atOpNames(o.v);
+      const title = o.k === 'box' ? (o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : 'Boîte ' + o.f) + (o.i ? ' · ' + o.i : '') : (AT_KIND_TXT[o.k] || 'Sortie') + (o.v ? ' · ' + o.v : '');
+      atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, [['✎ Modifier', focusProps], del]);
+    } else {
+      atCtxMenu(x, y, 'Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : ''), [], b, [
+        ['＋ Ajouter un réseau après', () => { atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],
+        ['🗑 Supprimer le réseau', () => atDelete(), 'Confirmer la suppression du réseau']]);
+    }
+  }
+  // Clic droit dans les réseaux : on choisit l'élément touché (même chemin qu'un clic gauche), puis son menu
+  $('atBody').addEventListener('contextmenu', (e) => {
+    const b = atProj && atProj.blocks[atCur];
+    if (!b) return;
+    if (b.lang === 'SCL') {
+      // SCL : le menu porte sur le mot sous le curseur ; Maj + clic droit garde le menu du navigateur (copier, coller)
+      const ta = e.target && e.target.tagName === 'TEXTAREA' ? e.target : null;
+      if (!ta || e.shiftKey) return;
+      e.preventDefault();
+      const cx = e.clientX, cy = e.clientY;
+      setTimeout(() => { // le navigateur place d'abord le curseur au point du clic
+        const t = ta.value, s = ta.selectionStart, s2 = ta.selectionEnd;
+        let a = s, z = s2 > s ? s2 : s;
+        if (s2 === s) { while (a > 0 && /[A-Za-z0-9_#".%]/.test(t[a - 1])) a--; while (z < t.length && /[A-Za-z0-9_#".%]/.test(t[z])) z++; }
+        const lineStart = t.lastIndexOf('\n', a - 1) + 1, cmt = t.slice(lineStart, a).indexOf('//') >= 0; // dans un commentaire : rien
+        const ops = cmt ? [] : atOpNames(t.slice(a, z).slice(0, 80)).slice(0, 6);
+        const ln = t.slice(0, s).split('\n').length;
+        atCtxMenu(cx, cy, 'SCL, ligne ' + ln + (ops.length ? ' · ' + ops[0] : ''), ops, b, []);
+      }, 0);
+      return;
+    }
+    const el = e.target && e.target.closest ? e.target.closest('.lad-el, .lad-out, .lad-par, .fbd-leaf, .fbd-box, .fbd-out, .net-svg') : null;
+    if (!el) return;
+    e.preventDefault();
+    const tgt = el.classList.contains('lad-par') ? el.querySelector('.lad-node') : el;
+    if (tgt) tgt.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    atNetMenu(e.clientX, e.clientY);
+  });

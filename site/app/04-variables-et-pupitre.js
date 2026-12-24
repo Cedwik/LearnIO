@@ -56,7 +56,7 @@
         $('drives').appendChild(b);
       }
       const part = scene.parts[v.part];
-      const desc = v.kind === 'sens' ? (part && part.kind === 'ind' ? 'Capteur inductif (métal)' : 'Capteur optique') : KIND_TXT[v.kind] || '';
+      const desc = v.kind === 'sens' ? (part ? sensName(part) : 'Capteur optique') : KIND_TXT[v.kind] || '';
       const row = mk('div', 'io'), nm = mk('div', 'nm');
       nm.append(mk('b', 'mono', v.name), mk('small', null, addr + ' · ' + desc), cmtField(v.name));
       const owner = scene.parts[v.part];
