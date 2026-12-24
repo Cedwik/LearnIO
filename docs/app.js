@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.22.1', BUILD = '24/12/2026 15:20'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.23.0', BUILD = '24/12/2026 16:26'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -97,6 +97,91 @@
   try { const o = JSON.parse(store.get(K_CMT) || '{}'); if (o && typeof o === 'object') Object.keys(o).slice(0, 400).forEach((k) => { if (/^[A-Z_][A-Z0-9_]{0,23}$/.test(k) && okCmt(o[k])) comments[k] = okCmt(o[k]); }); } catch (e) { comments = {}; }
 
 
+  // ---------- Thèmes : trois visages au choix (Pupitre, Folio, Atelier). Voir DESIGN.md ----------
+  // Le thème est gardé dans ce navigateur. docs/theme.js le met avant le premier affichage ; ici on le relit et on le vérifie.
+  const K_THEME = 'learnio.theme.v1';
+  const THEMES = [['pupitre', 'Pupitre'], ['folio', 'Folio (clair)'], ['atelier', 'Atelier']];
+  const okTheme = (t) => (THEMES.some((x) => x[0] === t) ? t : 'pupitre');
+  let theme = okTheme(store.get(K_THEME) || document.documentElement.dataset.theme);
+  document.documentElement.dataset.theme = theme;
+  // Le plan 2D garde ses couleurs d'origine dans le code ; chaque thème les traduit ici selon leur rôle (remplissage,
+  // trait ou texte). Pupitre : aucune traduction. Atelier : le sol et les étiquettes. Folio : tout, comme un dessin à l'encre.
+  const PAL_EXACT = {
+    pupitre: { fill: {}, stroke: {}, text: {} },
+    folio: { fill: { '#1b2027': '#ffffff', '#4ccb7f': '#0a7d44', '#ff6b5e': '#c0392b' }, stroke: { '#4ccb7f': '#0a7d44', '#ff6b5e': '#c0392b', '#e0584c': '#c0392b' }, text: {} },
+    atelier: { fill: { '#1b2027': '#d8d6cf', '#232a33': '#16181a' }, stroke: { '#2c333d': '#b3afa4', '#313a46': '#c2beb3', '#222932': '#c8c5bb' }, text: { '#e6e9ed': '#f2b705' } },
+  };
+  function folioColor(c, role) {
+    const m = /^#([0-9a-f]{6})$/i.exec(c);
+    if (!m) return c;
+    const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn, s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    let h = 0;
+    if (d) { h = (mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60; if (h < 0) h += 360; }
+    const hsl = (hh, ss, ll) => 'hsl(' + Math.round(hh) + ',' + Math.round(ss * 100) + '%,' + Math.round(ll * 100) + '%)';
+    if (s < 0.35) { // gris et gris bleutés : la feuille s'inverse (le sombre devient papier, le clair devient encre)
+      if (role === 'text') return l > 0.5 ? '#14263a' : '#ffffff';
+      if (role === 'stroke') return l < 0.1 || l > 0.5 ? '#14263a' : hsl(210, 0.22, Math.max(0.3, Math.min(0.8, 0.95 - 1.5 * l)));
+      return hsl(210, 0.16, 1 - 0.4 * l);
+    }
+    // Couleurs franches : même teinte, assez foncée pour se lire sur du blanc
+    return role === 'fill' ? hsl(h, Math.min(s, 0.75), Math.min(l, 0.6)) : hsl(h, Math.min(s, 0.8), Math.min(l, 0.4));
+  }
+  const palCache = new Map();
+  function palette(c, role) {
+    if (theme === 'pupitre' || typeof c !== 'string') return c;
+    const k = role + c;
+    let v = palCache.get(k);
+    if (v === undefined) {
+      const lc = c.toLowerCase();
+      v = PAL_EXACT[theme][role][lc] || (role === 'text' && PAL_EXACT[theme].fill[lc]) || (theme === 'folio' ? folioColor(lc, role) : c);
+      palCache.set(k, v);
+    }
+    return v;
+  }
+  // Contexte de dessin « à thème » : il traduit les couleurs qu'on lui donne (remplissage, trait, et texte au moment d'écrire).
+  function themed(ctx) {
+    const fns = new Map(), raw = { fillStyle: '#000000', strokeStyle: '#000000' }, stack = [];
+    return new Proxy(ctx, {
+      get(t, k) {
+        if (k === 'fillStyle' || k === 'strokeStyle') return raw[k];
+        const v = t[k];
+        if (typeof v !== 'function') return v;
+        let f = fns.get(k);
+        if (!f) {
+          if (k === 'fillText') f = (...a) => { const keep = t.fillStyle; t.fillStyle = palette(raw.fillStyle, 'text'); t.fillText(...a); t.fillStyle = keep; };
+          else if (k === 'save') f = () => { stack.push([raw.fillStyle, raw.strokeStyle]); t.save(); };
+          else if (k === 'restore') f = () => { const s = stack.pop(); if (s) { raw.fillStyle = s[0]; raw.strokeStyle = s[1]; } t.restore(); };
+          else f = v.bind(t);
+          fns.set(k, f);
+        }
+        return f;
+      },
+      set(t, k, v) {
+        if (k === 'fillStyle' || k === 'strokeStyle') { raw[k] = v; t[k] = palette(v, k === 'fillStyle' ? 'fill' : 'stroke'); } else t[k] = v;
+        return true;
+      },
+    });
+  }
+  // Cartouche du thème Folio : ce que l'on sait de la scène, comme au bas d'un plan
+  function cartouche() {
+    $('ctSol').textContent = fnum(scene.w) + ' × ' + fnum(scene.h) + ' m';
+    $('ctN').textContent = String(scene.parts.filter((p) => POSED(p)).length);
+    $('ctVer').textContent = VERSION; $('ctMaj').textContent = BUILD;
+  }
+  function setTheme(t) {
+    theme = okTheme(t);
+    store.set(K_THEME, theme); document.documentElement.dataset.theme = theme; palCache.clear();
+    $('themeSel').value = theme;
+    const mc = document.querySelector('meta[name=theme-color]');
+    if (mc) mc.setAttribute('content', theme === 'folio' ? '#f5f6f4' : theme === 'atelier' ? '#16181a' : '#1c2024');
+    if (started) { cartouche(); layout(); } // la bordure de l'usine change de largeur selon le thème
+  }
+  THEMES.forEach(([v, t]) => { const o = mk('option', null, t); o.value = v; $('themeSel').appendChild(o); });
+  $('themeSel').value = theme;
+  $('themeSel').addEventListener('change', () => setTheme($('themeSel').value));
+  // Thème changé dans une autre fenêtre du site (programmation détachée) : celle-ci suit
+  window.addEventListener('storage', (e) => { if (e.key === K_THEME && okTheme(e.newValue) === e.newValue && e.newValue !== theme) setTheme(e.newValue); });
   // ---------- Genres de capteurs, en données ----------
   // Les capteurs tout ou rien du moteur (cellule « opt », inductif « ind ») acceptent des réglages en données :
   // portee=… (cm, visée le long de la bande vers l'amont), metal / carton, rouge / vert / bleu, et modele=… (le nom du
@@ -359,7 +444,7 @@
     if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
     wireKey = '';
     const text = toText(scene);
-    $('sceneText').value = text; store.set(K_SCENE, text);
+    $('sceneText').value = text; store.set(K_SCENE, text); cartouche();
     $('gridW').value = fnum(scene.w); $('gridH').value = fnum(scene.h);
     const [pok, pmsg] = compile(false);
     if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);
@@ -452,7 +537,7 @@
   }
 
   // ---------- Dessin ----------
-  const cv = $('scene'), ctx = cv.getContext('2d');
+  const cv = $('scene'), ctx = themed(cv.getContext('2d')); // couleurs traduites selon le thème (01-apparence.js)
   // Vue penchée : projection orthographique. On tourne autour de l'usine (cam.ang) et on l'incline (cam.tilt, angle au-dessus du sol).
   const SX = 34.6, TILT0 = Math.asin(20 / 34.6);
   let SY = 20, SZ = 40;
@@ -713,6 +798,7 @@
       for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
       for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
     }
+    themeFloor(w, h);
 
     const labels = [], B = BQ = [];
     // Marquages au sol, sous tout le reste
@@ -946,6 +1032,20 @@
       ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = px; ctx.globalAlpha = l.on || l.bad ? 1 : 0.85;
       ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, cy - th / 2, tw, th); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
       ctx.fillStyle = l.on || l.bad ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], cy + 0.5 * px);
+    }
+  }
+
+  // Habillage du sol selon le thème. Atelier : marquage jaune autour de la zone de travail. Folio : repères du folio,
+  // un chiffre par mètre en haut et une lettre par mètre à gauche.
+  function themeFloor(w, h) {
+    if (theme === 'atelier') {
+      const m = 0.14, c = [[m, m], [w - m, m], [w - m, h - m], [m, h - m]];
+      c.forEach((a, i) => { const b = c[(i + 1) % 4]; seg([a[0], a[1], 0], [b[0], b[1], 0], '#f2b705', 5); });
+    } else if (theme === 'folio') {
+      const px = 1 / (view.scale * cam.zoom);
+      ctx.font = (10 * px).toFixed(2) + 'px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#9aa4b2';
+      for (let x = 0; x < w; x++) { const q = P(x + 0.5, 0.16, 0); ctx.fillText(String(x + 1), q[0], q[1]); if (x) seg([x, 0, 0], [x, 0.12, 0], '#9aa4b2', 1.5); }
+      for (let y = 0; y < h; y++) { const q = P(0.16, y + 0.5, 0); ctx.fillText((y >= 26 ? String.fromCharCode(64 + Math.floor(y / 26)) : '') + String.fromCharCode(65 + (y % 26)), q[0], q[1]); if (y) seg([0, y, 0], [0.12, y, 0], '#9aa4b2', 1.5); }
     }
   }
 
@@ -1595,7 +1695,7 @@
 
   // ---------- Vue 3D ----------
   // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
-  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
+  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene) + '|' + theme, theme: () => theme,
     // Avancée de la bande d'un moteur, en mètres (modulo 1), la même que la vue 2D : elle suit le moteur ou le variateur.
     beltPhase: (name) => phase[name] || 0,
     grid: () => showGrid, curveGeo, worldOf, beltAt,

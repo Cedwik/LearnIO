@@ -1,6 +1,6 @@
   // ---------- Vue 3D ----------
   // Chargée seulement quand on la demande (three.js est copié dans docs/vendor/three). Elle lit l'état du cœur, sans rien modifier.
-  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene),
+  const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene) + '|' + theme, theme: () => theme,
     // Avancée de la bande d'un moteur, en mètres (modulo 1), la même que la vue 2D : elle suit le moteur ou le variateur.
     beltPhase: (name) => phase[name] || 0,
     grid: () => showGrid, curveGeo, worldOf, beltAt,

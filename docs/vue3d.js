@@ -386,6 +386,12 @@ function arcStrip(sc, g, r0, r1, y0, y1) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals(); return geo;
 }
+// Décor de la vue 3D pour chaque thème du site : fond, teinte du sol (plain : sol uni), quadrillage, marquage jaune
+const DECO = {
+  pupitre: { bg: 0x1c2024, floor: 0x767d86, grid: 0xaab2bb, gridA: 0.22 },
+  folio: { bg: 0xf5f6f4, floor: 0xffffff, plain: true, grid: 0x14263a, gridA: 0.3 },
+  atelier: { bg: 0x9fb1c4, floor: 0xffffff, grid: 0x5d646d, gridA: 0.35, mark: true },
+};
 let hatch = null; // texture du marquage au sol (bandes jaunes et noires), dessinée une fois
 function hatchTex() {
   if (hatch) return hatch;
@@ -407,6 +413,16 @@ function build() {
   const ft = TX.BuildingFloor.clone(); ft.repeat.set(sc.w / 3, sc.h / 3); ft.needsUpdate = true;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(sc.w + 6, sc.h + 6), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.92 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; floor.userData.floor = true; root.add(floor);
+  // Ambiance selon le thème du site : Pupitre, studio sombre ; Folio, maquette blanche ; Atelier, jour et marquage jaune au sol
+  const deco = DECO[api.theme ? api.theme() : 'pupitre'] || DECO.pupitre;
+  scene3.background.set(deco.bg); floor.material.color.set(deco.floor);
+  if (deco.plain) { floor.material.map = null; floor.material.needsUpdate = true; }
+  if (deco.mark) {
+    const mm = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.85 }), e = 0.14, t = 0.09;
+    for (const [bw, bh, bx, bz] of [[sc.w - 2 * e, t, 0, -sc.h / 2 + e], [sc.w - 2 * e, t, 0, sc.h / 2 - e], [t, sc.h - 2 * e, -sc.w / 2 + e, 0], [t, sc.h - 2 * e, sc.w / 2 - e, 0]]) {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), mm); b.rotation.x = -Math.PI / 2; b.position.set(bx, 0.003, bz); b.userData.floor = true; root.add(b);
+    }
+  }
   // Lumière principale : son ombre couvre toute l'usine
   const S = Math.max(sc.w, sc.h) / 2 + 2;
   keyL.position.set(-S * 0.7, S * 1.4, S * 0.9); keyL.target.position.set(0, 0, 0);
@@ -415,7 +431,7 @@ function build() {
   for (let i = 0; i <= sc.w; i++) pts.push(i - sc.w / 2, 0.001, -sc.h / 2, i - sc.w / 2, 0.001, sc.h / 2);
   for (let j = 0; j <= sc.h; j++) pts.push(-sc.w / 2, 0.001, j - sc.h / 2, sc.w / 2, 0.001, j - sc.h / 2);
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  gridLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d646d, transparent: true, opacity: 0.35 }));
+  gridLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: deco.grid, transparent: true, opacity: deco.gridA }));
   gridLines.visible = !api.grid || api.grid(); root.add(gridLines);
   // Bandes portant un variateur (leur moteur est dessiné), ascenseurs (numéro), moteurs déjà montrés
   const vfdOn = new Set(), liftNo = {}, shown = new Set(); let nl = 0;

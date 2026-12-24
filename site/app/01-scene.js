@@ -202,7 +202,7 @@
     if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
     wireKey = '';
     const text = toText(scene);
-    $('sceneText').value = text; store.set(K_SCENE, text);
+    $('sceneText').value = text; store.set(K_SCENE, text); cartouche();
     $('gridW').value = fnum(scene.w); $('gridH').value = fnum(scene.h);
     const [pok, pmsg] = compile(false);
     if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);

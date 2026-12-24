@@ -1,5 +1,5 @@
   // ---------- Dessin ----------
-  const cv = $('scene'), ctx = cv.getContext('2d');
+  const cv = $('scene'), ctx = themed(cv.getContext('2d')); // couleurs traduites selon le thème (01-apparence.js)
   // Vue penchée : projection orthographique. On tourne autour de l'usine (cam.ang) et on l'incline (cam.tilt, angle au-dessus du sol).
   const SX = 34.6, TILT0 = Math.asin(20 / 34.6);
   let SY = 20, SZ = 40;
@@ -260,6 +260,7 @@
       for (let x = 1; x < w; x++) seg([x, 0, 0], [x, h, 0], gl, 1);
       for (let y = 1; y < h; y++) seg([0, y, 0], [w, y, 0], gl, 1);
     }
+    themeFloor(w, h);
 
     const labels = [], B = BQ = [];
     // Marquages au sol, sous tout le reste
@@ -493,6 +494,20 @@
       ctx.strokeStyle = '#0c0f12'; ctx.lineWidth = px; ctx.globalAlpha = l.on || l.bad ? 1 : 0.85;
       ctx.beginPath(); ctx.rect(l.p[0] - tw / 2, cy - th / 2, tw, th); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
       ctx.fillStyle = l.on || l.bad ? '#0c0f12' : '#e6e9ed'; ctx.fillText(l.t, l.p[0], cy + 0.5 * px);
+    }
+  }
+
+  // Habillage du sol selon le thème. Atelier : marquage jaune autour de la zone de travail. Folio : repères du folio,
+  // un chiffre par mètre en haut et une lettre par mètre à gauche.
+  function themeFloor(w, h) {
+    if (theme === 'atelier') {
+      const m = 0.14, c = [[m, m], [w - m, m], [w - m, h - m], [m, h - m]];
+      c.forEach((a, i) => { const b = c[(i + 1) % 4]; seg([a[0], a[1], 0], [b[0], b[1], 0], '#f2b705', 5); });
+    } else if (theme === 'folio') {
+      const px = 1 / (view.scale * cam.zoom);
+      ctx.font = (10 * px).toFixed(2) + 'px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#9aa4b2';
+      for (let x = 0; x < w; x++) { const q = P(x + 0.5, 0.16, 0); ctx.fillText(String(x + 1), q[0], q[1]); if (x) seg([x, 0, 0], [x, 0.12, 0], '#9aa4b2', 1.5); }
+      for (let y = 0; y < h; y++) { const q = P(0.16, y + 0.5, 0); ctx.fillText((y >= 26 ? String.fromCharCode(64 + Math.floor(y / 26)) : '') + String.fromCharCode(65 + (y % 26)), q[0], q[1]); if (y) seg([0, y, 0], [0.12, y, 0], '#9aa4b2', 1.5); }
     }
   }
 
