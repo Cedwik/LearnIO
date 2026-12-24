@@ -97,6 +97,8 @@ pub struct Sim {
     pub pallets: u32,
     /// Par arrivée : caisses déjà sorties, prochaine sortie (s), demande « une caisse » du pupitre
     pub src_count: Vec<u32>,
+    /// Depuis combien de secondes un plateau commandé reste retenu par une caisse qui dépasse de son bord.
+    pub held_for: f32,
     src_next: Vec<f32>,
     pub drop_req: Vec<bool>,
     /// Commandes écrites par l'automate avant chaque pas
@@ -149,6 +151,7 @@ impl Sim {
             pals: vec![PalSt::default(); lay.pals.len()],
             pallets: 0,
             src_count: vec![0; lay.srcs.len()],
+            held_for: 0.0,
             src_next: vec![0.5; lay.srcs.len()],
             drop_req: vec![false; lay.srcs.len()],
             cmd_lift: vec![(false, false, false); lay.lifts.len()],
@@ -177,6 +180,51 @@ impl Sim {
             SupKind::Turn { idx } => {
                 let a = self.turn_ang.get(idx).copied().unwrap_or(0.0);
                 (s.p.deck(), a <= 0.001 || a >= 0.999, a >= 0.5)
+            }
+        }
+    }
+
+    /// La caisse `b` est-elle à cheval sur un bord du plateau `si` (ascenseur ou table tournante), au-dessus d'un appui
+    /// voisin à la même hauteur ? Renvoie cet appui et la direction de sa bande à cet endroit. Tant qu'une caisse est
+    /// ainsi engagée, le plateau ne part pas (elle serait coincée), et le côté dont la bande tourne l'entraîne.
+    fn astride(&self, lay: &Layout, si: usize, b: &Crate) -> Option<(usize, f32, f32)> {
+        let s = &lay.supports[si];
+        if b.state != BoxState::On || (self.deck_of(lay, si).0 - b.z).abs() > 0.05 {
+            return None;
+        }
+        let (ux, uy) = s.p.u();
+        let (a, l) = s.p.local(b.x, b.y);
+        // Pour chaque axe du plateau : position du centre, demi-étendue de la caisse, position en travers
+        for (c, h, t, along) in [(a, b.half(ux, uy), l, true), (l, b.half(-uy, ux), a, false)] {
+            // Une partie de la caisse dépasse du bord, une autre est sur le plateau (à 5 mm près)
+            if t.abs() >= 0.5 || c.abs() + h <= 0.505 || c.abs() - h >= 0.495 {
+                continue;
+            }
+            let n = c.signum() * 0.75;
+            let probe = if along { s.p.at(n, 0.0) } else { s.p.at(0.0, n) };
+            for sj in (0..lay.supports.len()).filter(|&sj| sj != si) {
+                let (h2, _, tb) = self.deck_of(lay, sj);
+                if (h2 - b.z).abs() < 0.05 {
+                    if let Some(o) = lay.supports[sj].locate(probe.0, probe.1, tb) {
+                        return Some((sj, o.tx, o.ty));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Vitesse de la bande d'un appui (0 à 1) : moteur du tronçon, ou bande du plateau arrêté en fin de course.
+    fn belt_speed(&self, lay: &Layout, si: usize, motors: &[f32]) -> f32 {
+        match lay.supports[si].kind {
+            SupKind::Belt { run, .. } | SupKind::Curve { run, .. } => motors.get(run).copied().unwrap_or(0.0),
+            SupKind::Lift { idx } => {
+                let p = self.lift_pos.get(idx).copied().unwrap_or(0.0);
+                if self.cmd_lift.get(idx).map(|c| c.0).unwrap_or(false) && (p - p.round()).abs() <= 0.001 { 1.0 } else { 0.0 }
+            }
+            SupKind::Turn { idx } => {
+                let a = self.turn_ang.get(idx).copied().unwrap_or(0.0);
+                if self.cmd_turn.get(idx).map(|c| c.0).unwrap_or(false) && (a <= 0.001 || a >= 0.999) { 1.0 } else { 0.0 }
             }
         }
     }
@@ -376,23 +424,47 @@ impl Sim {
         }
         // Ascenseurs, tables tournantes, palettiseurs
         let halt = self.halt;
+        // Un plateau à l'arrêt ne part pas tant qu'une caisse posée sur lui dépasse de son bord vers un appui voisin
+        // (elle serait coincée entre les deux) : la bande voisine la dégage d'abord, voir plus bas. Une caisse encore
+        // portée par le convoyeur d'amenée, l'avant à peine engagé, ne le retient pas : elle attend son retour.
+        let (mut hold_lift, mut hold_turn) = ([false; MAX_MACH], [false; MAX_MACH]);
+        for si in 0..lay.supports.len() {
+            let flag = match lay.supports[si].kind {
+                SupKind::Lift { idx } => hold_lift.get_mut(idx),
+                SupKind::Turn { idx } => hold_turn.get_mut(idx),
+                _ => None,
+            };
+            if let Some(f) = flag {
+                *f = self.boxes.iter().any(|b| {
+                    let (a, l) = lay.supports[si].p.local(b.x, b.y);
+                    a.abs() <= 0.5001 && l.abs() <= 0.5001 && self.astride(lay, si, b).is_some()
+                });
+            }
+        }
+        let mut held = false;
         for (k, p) in self.lift_pos.iter_mut().enumerate() {
             if halt {
                 break;
             }
             let top = lay.lift_n.get(k).copied().unwrap_or(2).saturating_sub(1) as f32;
             let (up, down) = self.cmd_lift.get(k).map(|c| (c.1, c.2)).unwrap_or((false, false));
+            let mut np = *p;
             if top <= 1.0 {
                 // Deux étages : monte tant que la sortie est à 1, redescend sinon.
-                *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, 1.0);
+                np = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, 1.0);
             } else if up != down {
-                *p = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, top);
+                np = (*p + (if up { dt } else { -dt }) / LIFT_TIME).clamp(0.0, top);
             } else {
                 // Arrêté : le plateau se recale sur l'étage s'il en est tout près.
                 let r = p.round();
                 if (*p - r).abs() < 0.05 {
-                    *p = r;
+                    np = r;
                 }
+            }
+            if np != *p && (*p - p.round()).abs() <= 0.001 && hold_lift.get(k).copied().unwrap_or(false) {
+                held = true;
+            } else {
+                *p = np;
             }
         }
         let before = self.turn_ang.clone();
@@ -401,64 +473,26 @@ impl Sim {
                 break;
             }
             let rot = self.cmd_turn.get(k).map(|c| c.1).unwrap_or(false);
-            *a = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
-        }
-        // Ascenseur ou table en mouvement : une caisse à moins de 0,25 du centre est tenue au centre de la plate-forme ;
-        // une caisse plus décalée (en train d'entrer ou de sortir) est posée juste de l'autre côté du bord,
-        // sur l'appui voisin s'il est à la même hauteur, sinon tenue au centre.
-        let mut fix: Vec<(usize, f32, f32)> = Vec::new();
-        for (i, b) in self.boxes.iter().enumerate() {
-            if b.state != BoxState::On {
-                continue;
-            }
-            let si = match self.sup_at(lay, b.x, b.y, b.z, 0.6, 1e-4) {
-                Some((si, _)) => si,
-                None => continue,
-            };
-            let s = lay.supports[si];
-            let moving = match s.kind {
-                SupKind::Lift { idx } => self.lift_pos.get(idx).map(|p| (*p - p.round()).abs() > 0.001).unwrap_or(false),
-                SupKind::Turn { idx } => self.turn_ang.get(idx).map(|a| *a > 0.001 && *a < 0.999).unwrap_or(false),
-                _ => false,
-            };
-            if !moving {
-                continue;
-            }
-            let (a, l) = s.p.local(b.x, b.y);
-            if a.abs().max(l.abs()) < 0.25 {
-                fix.push((i, s.p.x, s.p.y));
-                continue;
-            }
-            // Côté par lequel la caisse dépasse : le long (a) ou en travers (l)
-            let (na, nl) = if a.abs() >= l.abs() { (a.signum(), 0.0) } else { (0.0, l.signum()) };
-            let probe = s.p.at(na * 0.75, nl * 0.75);
-            let side = (0..lay.supports.len()).any(|sj| {
-                if sj == si {
-                    return false;
-                }
-                let (h, _, tb) = self.deck_of(lay, sj);
-                (h - b.z).abs() < 0.3 && lay.supports[sj].locate(probe.0, probe.1, tb).is_some()
-            });
-            if side {
-                // Juste de l'autre côté du bord, sur l'appui voisin
-                let (ka, kl) = if na != 0.0 { (na * 0.52, l) } else { (a, nl * 0.52) };
-                let q = s.p.at(ka, kl);
-                fix.push((i, q.0, q.1));
+            let na = (*a + (if rot { dt } else { -dt }) / TURN_TIME).clamp(0.0, 1.0);
+            if na != *a && (*a <= 0.001 || *a >= 0.999) && hold_turn.get(k).copied().unwrap_or(false) {
+                held = true;
             } else {
-                fix.push((i, s.p.x, s.p.y));
+                *a = na;
             }
         }
-        for (i, x, y) in fix {
-            self.boxes[i].x = x;
-            self.boxes[i].y = y;
-        }
-        // Une caisse portée par une table qui tourne tourne avec elle
+        self.held_for = if held { (self.held_for + dt).min(999.0) } else { 0.0 };
+        // Une caisse posée sur un plateau en mouvement reste où elle est sur lui, sans être recentrée : elle monte avec
+        // l'ascenseur (sa hauteur suit le plateau, plus bas) et tourne avec la table, autour du centre de la table.
         for b in self.boxes.iter_mut().filter(|b| b.state == BoxState::On) {
             for (k, q) in lay.turns.iter().enumerate() {
                 let d = self.turn_ang.get(k).copied().unwrap_or(0.0) - before.get(k).copied().unwrap_or(0.0);
                 let (a, l) = q.local(b.x, b.y);
                 if d != 0.0 && (q.deck() - b.z).abs() < 0.5 && a.abs() < 0.5 && l.abs() < 0.5 {
-                    b.ang = wrap(b.ang + d * std::f32::consts::FRAC_PI_2);
+                    let th = d * std::f32::consts::FRAC_PI_2;
+                    let (rx, ry) = (b.x - q.x, b.y - q.y);
+                    b.x = q.x + rx * th.cos() - ry * th.sin();
+                    b.y = q.y + rx * th.sin() + ry * th.cos();
+                    b.ang = wrap(b.ang + th);
                 }
             }
         }
@@ -492,18 +526,16 @@ impl Sim {
                 Some((si, o)) => {
                     let s = lay.supports[si];
                     let (deck, _, _) = self.deck_of(lay, si);
-                    // Vitesse de l'appui : moteur du tronçon, ou bande du plateau arrêté en fin de course
-                    let speed = match s.kind {
-                        SupKind::Belt { run, .. } | SupKind::Curve { run, .. } => motors.get(run).copied().unwrap_or(0.0),
-                        SupKind::Lift { idx } => {
-                            let p = self.lift_pos[idx];
-                            if self.cmd_lift.get(idx).map(|c| c.0).unwrap_or(false) && (p - p.round()).abs() <= 0.001 { 1.0 } else { 0.0 }
+                    let speed = self.belt_speed(lay, si, motors);
+                    // Posée sur un plateau à l'arrêt dont la bande ne tourne pas, et à cheval sur son bord : la bande
+                    // voisine l'entraîne (elle la tire hors du plateau, ou finit de l'y pousser).
+                    let mut pull = None;
+                    if speed <= 0.001 && matches!(s.kind, SupKind::Lift { .. } | SupKind::Turn { .. }) && self.deck_of(lay, si).1 {
+                        if let Some((sj, tx, ty)) = self.astride(lay, si, &b) {
+                            pull = Some((self.belt_speed(lay, sj, motors), tx, ty));
                         }
-                        SupKind::Turn { idx } => {
-                            let a = self.turn_ang[idx];
-                            if self.cmd_turn.get(idx).map(|c| c.0).unwrap_or(false) && (a <= 0.001 || a >= 0.999) { 1.0 } else { 0.0 }
-                        }
-                    };
+                    }
+                    let speed = pull.map(|p| p.0).unwrap_or(speed);
                     let mut nb = b;
                     nb.vx = 0.0;
                     nb.vy = 0.0;
@@ -511,7 +543,7 @@ impl Sim {
                     let speed = speed.clamp(0.0, 1.0);
                     if speed > 0.001 {
                         let mut step = BELT_SPEED * speed * dt;
-                        let (d0x, d0y) = (o.tx, o.ty);
+                        let (d0x, d0y) = pull.map(|p| (p.1, p.2)).unwrap_or((o.tx, o.ty));
                         // Aiguillage pivoté sur cet appui : la caisse part en biais jusqu'au bras, puis droit sur le côté.
                         let divert = lay.divs.iter().enumerate().find_map(|(k, g)| {
                             if g.host == si && self.div_on.get(k).copied().unwrap_or(false) && (o.a - g.at).abs() < 0.5 {
@@ -598,7 +630,23 @@ impl Sim {
                                     nb.y = cy + d * ang.sin() + ty * over;
                                 }
                             } else {
-                                let lat = if divert.is_some() { 0.0 } else { -o.l.clamp(-step, step) };
+                                // Les guides ramènent la caisse vers l'axe de la bande, sauf si une autre caisse est à côté
+                                // d'elle de ce côté-là (une caisse qui entre de côté sur une table déjà occupée, par exemple).
+                                let mut lat = if divert.is_some() || pull.is_some() { 0.0 } else { -o.l.clamp(-step, step) };
+                                if lat != 0.0 {
+                                    let (hb, wb) = (b.half(dx, dy), b.half(-dy, dx));
+                                    let beside = self.boxes.iter().enumerate().any(|(j, ob)| {
+                                        if j == i || ob.state != BoxState::On || (ob.z - deck).abs() > 0.5 {
+                                            return false;
+                                        }
+                                        let (rx, ry) = (ob.x - b.x, ob.y - b.y);
+                                        let (ra, rl) = (rx * dx + ry * dy, -rx * dy + ry * dx);
+                                        ra.abs() < hb + ob.half(dx, dy) && rl * lat > 0.0 && rl.abs() < wb + ob.half(-dy, dx) + 0.02
+                                    });
+                                    if beside {
+                                        lat = 0.0;
+                                    }
+                                }
                                 nb.x += dx * step - dy * lat;
                                 nb.y += dy * step + dx * lat;
                             }

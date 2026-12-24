@@ -7,8 +7,8 @@ conv 2 2 E
 sens 2 2 code CODE
 turn 3 2 E TT1
 conv 4 2 E M2
-sens 4 2 opt S_ASC
 lift 5 2 E ASC1
+sens 5 2 opt S_ASC
 conv 6 2 E M3 haut
 conv 7 2 E haut
 conv 8 2 E haut

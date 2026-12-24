@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.23.1"></script>
+<script src="theme.js?v=0.23.2"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -66,6 +66,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 @media (min-width:960px){
 .left{flex:1 1 0}
 .right{flex:0 0 var(--rw,420px)}
+/* En Simulation, l'usine reste en vue pendant qu'on fait défiler le programme (elle défile seule si elle dépasse l'écran) */
+body:not(.mode-edit):not(.fs-scene):not(.detache) .left{position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow-y:auto}
 #split{display:block;flex:0 0 10px;align-self:stretch;cursor:col-resize;background:var(--line);touch-action:none;position:relative}
 #split::after{content:"";position:absolute;left:3px;top:50%;width:4px;height:44px;margin-top:-22px;border-radius:2px;background:var(--mut)}
 #split:hover,#split.drag,#split:focus-visible{background:var(--amber)}
@@ -908,6 +910,7 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <li>Dans l'onglet Ladder, « Table de forçage dessous » affiche la table sous le schéma : on force ou on modifie, et on voit le ladder réagir au-dessus.</li>
 </ul>
 <p>Un capteur optique ou inductif peut aussi se poser sur un <b>ascenseur</b> ou une <b>table tournante</b> : il voit une caisse posée sur la plate-forme. Les capteurs, le laser et la balance ne voient que les caisses de leur étage.</p>
+<p>Une caisse posée sur le plateau d'un ascenseur ou d'une table tournante <b>reste où elle est sur lui</b> : elle monte ou tourne avec lui. Le plateau <b>ne part pas tant qu'une caisse dépasse de son bord</b> vers le convoyeur voisin : ce convoyeur la dégage s'il tourne, sinon la ligne d'état dit que le plateau est retenu. Quand la cellule du plateau ne voit plus la caisse, celle-ci est encore dessus : attendez qu'elle soit sortie (0,6 s, ou une cellule sur le convoyeur suivant) avant de redescendre ou de retourner la table, sinon elle repart avec lui. Et arrêtez le convoyeur d'amenée dès qu'une caisse est sur le plateau, pour que la suivante reste dehors.</p>
 <h3>Raccourcis et confort</h3>
 <ul>
 <li><b>Thème</b> (en haut de la page) : trois visages au choix. <b>Pupitre</b> : sombre, avec un pupitre en tôle et des étiquettes gravées. <b>Folio</b> : clair, comme un schéma électrique, avec les repères du folio et un cartouche sous l'usine. <b>Atelier</b> : le sol de l'usine cerné de jaune et la boîte à boutons. Le choix est gardé dans ce navigateur, et la vue 3D prend l'ambiance du thème.</li>
@@ -1043,6 +1046,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.23.1"></script>
+<script src="app.js?v=0.23.2"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.23.1', BUILD = '24/12/2026 18:35'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.23.2', BUILD = '24/12/2026 21:31'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -3558,7 +3558,7 @@
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
     $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit'; $('tools').hidden = m !== 'edit';
     if (started) layout();
-    cv.classList.toggle('edit', m === 'edit');
+    cv.classList.toggle('edit', m === 'edit'); document.body.classList.toggle('mode-edit', m === 'edit');
     X.set_run(0); X.reset();
     if (m === 'sim') { sel = -1; multi = []; moveDrag = null; rectSel = null; if (progOk && wantRun) X.set_run(1); }
     else edMsg(progOk ? '' : 'Le programme ne correspond pas à la scène : voir l\'onglet Programme.', !progOk);
@@ -4020,10 +4020,14 @@
   // ---------- Rangement du panneau de droite ----------
   // Les cadres (Modèles, Mes créations, Automate simulé, Programme et onglets) se replient sur leur nom
   // et se rangent dans l'ordre voulu ; les boutons d'onglets aussi. Tout est gardé dans ce navigateur.
-  const K_BLK = 'learnio.panneau.ordre', K_FOLD = 'learnio.panneau.replies', K_TABORD = 'learnio.onglets.ordre', K_TABLINE = 'learnio.onglets.ligne';
-  const BLK_IDS = ['mod', 'crea', 'plc', 'prog'];
+  const K_BLK = 'learnio.panneau.ordre.v2', K_BLK1 = 'learnio.panneau.ordre', K_FOLD = 'learnio.panneau.replies', K_TABORD = 'learnio.onglets.ordre', K_TABLINE = 'learnio.onglets.ligne';
+  // Ordre de départ : RUN et STOP d'abord (juste sous le pupitre sur un téléphone), puis les modèles, le programme, les créations
+  const BLK_IDS = ['plc', 'mod', 'prog', 'crea'];
   const readList = (k, allowed) => { try { const a2 = JSON.parse(store.get(k) || '[]'); return Array.isArray(a2) ? a2.filter((x, i) => allowed.indexOf(x) >= 0 && a2.indexOf(x) === i) : []; } catch (e) { return []; } };
-  let blkOrder = readList(K_BLK, BLK_IDS); BLK_IDS.forEach((id) => { if (blkOrder.indexOf(id) < 0) blkOrder.push(id); });
+  let blkOrder = readList(K_BLK, BLK_IDS);
+  // Un ordre choisi avant la 0.23.2 est gardé ; l'ancien ordre de départ (Modèles, Mes créations, Automate, Programme) laisse place au nouveau
+  if (!blkOrder.length) { const old = readList(K_BLK1, BLK_IDS); if (old.length && old.join() !== 'mod,crea,plc,prog') blkOrder = old; }
+  BLK_IDS.forEach((id) => { if (blkOrder.indexOf(id) < 0) blkOrder.push(id); });
   let blkFold = readList(K_FOLD, BLK_IDS);
   // Glisser à la souris : appuyer, déplacer de quelques pixels, lâcher sur un autre élément du même groupe.
   // Le clic qui suit un glissement est ignoré (le bouton n'est pas « cliqué » par erreur).
@@ -4300,6 +4304,7 @@
       else if (!progOk) { s = "Le programme contient une erreur : voir l'onglet Programme."; c = '#ff6b5e'; }
       else if (paused && run) { s = 'Simulation en pause. « +1 cycle » avance d\'un seul cycle de 10 ms.'; c = '#f2b53a'; }
       else if (!run) { s = forced ? 'Automate en STOP : vous pilotez à la main avec les forçages.' : 'Automate en STOP : toutes les sorties sont à 0. Touchez RUN.'; c = '#f2b53a'; }
+      else if (st[13] >= 2) { s = 'Plateau retenu : une caisse dépasse de l\'ascenseur ou de la table tournante. Il partira quand elle sera dégagée (convoyeur voisin en marche).'; c = '#f2b53a'; }
       else if (exo && exo.ok) { s = 'Exercice réussi : tous les objectifs sont atteints.'; c = '#4ccb7f'; }
       else if (Math.round(st[5]) >= MAX_BOXES) { s = MAX_BOXES + " caisses dans l'usine, c'est le maximum : les arrivées attendent qu'il y ait de la place."; c = '#f2b53a'; }
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }

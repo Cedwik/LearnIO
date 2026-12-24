@@ -1198,25 +1198,34 @@ fn capteurs_par_etage_et_capteur_sur_ascenseur() {
     // Capteur de présence sur l'ascenseur ; laser au sol sous le convoyeur en hauteur
     w.load_scene("learnio-scene 1\ngrid 10 4\nsrc 0 1 E carton max 1\nconv 1 1 E M1\nconv 2 1 E\nlift 3 1 E L1\nsens 3 1 opt S_L\nconv 4 1 E M2 haut\nconv 5 1 E haut\nbin 6 1\n").unwrap();
     assert!(w.load_scene("learnio-scene 1\ngrid 10 4\nlift 3 1 E L1\nsens 3 1 las X\n").is_err(), "un laser sur l'ascenseur est refusé");
-    // L'ascenseur monte dès qu'une caisse est sur la plate-forme : le capteur suffit, sans temporisation
-    w.load("VAR m : BOOL; END_VAR\nM1 := TRUE; M2 := TRUE;\nIF S_L AND L1_BAS THEN m := TRUE; END_IF;\nIF L1_HAUT AND NOT S_L THEN m := FALSE; END_IF;\nL1_MONTE := m; L1_M := (L1_BAS AND NOT S_L) OR L1_HAUT;").unwrap();
+    // L'ascenseur monte dès qu'une caisse est sur la plate-forme : le capteur suffit. En haut, il attend qu'elle soit sortie.
+    w.load("VAR m : BOOL; t : TON; END_VAR\nM1 := TRUE; M2 := TRUE;\nIF S_L AND L1_BAS THEN m := TRUE; END_IF;\nt(IN := L1_HAUT AND NOT S_L, PT := T#600ms);\nIF t.Q THEN m := FALSE; END_IF;\nL1_MONTE := m; L1_M := (L1_BAS AND NOT S_L) OR L1_HAUT;").unwrap();
     w.set_run(true);
-    let mut centred = true;
-    let mut seen = false;
-    for _ in 0..150 {
-        secs(&mut w, 0.1);
+    // Pendant la montée, la caisse reste où elle était sur le plateau (au quart, là où la cellule l'a vue) : elle n'est
+    // plus ramenée d'un coup au centre. Et d'un cycle à l'autre, elle n'avance jamais plus que la bande (1,2 cm).
+    let (mut still, mut seen, mut jump) = (true, false, 0.0f32);
+    let mut at: Option<f32> = None;
+    let mut last: Option<(f32, f32)> = None;
+    for _ in 0..1500 {
+        w.step(10.0);
         if w.io("S_L") {
             seen = true;
         }
         let p = w.sim.lift_pos[0];
+        let on: Vec<_> = w.sim.boxes.iter().filter(|b| b.state == learnio_core::scene::BoxState::On).collect();
+        if let (Some(b), Some(l)) = (on.first(), last) {
+            jump = jump.max((b.x - l.0).abs().max((b.y - l.1).abs()));
+        }
+        last = on.first().map(|b| (b.x, b.y));
         if p > 0.01 && p < 0.99 {
-            for b in w.sim.boxes.iter().filter(|b| b.state == learnio_core::scene::BoxState::On && b.x >= 3.0 && b.x < 4.0) {
-                centred &= (b.x - 3.5).abs() < 0.01;
+            for b in on.iter().filter(|b| b.x >= 3.0 && b.x < 4.0) {
+                still &= (b.x - *at.get_or_insert(b.x)).abs() < 0.001 && (b.x - 3.5).abs() < 0.27;
             }
         }
     }
     assert!(seen, "le capteur de l'ascenseur voit la caisse");
-    assert!(centred, "caisse centrée pendant la montée");
+    assert!(still && at.is_some(), "caisse immobile sur le plateau pendant la montée : {:?}", at);
+    assert!(jump < 0.02, "saut de {} m en un cycle", jump);
     assert_eq!(w.sim.bins[0][0], 1);
     assert_eq!(w.sim.lost, 0);
 }

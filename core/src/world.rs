@@ -877,6 +877,7 @@ impl World {
             }
         }
         st[12] = self.sim.pallets.min(999_999) as f32;
+        st[13] = self.sim.held_for; // secondes depuis lesquelles un plateau commandé est retenu par une caisse qui dépasse
         for (k, p) in self.sim.lift_pos.iter().enumerate() {
             st[ST_LIFTS + k] = *p;
         }

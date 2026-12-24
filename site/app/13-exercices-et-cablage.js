@@ -200,7 +200,7 @@
     $('mSim').setAttribute('aria-pressed', m === 'sim'); $('mEdit').setAttribute('aria-pressed', m === 'edit');
     $('desk').hidden = m !== 'sim'; $('editor').hidden = m !== 'edit'; $('tools').hidden = m !== 'edit';
     if (started) layout();
-    cv.classList.toggle('edit', m === 'edit');
+    cv.classList.toggle('edit', m === 'edit'); document.body.classList.toggle('mode-edit', m === 'edit');
     X.set_run(0); X.reset();
     if (m === 'sim') { sel = -1; multi = []; moveDrag = null; rectSel = null; if (progOk && wantRun) X.set_run(1); }
     else edMsg(progOk ? '' : 'Le programme ne correspond pas à la scène : voir l\'onglet Programme.', !progOk);

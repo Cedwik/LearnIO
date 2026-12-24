@@ -1,10 +1,14 @@
   // ---------- Rangement du panneau de droite ----------
   // Les cadres (Modèles, Mes créations, Automate simulé, Programme et onglets) se replient sur leur nom
   // et se rangent dans l'ordre voulu ; les boutons d'onglets aussi. Tout est gardé dans ce navigateur.
-  const K_BLK = 'learnio.panneau.ordre', K_FOLD = 'learnio.panneau.replies', K_TABORD = 'learnio.onglets.ordre', K_TABLINE = 'learnio.onglets.ligne';
-  const BLK_IDS = ['mod', 'crea', 'plc', 'prog'];
+  const K_BLK = 'learnio.panneau.ordre.v2', K_BLK1 = 'learnio.panneau.ordre', K_FOLD = 'learnio.panneau.replies', K_TABORD = 'learnio.onglets.ordre', K_TABLINE = 'learnio.onglets.ligne';
+  // Ordre de départ : RUN et STOP d'abord (juste sous le pupitre sur un téléphone), puis les modèles, le programme, les créations
+  const BLK_IDS = ['plc', 'mod', 'prog', 'crea'];
   const readList = (k, allowed) => { try { const a2 = JSON.parse(store.get(k) || '[]'); return Array.isArray(a2) ? a2.filter((x, i) => allowed.indexOf(x) >= 0 && a2.indexOf(x) === i) : []; } catch (e) { return []; } };
-  let blkOrder = readList(K_BLK, BLK_IDS); BLK_IDS.forEach((id) => { if (blkOrder.indexOf(id) < 0) blkOrder.push(id); });
+  let blkOrder = readList(K_BLK, BLK_IDS);
+  // Un ordre choisi avant la 0.23.2 est gardé ; l'ancien ordre de départ (Modèles, Mes créations, Automate, Programme) laisse place au nouveau
+  if (!blkOrder.length) { const old = readList(K_BLK1, BLK_IDS); if (old.length && old.join() !== 'mod,crea,plc,prog') blkOrder = old; }
+  BLK_IDS.forEach((id) => { if (blkOrder.indexOf(id) < 0) blkOrder.push(id); });
   let blkFold = readList(K_FOLD, BLK_IDS);
   // Glisser à la souris : appuyer, déplacer de quelques pixels, lâcher sur un autre élément du même groupe.
   // Le clic qui suit un glissement est ignoré (le bouton n'est pas « cliqué » par erreur).

@@ -24,17 +24,18 @@ TT1_TOURNE := dest1;
 TT1_M := marche AND (TT1_A OR TT1_B);   // la bande ne tourne qu'en fin de course
 
 // Ascenseur, une caisse à la fois :
-// en bas et libre, une caisse devant la cellule S_ASC → on la fait entrer (1,5 s), puis on monte.
-// On regarde S_ASC à 1 (et pas un front) : une caisse qui attend collée à la précédente est vue aussi.
+// en bas et vide, M2 amène une caisse. Dès que la cellule du plateau S_ASC la voit, M2 s'arrête : la caisse
+// suivante reste dehors. La bande du plateau finit de faire entrer la première (0,6 s), puis on monte.
+// (L'ascenseur ne part pas tant qu'une caisse dépasse de son plateau.)
 IF marche AND ASC1_BAS AND NOT monte AND NOT charge AND S_ASC THEN charge := TRUE; END_IF;
-t_charge(IN := charge, PT := T#1500ms);
+t_charge(IN := charge, PT := T#600ms);
 IF t_charge.Q THEN charge := FALSE; monte := TRUE; END_IF;
 t_haut(IN := ASC1_HAUT, PT := T#2s);    // 2 s en haut pour pousser la caisse sur le convoyeur
 IF t_haut.Q THEN monte := FALSE; END_IF;
 ASC1_MONTE := monte;
 ASC1_M := marche AND (ASC1_BAS OR ASC1_HAUT);
-// M2 n'avance que si l'ascenseur peut recevoir : les autres caisses attendent devant
-M2 := marche AND ASC1_BAS AND NOT monte AND (charge OR NOT S_ASC);
+// M2 n'avance que si l'ascenseur est en bas et vide : les autres caisses attendent devant
+M2 := marche AND ASC1_BAS AND NOT monte AND NOT charge AND NOT S_ASC;
 
 // Palette pleine : on l'évacue
 PAL1_EVAC := PAL1_PLEINE;

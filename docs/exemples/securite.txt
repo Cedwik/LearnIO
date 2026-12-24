@@ -8,6 +8,7 @@ VAR
   defaut : BOOL;   // arrêt d'urgence mémorisé, en attente de réarmement
   etat : INT;      // ascenseur : 0 en bas, 1 la caisse entre, 2 il monte, 3 la caisse sort en haut
   t_entre : TON;
+  t_sort : TON;
 END_VAR
 
 // 1. Sécurité d'abord
@@ -24,6 +25,9 @@ M1 := marche; M2 := marche; M3 := marche; M4 := marche;
 // 3. Ascenseur : une caisse à la fois, du sol (étage 0) à l'étage 2
 ASC_M := FALSE; ASC_MONTE := FALSE; ASC_DESCEND := FALSE;
 t_entre(IN := marche AND etat = 1, PT := T#200ms);
+// En haut, 0,6 s après la cellule : quand elle ne voit plus la caisse, celle-ci est encore sur le plateau.
+// Redescendre tout de suite la remmènerait en bas.
+t_sort(IN := marche AND etat = 3 AND NOT S_ASC, PT := T#600ms);
 IF marche THEN
   IF etat = 0 THEN
     ASC_DESCEND := NOT ASC_E0;
@@ -40,7 +44,7 @@ IF marche THEN
   END_IF;
   IF etat = 3 THEN
     ASC_M := TRUE;
-    IF NOT S_ASC THEN etat := 0; END_IF;
+    IF t_sort.Q THEN etat := 0; END_IF;
   END_IF;
 END_IF;
 
