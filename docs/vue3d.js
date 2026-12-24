@@ -120,7 +120,15 @@ function setup() {
   });
   renderer.domElement.addEventListener('pointercancel', () => { ed = null; touches.clear(); });
   renderer.domElement.addEventListener('pointerleave', () => { if (!ed) showMarks(null); });
-  renderer.domElement.addEventListener('contextmenu', (e) => { if (editing()) e.preventDefault(); });
+  // Clic droit (sans glisser) ou appui long au doigt sur une pièce : son menu
+  let rDown = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { rDown = { x: e.clientX, y: e.clientY }; }, true);
+  renderer.domElement.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (rDown && Math.hypot(e.clientX - rDown.x, e.clientY - rDown.y) > 6) return;
+    const i = partUnder(e.clientX, e.clientY);
+    if (i >= 0 && api.partMenu) { showCard(-1); api.partMenu(i, e.clientX, e.clientY); }
+  });
   // Clic de la molette : il sert à la vue 3D, pas au défilement automatique du navigateur (Windows)
   for (const ev of ['mousedown', 'auxclick']) renderer.domElement.addEventListener(ev, (e) => { if (e.button === 1) e.preventDefault(); });
   marks = new THREE.Group(); scene3.add(marks);
@@ -301,6 +309,17 @@ function syncControls() {
 }
 
 // Pièce sous le doigt : la première pièce touchée par le rayon (les caisses n'en sont pas).
+function partUnder(cx, cy) {
+  const r = renderer.domElement.getBoundingClientRect();
+  P2.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(P2, camera);
+  for (const h of ray.intersectObjects(root.children, true)) {
+    let o = h.object;
+    while (o && o !== root && o.userData.part == null) o = o.parent;
+    if (o && o !== root && o.userData.part != null) return o.userData.part;
+  }
+  return -1;
+}
 function pick(cx, cy) {
   const r = renderer.domElement.getBoundingClientRect();
   P2.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);

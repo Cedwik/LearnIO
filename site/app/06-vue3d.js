@@ -13,6 +13,7 @@
     convTo: (pt) => { if (convFrom) setGhost(convFrom.p, pt); return ghost; },
     convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
     rotate: (dir) => rotateSel(dir),
+    partMenu: (i, x, y) => partMenu(i, x, y),
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
     centerOf: () => { const l = selection(); return l.length ? centerOf(l) : null; },
@@ -205,7 +206,7 @@
     else if (pts.size === 1) g = one([...pts.values()][0], true);
   }
   cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
-  cv.addEventListener('contextmenu', (ev) => ev.preventDefault()); // le clic droit sert à déplacer la vue
+  // (le clic droit : menu de la pièce, voir 25-menu-piece.js ; un glisser au clic droit déplace la vue)
   for (const evn of ['mousedown', 'auxclick']) cv.addEventListener(evn, (ev) => { if (ev.button === 1) ev.preventDefault(); }); // molette enfoncée : pas de défilement automatique du navigateur
 
   // Petits boutons de choix (un seul enfoncé) ; pick(v) applique le choix.

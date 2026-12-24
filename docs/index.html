@@ -477,6 +477,21 @@ body.at-open{overflow:hidden}
 .ladnets{display:flex;flex-direction:column;gap:10px}
 .ladnets .net-svg{pointer-events:none}
 .ladnets h4{margin:6px 0 0;font-size:14px}
+
+.pmenu{position:fixed;z-index:70;width:min(380px,calc(100vw - 12px));max-height:80vh;overflow:auto;padding:8px 10px 10px;border:1px solid var(--amber);border-radius:12px;background:var(--panel);box-shadow:0 12px 30px rgba(0,0,0,.5);font-size:14px}
+.pm-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pm-w{margin:2px 0 8px}
+.pm-sig{display:flex;flex-direction:column;border-radius:8px;overflow:hidden}
+.pm-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;padding:6px 8px;background:#1b2027}
+.pm-row.alt{background:#222831}
+.pm-row .sub{grid-column:1/2;font-size:12px}
+.pm-v{grid-row:1;grid-column:2;text-align:right;font-weight:700}
+.pm-v.on{color:var(--green)}.pm-v.forced{color:var(--amber)}
+.pm-f{grid-column:2;display:flex;gap:4px;justify-content:flex-end}
+.pm-f .mini{min-width:34px;min-height:32px}
+.pm-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.pm-acts button{min-height:40px}
+.pm-rn{display:flex;gap:6px;width:100%}.pm-rn input{flex:1;min-height:40px}
 </style>
 </head>
 <body>
@@ -779,6 +794,7 @@ body.at-open{overflow:hidden}
 <ul>
 <li><b>Placement libre, comme en CAO</b> : les pièces se posent n'importe où sur le sol (en mètres), à n'importe quel angle et à n'importe quelle hauteur. « Accrochage » règle le pas (libre, 10 cm, 25 cm, 50 cm ou 1 m) et celui des angles (5°, 15°, 45° ou 90°). La vue 2D est un plan vu de dessus ; la fiche d'une pièce donne sa position X, Y, sa hauteur et son angle, à taper au clavier. Flèches du clavier : déplacer la sélection d'un pas ; R : la tourner (Maj+R dans l'autre sens).</li>
 <li><b>En 3D aussi</b> : en mode Édition, choisissez « 3D » dans l'interrupteur « 2D | 3D » sous l'usine (la 3D s'ouvre d'ailleurs au chargement). Clic gauche (ou un doigt) : l'outil choisi, avec un aperçu vert ou rouge. Avec « Sélection », touchez une pièce : une poignée à flèches apparaît. Tirez une flèche pour déplacer la pièce sur X, Y ou en hauteur : elle suit en direct, et son emplacement d'arrivée s'affiche en vert (permis) ou en rouge (refusé) ; « Rotation » change la poignée en anneau pour la faire pivoter, et ↺ ↻ la tournent d'un cran (le pas d'accrochage des angles). Ce qui est posé dessus suit. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.</li>
+<li><b>Clic droit sur une pièce</b> (ou appui long au doigt), en 2D comme en 3D : un petit menu montre ses signaux en direct. 1 et 0 forcent un signal, × enlève le forçage (pour un mot, tapez la valeur). Il propose aussi Régler, Renommer, « Dans le programme » (où ses signaux sont utilisés) et, en mode Édition, Pivoter 90° et Supprimer. Clic droit glissé : la vue 3D tourne comme avant.</li>
 <li><b>Convoyeur</b> : glissez du début à la fin : il prend la longueur tracée (de 0,5 à 20 m). Partez du bout d'un convoyeur pour continuer la ligne. Les bandes qui portent le même nom de moteur (<code>M1</code>…) tournent ensemble ; changez le nom dans la fiche pour leur donner un moteur à part.</li>
 <li><b>Arrivée</b> : dépose des caisses sur le convoyeur placé devant elle (carton, métal ou mélange).</li>
 <li><b>Bac</b> : reçoit et compte les caisses.</li>
@@ -916,6 +932,7 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 </div>
 <div class="detbar" id="detBar" hidden aria-label="Commande de l'usine"><button id="dRun">RUN</button><button id="dStop">STOP</button><div class="detst" id="detSt"></div><button id="dDesk" aria-expanded="false">Pupitre ▴</button></div>
 <footer>Learn I/O, logiciel libre sous licence MIT. Tout se passe dans votre navigateur : rien n'est envoyé sur internet, aucun automate réel n'est piloté.</footer>
+<div class="pmenu" id="pmenu" hidden role="dialog" aria-label="Menu de la pièce"></div>
 <div class="atelier" id="atelier" hidden role="dialog" aria-modal="true" aria-label="Atelier de programmation">
 <div class="at-bar">
 <strong class="at-title">Atelier de programmation</strong>
@@ -936,6 +953,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.20.3"></script>
+<script src="app.js?v=0.20.4"></script>
 </body>
 </html>
