@@ -10,7 +10,8 @@ const ROT = { E: 0, S: -Math.PI / 2, O: Math.PI, N: Math.PI / 2 };  // le modèl
 const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] };
 const BELT = 0.60;                          // dessus de la bande (REGLES.md)
 const BOX_H = [0.24, 0.40, 0.58];           // petite, moyenne, grande
-const BOX_W = 0.52;
+const BOX_W = 0.52;                         // largeur, en travers de la bande
+const BOX_L = 0.84;                         // longueur, le long de la bande : celle du moteur (BOX_HALF × 2), pour que les capteurs voient ce qu'on voit
 const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 };
 const LV = { bas: 0, milieu: 1, haut: 2 }; // hauteur des faisceaux : entre les hauts de caisses
 const MAX_BOXES = 24;
@@ -569,7 +570,7 @@ function build() {
         const bm = new THREE.MeshBasicMaterial({ color: 0x3fc1b0, transparent: true, opacity: 0.6 });
         const beam = new THREE.Mesh(geoBox(1, 0.012, 0.012), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
         beam.scale.x = Math.max(0.1, Math.min(5, (p.reach || 60) / 100));
-        const g = new THREE.Group(); g.position.set(cx - 0.05, y + 0.005, cz); g.add(beam); tgt.add(g);
+        const g = new THREE.Group(); g.position.set(cx, y + 0.005, cz); g.add(beam); tgt.add(g);
         live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, cx, y + 0.16, off, LV[p.lvl] || 0) });
       } else if (look === 'travers' && p.kind !== 'las') {
         for (const s of [-1, 1]) post(s, y + 0.08);
@@ -587,7 +588,7 @@ function build() {
         post(1, y + 0.06); head('Tête laser', 1);
         const bm = new THREE.MeshBasicMaterial({ color: 0xff3b2e, transparent: true, opacity: 0.85 });
         const beam = new THREE.Mesh(geoBox(1, 0.01, 0.01), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
-        const g = new THREE.Group(); g.position.set(cx - 0.05, y + 0.005, cz); g.add(beam); tgt.add(g);
+        const g = new THREE.Group(); g.position.set(cx, y + 0.005, cz); g.add(beam); tgt.add(g);
         live.push({ t: 'las', io, beam, name: p.name, tg: tag(p.name, cx, y + 0.16, off) });
       }
     } else if (p.t === 'stop') {
@@ -611,7 +612,7 @@ function build() {
     const ms = [MAT.card.clone(), MAT.metalBox.clone()];
     for (const c of [0xd64541, 0x3fae5a, 0x3f7fd6]) { const m = MAT.card.clone(); m.color.setHex(c); ms.push(m); } // caisses peintes
     ms.forEach((m) => { m.transparent = true; });
-    const o = new THREE.Mesh(geoBox(BOX_W, 1, BOX_W), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
+    const o = new THREE.Mesh(geoBox(BOX_L, 1, BOX_W), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
   }
   // Ombres : tout projette et reçoit, sauf les faisceaux, le verre et le sol (qui reçoit seulement)
   root.traverse((o) => {
@@ -711,7 +712,7 @@ function update() {
     o.visible = m.opacity > 0.02;
     o.scale.y = h;
     const stacked = (st[k + 5] || 0) >= 16; // posée sur une palette : plus petite (2 × 2 places)
-    o.scale.x = o.scale.z = stacked ? 0.75 : 1;
+    o.scale.z = stacked ? 0.75 : 1; o.scale.x = stacked ? 0.75 * BOX_W / BOX_L : 1;
     // Le cœur donne la position en cases et la hauteur en « niveaux » : 1 = posée sur la bande.
     o.position.set(st[k] - sc.w / 2, st[k + 2] * BELT + h / 2, st[k + 1] - sc.h / 2);
     const under = api.beltAt(st[k], st[k + 1]); o.rotation.y = under ? -under.ang * Math.PI / 180 : 0; // dans le sens de la bande
