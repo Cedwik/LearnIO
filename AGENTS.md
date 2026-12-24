@@ -53,7 +53,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | Dossier / fichier | Rôle |
 |---|---|
 | `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL (blocs FC, FB, OB dépliés à l'analyse), schéma ladder calculé |
-| `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 3`, en mètres ; les anciens formats 1, en cases, et 2, à capteurs décalés, sont traduits) et pièces posées |
+| `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 4`, en mètres ; les anciens formats 1 à 3 sont traduits) et pièces posées |
 | `core/src/motion.rs` | Mouvement des caisses sur les appuis (convoyeurs, courbes, plateaux), séparé pour un futur moteur physique |
 | `core/src/world.rs` | Relie la scène et l'automate : cycle de 10 ms, forçages, variateurs, historique, objectifs d'exercices |
 | `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |

@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.21.2', BUILD = '24/12/2026 14:11'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.22.0', BUILD = '24/12/2026 15:10'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -12,7 +12,7 @@
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
-  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 6, TANKS: 336, TF: 5, LIFTS: 356, TURNS: 362, PALS: 368, SRCS: 380 };
+  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 10, TANKS: 432, TF: 5, LIFTS: 452, TURNS: 458, PALS: 464, SRCS: 476 };
   let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
@@ -35,7 +35,7 @@
   // Identifiant du lien : une fenêtre détachée ne parle qu'à la fenêtre qui l'a ouverte (deux onglets ne se mélangent pas).
   const linkRaw = new URLSearchParams(location.search).get('lien') || '';
   let detLink = DET && /^[a-z0-9]{12}$/.test(linkRaw) ? linkRaw : '';
-  const STATE_N = 388;
+  const STATE_N = 484;
   let detOut = null, detQuiet = false, detReady = false;
   const detRemote = { st: new Float32Array(STATE_N), vars: '', lad: '[]', err: '', holds: '', at: -1e9 };
   let detChan = null;
@@ -186,13 +186,20 @@
   const fnum = (v) => { const r = Math.round((Number(v) || 0) * 1000) / 1000; return String(Object.is(r, -0) ? 0 : r); };
   const pose = (p) => fnum(p.x) + ' ' + fnum(p.y) + ' ' + fnum(p.z || 0) + ' ' + fnum(wrapDeg(p.a || 0));
 
+  // Caisses sur mesure : longueur, largeur, hauteur en cm, chacune [min, max] (égaux : cote fixe). Mêmes limites que le cœur.
+  const DIM_LIM = [[20, 80], [20, 55], [15, 60]], DIM_DEF = [[50, 50], [40, 40], [40, 40]];
+  const dimsText = (d) => (d || DIM_DEF).map(([a, b]) => (a === b ? String(a) : a + '-' + b)).join('x');
+  function dimsRead(t) {
+    const q = String(t || '').split('x').map((v) => v.split('-').map((n) => parseInt(n, 10)));
+    return DIM_DEF.map((df, k) => { const [a, b = a] = q[k] || [], [lo, hi] = DIM_LIM[k]; return a >= lo && b <= hi && a <= b ? [a, b] : df.slice(); });
+  }
   function toText(sc) {
-    const L = ['learnio-scene 3', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
+    const L = ['learnio-scene 4', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
     for (const p of sc.parts) {
       const at = POSED(p) ? p.t + ' ' + pose(p) : '';
       if (p.t === 'conv') L.push(at + ' ' + p.name + ' long ' + fnum(p.len || 1) + (p.rol ? ' rouleaux' : ''));
       else if (p.t === 'courbe') L.push(at + ' ' + p.name + ' rayon ' + fnum(p.r || 1) + ' angle ' + fnum(p.sw || 90));
-      else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
+      else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size + (p.size === 'mesure' ? ' ' + dimsText(p.dims) : '') : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
       else if (p.t === 'lift' || p.t === 'turn') L.push(at + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
       else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
       else if (p.t === 'deco') L.push(at + ' ' + p.kind);
@@ -206,13 +213,13 @@
     }
     return L.join('\n') + '\n';
   }
-  // Une scène au format 1 (cases) ou 2 (capteurs qui voyaient trop tard) est traduite au format 3 par le cœur. Renvoie [ok, texte ou message].
+  // Une scène au format 1 (cases) 2 ou 3 (caisses toutes de 84 cm) est traduite au format 4 par le cœur. Renvoie [ok, texte ou message].
   function upgradeScene(text) {
     const first = String(text || '').split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#') || '';
-    if (!/^learnio-scene\s+[12]$/.test(first)) return [true, text];
+    if (!/^learnio-scene\s+[123]$/.test(first)) return [true, text];
     return send(X.scene_v2, text);
   }
-  // Lit un texte au format 3 déjà vérifié par le cœur.
+  // Lit un texte au format 4 déjà vérifié par le cœur.
   function fromText(text) {
     const sc = { w: 12, h: 8, parts: [] };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
@@ -230,6 +237,7 @@
         Object.assign(p, { kind: o[0], size: 'moyen', every: 1000, rand: 0, max: 0 });
         let i = 1;
         if (['petit', 'moyen', 'grand', 'varie'].indexOf(o[1]) >= 0) { p.size = o[1]; i = 2; }
+        else if (o[1] === 'mesure') { p.size = 'mesure'; p.dims = dimsRead(o[2]); i = 3; }
         for (; i < o.length; i += 2) {
           const k = o[i], v = o[i + 1];
           if (k === 'couleurs') { p.colors = true; i--; continue; }
@@ -895,16 +903,15 @@
       }
       void d;
     }
-    // Caisses : posées dans le sens de la bande qui les porte
+    // Caisses : à leurs vraies dimensions, dans leur direction (données par le moteur)
     const hasCode = parts.some((p) => p.t === 'sens' && p.kind === 'code');
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
-      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][(code >> 1) & 3] || 0.75, pc = (code >> 3) & 3;
-      const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, hw = stacked ? 0.2 : 0.42, hh = stacked ? bh * 0.6 : bh;
-      const under = beltAt(x, y), ang = under ? under.ang : 0;
-      inPose({ x, y, z: 0, a: ang }, () => {
+      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = (st[o + 8] || 0.4) * 1.9, pc = (code >> 3) & 3;
+      const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, len = st[o + 6] || 0.5, wid = st[o + 7] || 0.4, sk = stacked ? Math.min(1, 0.42 / Math.max(len, wid)) : 1, hl = len * sk / 2, hw = wid * sk / 2, hh = bh * sk;
+      inPose({ x, y, z: 0, a: (st[o + 9] || 0) / D2R }, () => {
         B.push({ k: dk(0.5, 0.5), f: () => {
-          ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(0.5 - hw, 0.5 - hw, 0.5 + hw, 0.5 + hw, z, z + hh, pc ? C_PAINT[pc - 1] : C_BOX[m]);
+          ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(0.5 - hl, 0.5 - hw, 0.5 + hl, 0.5 + hw, z, z + hh, pc ? C_PAINT[pc - 1] : C_BOX[m]);
           if (hasCode && num && !stacked) { const t = P(0.5, 0.5, z + hh); ctx.fillStyle = '#0c0f12'; ctx.font = 'bold ' + (12 / (view.scale * cam.zoom)).toFixed(2) + 'px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(num), t[0], t[1]); }
           ctx.globalAlpha = 1;
         } });
@@ -1862,12 +1869,12 @@
       else if (p.t === 'sens') { p.kind = v; p.reach = SENS_TYPES[v] ? SENS_TYPES[v].portee || 0 : 0; if (sensBase(v) !== 'opt') p.mat = ''; if (v === 'las') { p.lvl = 'bas'; p.nf = false; p.col = ''; } }
       else p.kind = v;
     }) && refreshInspector());
-    const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées']]
+    const lo = p.t === 'src' ? [['petit', 'Petites'], ['moyen', 'Moyennes'], ['grand', 'Grandes'], ['varie', 'Variées'], ['mesure', 'Sur mesure']]
       : p.t === 'sens' && p.kind !== 'las' && !meas ? [['bas', 'Basse'], ['milieu', 'Moyenne'], ['haut', 'Haute']]
       : p.t === 'tank' ? [['grav', 'Par gravité'], ['pompe', 'Avec pompe']] : [];
     $('inspLvlRow').hidden = !lo.length;
     $('inspLvlLbl').textContent = p.t === 'src' ? 'Taille' : p.t === 'tank' ? 'Vidange' : 'Hauteur';
-    if (lo.length) chips($('inspLvl'), lo, p.t === 'src' ? (p.size || 'moyen') : p.t === 'tank' ? (p.pump ? 'pompe' : 'grav') : (p.lvl || 'bas'), (v) => edit(() => { if (p.t === 'src') p.size = v; else if (p.t === 'tank') p.pump = v === 'pompe'; else p.lvl = v; }) && refreshInspector());
+    if (lo.length) chips($('inspLvl'), lo, p.t === 'src' ? (p.size || 'moyen') : p.t === 'tank' ? (p.pump ? 'pompe' : 'grav') : (p.lvl || 'bas'), (v) => edit(() => { if (p.t === 'src') { p.size = v; if (v === 'mesure' && !p.dims) p.dims = DIM_DEF.map((d) => d.slice()); } else if (p.t === 'tank') p.pump = v === 'pompe'; else p.lvl = v; }) && refreshInspector());
     $('inspNfRow').hidden = !((p.t === 'sens' && p.kind !== 'las' && !meas) || p.t === 'tank');
     $('inspNfRow').querySelector('label').lastChild.textContent = p.t === 'tank' ? 'Consommation variable : le débit de sortie change tout seul' : 'Contact inversé (NF) : à 1 quand il ne voit rien';
     $('inspNf').checked = p.t === 'tank' ? !!p.conso : !!p.nf;
@@ -1911,6 +1918,11 @@
     } else if (p.t === 'div') {
       chipRow2('Sortie', [['gauche', 'À gauche'], ['droite', 'À droite']], p.side === 'gauche' ? 'gauche' : 'droite', (v) => edit(() => { p.side = v; }) && refreshInspector());
     } else if (p.t === 'src') {
+      if (p.size === 'mesure') {
+        // Chaque cote : la même valeur aux deux bouts = fixe ; sinon chaque caisse est tirée au hasard entre les deux
+        const setDim = (k, e, v) => edit(() => { const d = (cur().dims || DIM_DEF).map((x) => x.slice()); d[k][e] = Math.round(v); if (d[k][0] > d[k][1]) d[k][1 - e] = d[k][e]; cur().dims = d; });
+        ['Longueur', 'Largeur', 'Hauteur'].forEach((nm, k) => numRow(nm, [0, 1].map((e) => ['dim' + k + e, e ? 'Max (cm)' : 'Min (cm)', (p.dims || DIM_DEF)[k][e], DIM_LIM[k][0], DIM_LIM[k][1], 1, (v) => setDim(k, e, v)])));
+      }
       srcControls(ex, p, scene.parts.filter((q) => q.t === 'src').indexOf(p), true);
       chipRow2('Couleurs', [['non', 'Sans'], ['oui', 'Rouge, vert, bleu au hasard']], p.colors ? 'oui' : 'non', (v) => edit(() => { p.colors = v === 'oui'; }) && refreshInspector());
     } else if (p.t === 'sens' && sensTor(p.kind)) {
@@ -1922,9 +1934,10 @@
     $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
       : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
       : p.t === 'door' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte (contact à ouverture). Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence. On l\'ouvre et la referme sur le pupitre.'
-      : meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse) : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg selon la taille.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
+      : meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse)  : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg pour une petite, moyenne ou grande ; sur mesure, selon son volume.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
       : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'
       : p.t === 'lift' ? 'Sorties : ' + p.name + '_MONTE (1 monter, 0 descendre) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_BAS et ' + p.name + '_HAUT. Relie un convoyeur au sol à un convoyeur à l\'étage 1 ; 2 s de course. Choisissez 3 ou 4 étages pour aller plus haut.'
+      : p.t === 'src' ? (p.size === 'mesure' ? 'Min et max égaux : cote fixe. Sinon chaque caisse est différente. ' : 'Longueur × largeur × hauteur : petite 30 × 25 × 24 cm, moyenne 50 × 40 × 40, grande 70 × 50 × 58. ') + 'Cellule basse : voit tout ; moyenne : les caisses de plus de 32 cm de haut ; haute : plus de 49 cm.'
       : p.t === 'light' ? 'Sorties : ' + p.name + '_R (rouge), ' + p.name + '_O (orange), ' + p.name + '_V (vert) et ' + p.name + '_S (sonnerie). Elle reste alimentée pendant un arrêt d\'urgence.'
       : p.t === 'deco' ? (p.kind === 'marquage' ? 'Marquage au sol : il peut passer sous les machines. Ne fait rien dans la simulation.' : 'Décor : ne fait rien dans la simulation, mais occupe la case (une caisse qui y arrive tombe).')
       : p.t === 'turn' ? 'Sorties : ' + p.name + '_TOURNE (1 vers la position B, un quart de tour) et ' + p.name + '_M (bande). Entrées : ' + p.name + '_A et ' + p.name + '_B. 1 s pour tourner.'
@@ -1933,7 +1946,7 @@
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : BELTS.has(p.t) && runIo[p.name] && runIo[p.name].drive ? 'Ce moteur est piloté par un variateur.'
       : BELTS.has(p.t) ? 'Les bandes qui portent le même nom de moteur tournent ensemble. Changez le nom pour leur donner un moteur à part.'
-      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + (p.reach ? '' : 'À 1 quand l\'avant de la caisse l\'atteint, à 0 quand l\'arrière le quitte. Devant un vérin : 40 cm après son axe, la caisse est centrée. ') + 'Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
+      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + (p.reach ? '' : 'À 1 quand l\'avant de la caisse l\'atteint, à 0 quand l\'arrière le quitte. Devant un vérin : une demi-caisse après son axe (25 cm pour une moyenne), la caisse est centrée. ') + 'Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;
@@ -2035,7 +2048,7 @@
     if (!o || typeof o !== 'object') return null;
     const n = okName(o.nom), s = o.scene, p = o.programme;
     if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > 64000) return null;
-    if (!/^\s*learnio-scene [123]\b/.test(s)) return null; // format 1 (cases, anciennes créations) 2 ou 3 (placement libre)
+    if (!/^\s*learnio-scene [1234]\b/.test(s)) return null; // format 1 (cases, anciennes créations) ou 2 à 4 (placement libre)
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
     return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables && typeof o.tables === 'object' && Array.isArray(o.tables.tables) ? cleanWatch(o.tables) : null };
   }

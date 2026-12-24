@@ -6,8 +6,11 @@
 //! - format 1 (`learnio-scene 1`) : pièces posées sur une grille de cases de 1 m (anciennes usines) ;
 //! - format 2 (`learnio-scene 2`) : pièces placées librement, comme dans un logiciel de CAO ;
 //! - format 3 (`learnio-scene 3`) : comme le 2, mais les cellules, inductifs et lasers détectent à l'endroit exact où
-//!   ils sont posés. Avant, ils voyaient les caisses 40 à 50 cm trop tard : en lisant une scène 1 ou 2, on avance donc
-//!   ces capteurs d'autant (voir `advance_sensors`), et la caisse est vue au même moment qu'avant.
+//!   ils sont posés (avant, ils voyaient les caisses 40 à 50 cm trop tard) ;
+//! - format 4 (`learnio-scene 4`) : les caisses ont leurs vraies dimensions (avant : 84 cm de long pour toutes), et une
+//!   butée arrête l'avant de la caisse (avant : son centre).
+//! En lisant une scène 1, 2 ou 3, on déplace les capteurs et les butées (voir `convert_old`) pour que le centre de la
+//! caisse soit au même endroit qu'avant quand elle est vue ou arrêtée.
 //! Le format 1 est traduit en positions : centre de la case, virages et tronçons retrouvés automatiquement.
 //! Tout est vérifié ici avant usage. Le mouvement des caisses est dans `motion.rs`.
 
@@ -50,6 +53,12 @@ pub const TURN_TIME: f32 = 1.0;
 pub const PAL_CAP: u32 = 4;
 pub const PAL_TIME: f32 = 2.0;
 /// Poids des caisses en grammes : [petite, moyenne, grande], carton puis métal.
+/// Longueur, largeur et hauteur des caisses petites, moyennes et grandes, en mètres
+pub const BOX_DIMS: [[f32; 3]; 3] = [[0.30, 0.25, 0.24], [0.50, 0.40, 0.40], [0.70, 0.50, 0.58]];
+/// Limites des caisses sur mesure en centimètres : longueur, largeur, hauteur
+pub const DIM_LIMITS: [[u8; 2]; 3] = [[20, 80], [20, 55], [15, 60]];
+/// Hauteur des cellules basse, moyenne et haute au-dessus de la bande, en mètres (comme dans la vue 3D)
+pub const CELL_H: [f32; 3] = [0.10, 0.32, 0.49];
 pub const WEIGHTS: [[i32; 3]; 2] = [[1500, 3000, 6000], [4000, 9000, 16000]];
 /// Citerne : contenance en litres, débits nominaux en litres par seconde.
 pub const TANK_CAP: f32 = 1000.0;
@@ -189,7 +198,7 @@ pub struct OnSup {
     pub ty: f32,
 }
 
-fn wrap(a: f32) -> f32 {
+pub(crate) fn wrap(a: f32) -> f32 {
     let mut a = a % std::f32::consts::TAU;
     if a > std::f32::consts::PI {
         a -= std::f32::consts::TAU;
@@ -299,7 +308,10 @@ pub struct TankDef {
 pub struct SrcDef {
     pub p: Pose,
     pub kind: SrcKind,
+    /// 0 petites, 1 moyennes, 2 grandes, 3 variées, 4 sur mesure (voir `dims`)
     pub size: u8,
+    /// Sur mesure : minimum et maximum de la longueur, de la largeur et de la hauteur, en centimètres
+    pub dims: [[u8; 2]; 3],
     pub every: u32,
     pub rand: u32,
     pub max: u32,
@@ -599,15 +611,16 @@ impl Layout {
                 continue;
             }
             if version == 0 {
-                if t.len() == 2 && t[0] == "learnio-scene" && matches!(t[1], "1" | "2" | "3") {
+                if t.len() == 2 && t[0] == "learnio-scene" && matches!(t[1], "1" | "2" | "3" | "4") {
                     version = match t[1] {
                         "1" => 1,
                         "2" => 2,
-                        _ => 3,
+                        "3" => 3,
+                        _ => 4,
                     };
                     continue;
                 }
-                return err(line, "la première ligne doit être « learnio-scene 3 » (ou 1, 2 : anciens formats)");
+                return err(line, "la première ligne doit être « learnio-scene 4 » (ou 1, 2, 3 : anciens formats)");
             }
             let v1 = version == 1;
             if (v1 && t[0] == "grid") || (!v1 && t[0] == "sol") {
@@ -810,9 +823,9 @@ impl Layout {
                         _ => return err(line, "type de caisses attendu : carton, metal ou mix"),
                     };
                     // Taille : 0 petite, 1 moyenne, 2 grande, 3 variable ; puis cadence, hasard, max, nom, couleurs (facultatifs)
-                    let mut def = SrcDef { p: pose, kind: k, size: 1, every: 1000, rand: 0, max: 0, named: false, colors: false };
+                    let mut def = SrcDef { p: pose, kind: k, size: 1, dims: [[0; 2]; 3], every: 1000, rand: 0, max: 0, named: false, colors: false };
                     let mut name = None;
-                    let bad = "élément en trop ou inconnu ; une arrivée s'écrit : src (position) carton|metal|mix [petit|moyen|grand|varie] [cadence MS] [hasard MS] [max N] [nom NOM] [couleurs]";
+                    let bad = "élément en trop ou inconnu ; une arrivée s'écrit : src (position) carton|metal|mix [petit|moyen|grand|varie|mesure LxPxH] [cadence MS] [hasard MS] [max N] [nom NOM] [couleurs]";
                     let mut i = 1;
                     while i < tl.len() {
                         let num = |j: usize| -> Option<u32> { tl.get(j).and_then(|v| v.parse::<u32>().ok()) };
@@ -821,6 +834,14 @@ impl Layout {
                             "petit" if i == 1 => def.size = 0,
                             "grand" if i == 1 => def.size = 2,
                             "varie" if i == 1 => def.size = 3,
+                            "mesure" if i == 1 => match tl.get(2).and_then(|v| parse_dims(v)) {
+                                Some(d) => {
+                                    def.size = 4;
+                                    def.dims = d;
+                                    i += 1;
+                                }
+                                None => return err(line, "mesure s'écrit LONGUEURxLARGEURxHAUTEUR en cm, chaque cote seule ou MIN-MAX (exemple : 30-70x40x20-50) ; longueur de 20 à 80, largeur de 20 à 55, hauteur de 15 à 60"),
+                            },
                             "cadence" => match num(i + 1) {
                                 Some(v) if (200..=60_000).contains(&v) => {
                                     def.every = v;
@@ -851,7 +872,7 @@ impl Layout {
                                 }
                                 None => return err(line, bad),
                             },
-                            _ if i == 1 => return err(line, "taille de caisses attendue : petit, moyen, grand ou varie"),
+                            _ if i == 1 => return err(line, "taille de caisses attendue : petit, moyen, grand, varie ou mesure"),
                             _ => return err(line, bad),
                         }
                         i += 1;
@@ -1045,7 +1066,7 @@ impl Layout {
             parts.push((p, line));
         }
         if version == 0 {
-            return Err("Scène vide : la première ligne doit être « learnio-scene 3 » (ou 1, 2 : anciens formats).".to_string());
+            return Err("Scène vide : la première ligne doit être « learnio-scene 4 » (ou 1, 2, 3 : anciens formats).".to_string());
         }
         let (w, h) = match floor {
             Some(g) => g,
@@ -1577,28 +1598,53 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
         return Err(format!("Trop d'entrées/sorties dans la scène (maximum {}).", MAX_IO));
     }
     lay.v2 = if v1 { to_v2(&lay, &parts, &run_motor, src) } else { src.to_string() };
-    if version < 3 {
-        advance_sensors(&mut lay);
+    if version < 4 {
+        convert_old(&mut lay, version);
     }
     Ok(lay)
 }
 
-/// Scène d'un ancien format (1 ou 2) : ses capteurs voyaient les caisses trop tard. On les avance le long de la bande
-/// (40 cm pour une cellule ou un inductif, 50 cm pour un laser), dans les positions comme dans le texte au format 3,
-/// pour que chaque caisse soit vue au même moment qu'avant. Un capteur trop près du bout avance moins.
-fn advance_sensors(lay: &mut Layout) {
-    let before = lay.sensors.clone();
-    let shift = |s: &SensDef| match s.kind {
-        SensKind::Opt | SensKind::Ind if !s.on_mach && s.reach == 0.0 => 0.4f32,
-        SensKind::Las => 0.5,
-        _ => 0.0,
+/// Dimensions « L x l x H » d'une arrivée sur mesure, en cm : chaque cote seule ou MIN-MAX, dans DIM_LIMITS.
+fn parse_dims(v: &str) -> Option<[[u8; 2]; 3]> {
+    let mut d = [[0u8; 2]; 3];
+    let mut n = 0;
+    for part in v.split('x') {
+        let lim = DIM_LIMITS.get(n)?;
+        let (lo, hi) = part.split_once('-').unwrap_or((part, part));
+        let (lo, hi): (u8, u8) = (lo.parse().ok()?, hi.parse().ok()?);
+        if lo > hi || lo < lim[0] || hi > lim[1] {
+            return None;
+        }
+        d[n] = [lo, hi];
+        n += 1;
+    }
+    if n == 3 { Some(d) } else { None }
+}
+
+/// Scène d'un ancien format (1, 2 ou 3) : on déplace les capteurs et les butées le long de la bande, dans les positions
+/// comme dans le texte au format 4, pour que le centre de la caisse soit au même endroit qu'avant quand elle est vue ou
+/// arrêtée. Une pièce trop près d'un bout de bande se déplace moins.
+fn convert_old(lay: &mut Layout, version: u8) {
+    // Demi-longueur des caisses de cette usine (moyenne si elles sont mélangées)
+    let first = lay.srcs.first().map(|s| s.size).unwrap_or(1);
+    let class = if first <= 2 && lay.srcs.iter().all(|s| s.size == first) { first as usize } else { 1 };
+    let half = BOX_DIMS[class][0] / 2.0;
+    let (before, before_stops) = (lay.sensors.clone(), lay.stops.clone());
+    let shift = |s: &SensDef| -> f32 {
+        match s.kind {
+            SensKind::Opt | SensKind::Ind if s.on_mach || s.reach > 0.0 => 0.0,
+            // Format 3 : l'avant d'une caisse de 84 cm ; avant : vue quand son centre arrivait au capteur
+            SensKind::Opt | SensKind::Ind => if version == 3 { half - 0.42 } else { half - 0.02 },
+            SensKind::Las => if version == 3 { half - 0.42 } else { half + 0.08 },
+            _ => 0.0,
+        }
     };
     let near = |a: &Pose, b: &Pose| (a.x - b.x).abs() < 0.3 && (a.y - b.y).abs() < 0.3 && (a.z - b.z).abs() < 0.3;
     for k in 0..before.len() {
         let s = before[k];
         let mut d = shift(&s);
-        while d > 0.01 {
-            if let Some((host, p)) = along(lay, &s, d) {
+        while d.abs() > 0.01 {
+            if let Some((host, p)) = along(lay, s.host, &s.p, d) {
                 // Les règles de pose restent vraies : pas deux capteurs à la même hauteur au même endroit, balance et lecteur seuls
                 let clash = lay.sensors.iter().enumerate().any(|(j, o)| {
                     j != k && (j < k || shift(o) == 0.0) && near(&o.p, &p) && (o.lvl == s.lvl || matches!(o.kind, SensKind::Bal | SensKind::Code))
@@ -1609,46 +1655,63 @@ fn advance_sensors(lay: &mut Layout) {
                     break;
                 }
             }
+            d -= 0.02 * d.signum();
+        }
+    }
+    for k in 0..before_stops.len() {
+        let g = before_stops[k];
+        let (x, y) = lay.supports[g.host].p.at(g.at, 0.0);
+        let q = Pose { x, y, ..lay.supports[g.host].p };
+        let mut d = half;
+        while d > 0.01 {
+            // Jamais dans une courbe : une butée n'y est pas permise
+            if let Some((host, p)) = along(lay, g.host, &q, d).filter(|(h, _)| matches!(lay.supports[*h].kind, SupKind::Belt { .. })) {
+                lay.stops[k] = Gate { host, at: lay.supports[host].p.local(p.x, p.y).0, side: g.side };
+                break;
+            }
             d -= 0.02;
         }
     }
     let rank: Vec<usize> = lay.io.iter().filter(|d| d.input && matches!(d.kind, "sens" | "las" | "bal" | "code" | "col")).map(|d| d.part).collect();
-    lay.v2 = v3_text(lay, &rank);
+    let ranks: Vec<usize> = lay.io.iter().filter(|d| d.kind == "stop").map(|d| d.part).collect();
+    lay.v2 = v4_text(lay, &rank, &ranks);
     // Dernier contrôle : si le nouveau texte était refusé, on garde la scène telle qu'elle était.
     if Layout::parse(&lay.v2).is_err() {
         lay.sensors = before;
-        lay.v2 = v3_text(lay, &rank);
+        lay.stops = before_stops;
+        lay.v2 = v4_text(lay, &rank, &ranks);
     }
 }
 
-/// Point situé `d` mètres plus loin que le capteur sur sa bande, ou sur la bande qui suit au même niveau.
-fn along(lay: &Layout, s: &SensDef, d: f32) -> Option<(usize, Pose)> {
-    let sup = lay.supports.get(s.host)?;
+/// Point situé `d` mètres plus loin que `q` (en arrière si `d` est négatif) sur sa bande, ou sur la bande qui suit au même niveau.
+fn along(lay: &Layout, from: usize, q: &Pose, d: f32) -> Option<(usize, Pose)> {
+    let sup = lay.supports.get(from)?;
     let (x, y) = match sup.kind {
         SupKind::Curve { r, sweep, cx, cy, w, .. } => {
             // Au bout de la courbe, on s'arrête : la direction change
-            let o = sup.locate(s.p.x, s.p.y, false)?;
-            if o.a + d > sweep.abs() * r - 0.02 {
+            let o = sup.locate(q.x, q.y, false)?;
+            if o.a + d > sweep.abs() * r - 0.02 || o.a + d < 0.02 {
                 return None;
             }
-            let (vx, vy, th) = (s.p.x - cx, s.p.y - cy, d / r * w);
+            let (vx, vy, th) = (q.x - cx, q.y - cy, d / r * w);
             (cx + vx * th.cos() - vy * th.sin(), cy + vx * th.sin() + vy * th.cos())
         }
-        _ => s.p.at(d, 0.0),
+        _ => q.at(d, 0.0),
     };
     let belt = |k: &SupKind| matches!(k, SupKind::Belt { .. } | SupKind::Curve { .. });
-    let on = |h: usize| lay.supports.get(h).filter(|o| belt(&o.kind) && (o.p.z - s.p.z).abs() < 0.01).and_then(|o| o.locate_tol(x, y, false, -0.015));
-    let (host, o) = on(s.host).map(|o| (s.host, o)).or_else(|| (0..lay.supports.len()).find_map(|h| on(h).map(|o| (h, o))))?;
+    let on = |h: usize| lay.supports.get(h).filter(|o| belt(&o.kind) && (o.p.z - q.z).abs() < 0.01).and_then(|o| o.locate_tol(x, y, false, -0.015));
+    let (host, o) = on(from).map(|o| (from, o)).or_else(|| (0..lay.supports.len()).find_map(|h| on(h).map(|o| (h, o))))?;
     // Bande suivante : seulement si elle continue à peu près dans le même sens
-    let (ux, uy) = s.p.u();
-    if o.tx * ux + o.ty * uy < 0.7 && host != s.host {
+    let (ux, uy) = q.u();
+    if o.tx * ux + o.ty * uy < 0.7 && host != from {
         return None;
     }
-    Some((host, Pose { x, y, z: s.p.z, a: o.ty.atan2(o.tx) }))
+    Some((host, Pose { x, y, z: q.z, a: o.ty.atan2(o.tx) }))
 }
 
-/// Réécrit `lay.v2` au format 3, avec la position actuelle des capteurs (`rank` : pièce de chaque capteur).
-fn v3_text(lay: &Layout, rank: &[usize]) -> String {
+/// Réécrit `lay.v2` au format 4, avec la position actuelle des capteurs et des butées
+/// (`rank`, `stops` : numéro de pièce de chaque capteur et de chaque butée).
+fn v4_text(lay: &Layout, rank: &[usize], stops: &[usize]) -> String {
     let mut pi = 0usize;
     let mut head = false;
     let mut out = String::with_capacity(lay.v2.len() + 64);
@@ -1658,7 +1721,7 @@ fn v3_text(lay: &Layout, rank: &[usize]) -> String {
             out.push_str(raw);
         } else if !head {
             head = true;
-            out.push_str("learnio-scene 3");
+            out.push_str("learnio-scene 4");
         } else if t[0] == "sol" {
             out.push_str(raw);
         } else {
@@ -1666,7 +1729,13 @@ fn v3_text(lay: &Layout, rank: &[usize]) -> String {
                 Some(s) if t[0] == "sens" && t.len() > 5 => {
                     out.push_str(&format!("sens {} {} {} {} {}", fnum(s.p.x), fnum(s.p.y), t[3], fnum(wrap(s.p.a).to_degrees()), t[5..].join(" ")))
                 }
-                _ => out.push_str(raw),
+                _ => match stops.iter().position(|&p| p == pi).and_then(|k| lay.stops.get(k)) {
+                    Some(g) if t[0] == "stop" && t.len() > 5 => {
+                        let (x, y) = lay.supports[g.host].p.at(g.at, 0.0);
+                        out.push_str(&format!("stop {} {} {}", fnum(x), fnum(y), t[3..].join(" ")))
+                    }
+                    _ => out.push_str(raw),
+                },
             }
             pi += 1;
         }
@@ -1675,7 +1744,7 @@ fn v3_text(lay: &Layout, rank: &[usize]) -> String {
     out
 }
 
-/// Réécrit une scène du format 1 au format 2 (puis `advance_sensors` la passe au format 3) : mêmes pièces, à leur position en mètres.
+/// Réécrit une scène du format 1 au format 2 (puis `convert_old` la passe au format 4) : mêmes pièces, à leur position en mètres.
 fn to_v2(lay: &Layout, parts: &[(P, usize)], run_motor: &[String], src: &str) -> String {
     let lines: Vec<&str> = src.lines().collect();
     let pos = |q: &Pose| format!("{} {} {} {}", fnum(q.x), fnum(q.y), fnum(q.z), fnum(wrap(q.a).to_degrees().round()));

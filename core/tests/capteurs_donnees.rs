@@ -38,10 +38,10 @@ fn fronts(w: &mut World, n: &str, s: f32) -> u32 {
 
 const BASE: &str = "learnio-scene 1\ngrid 8 4\nsrc 0 1 E carton max 1\nconv 1 1 E M1\nconv 2 1 E\nconv 3 1 E\nconv 4 1 E\nbin 5 1\n";
 
-/// Usine au format 3 : une bande de 8 m, un capteur à x = 5 m. Renvoie l'avant puis l'arrière de la caisse
-/// (caisse de 0,84 m) au front montant et au front descendant.
-fn fronts_reels(opt: &str) -> (f32, f32) {
-    let sc = format!("learnio-scene 3\nsol 12 4\nsrc 0.5 1.5 0 0 carton max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 5 1.5 0 0 {}\n", opt);
+/// Usine au format 4 : une bande de 8 m, un capteur D à x = 5 m, des caisses `src`. Renvoie l'avant puis l'arrière
+/// de la caisse au front montant et au front descendant.
+fn fronts_reels(src: &str, opt: &str) -> (f32, f32) {
+    let sc = format!("learnio-scene 4\nsol 12 4\nsrc 0.5 1.5 0 0 {} max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 5 1.5 0 0 {}\n", src, opt);
     let mut w = monde(&sc);
     let (mut av, mut ar, mut p) = (None, None, false);
     for _ in 0..3000 {
@@ -49,10 +49,10 @@ fn fronts_reels(opt: &str) -> (f32, f32) {
         let v = w.io("D");
         if let Some(b) = w.sim.boxes.first() {
             if v && !p {
-                av = Some(b.x + 0.42);
+                av = Some(b.x + b.len / 2.0);
             }
             if !v && p {
-                ar = Some(b.x - 0.42);
+                ar = Some(b.x - b.len / 2.0);
             }
         }
         p = v;
@@ -62,24 +62,26 @@ fn fronts_reels(opt: &str) -> (f32, f32) {
 
 #[test]
 fn distances_reelles_de_detection() {
-    // Cellule : à 1 quand l'avant atteint le faisceau, à 0 quand l'arrière le quitte (3 cm près : un cycle avance de 1 à 2 cm)
-    let (av, ar) = fronts_reels("opt D");
-    assert!((av - 5.0).abs() < 0.03 && (ar - 5.0).abs() < 0.03, "cellule : {} {}", av, ar);
-    // Détection directe : l'avant est à la portée réglée
-    for cm in [10, 20, 60, 100, 250] {
-        let (av, ar) = fronts_reels(&format!("opt D portee={} modele=diffus", cm));
-        assert!((5.0 - av - cm as f32 / 100.0).abs() < 0.03, "portée {} cm : avant vu à {} m", cm, 5.0 - av);
-        assert!((ar - 5.0).abs() < 0.03, "portée {} cm : relâchée à {}", cm, ar);
+    // Cellule : à 1 quand l'avant atteint le faisceau, à 0 quand l'arrière le quitte (3 cm près : un cycle avance de 1,2 cm)
+    for src in ["carton petit", "carton", "carton grand", "carton mesure 20x20x15", "metal mesure 80x55x60"] {
+        let (av, ar) = fronts_reels(src, "opt D");
+        assert!((av - 5.0).abs() < 0.03 && (ar - 5.0).abs() < 0.03, "{} : {} {}", src, av, ar);
+        // Détection directe : l'avant est à la portée réglée
+        for cm in [10, 60, 250] {
+            let (av, ar) = fronts_reels(src, &format!("opt D portee={} modele=diffus", cm));
+            assert!((5.0 - av - cm as f32 / 100.0).abs() < 0.03, "{}, portée {} cm : avant vu à {} m", src, cm, 5.0 - av);
+            assert!((ar - 5.0).abs() < 0.03, "portée {} cm : relâchée à {}", cm, ar);
+        }
     }
     // Laser : la valeur lue est la distance entre la tête et l'avant de la caisse
-    let sc = "learnio-scene 3\nsol 12 4\nsrc 0.5 1.5 0 0 carton max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 7 1.5 0 0 las L\n";
+    let sc = "learnio-scene 4\nsol 12 4\nsrc 0.5 1.5 0 0 carton petit max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 7 1.5 0 0 las L\n";
     let mut w = monde(sc);
     let mut n = 0;
     for _ in 0..600 {
         w.step(10.0);
         let v = w.io_int("L") as f32 / 27648.0 * 5.0;
         if let Some(b) = w.sim.boxes.first() {
-            let d = 7.0 - (b.x + 0.42);
+            let d = 7.0 - (b.x + b.len / 2.0);
             if d > 0.05 && d < 4.9 {
                 assert!((v - d).abs() < 0.03, "laser : lu {} m, réel {} m", v, d);
                 n += 1;
@@ -90,19 +92,93 @@ fn distances_reelles_de_detection() {
 }
 
 #[test]
-fn anciennes_scenes_detectent_au_meme_moment() {
-    // Format 2 d'avant la 0.21.1 : la caisse était vue quand son centre arrivait au capteur. On garde ce moment.
-    let x = |opt: &str| x_au_premier_front(&format!("learnio-scene 2\nsol 12 4\nsrc 0.5 1.5 0 0 carton max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 5 1.5 0 0 {}\n", opt), "D");
-    assert!((x("opt D") - 5.0).abs() < 0.04, "{}", x("opt D"));
-    // La nouvelle version du texte : format 3, capteur 40 cm plus loin, laser 50 cm plus loin, le reste sans changement
-    let l = Layout::parse("learnio-scene 2\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens 3 1.5 0 0 opt A nf haut\nsens 4 1.5 0 0 ind B\nsens 6 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 8 1.5 0 0 opt R portee=60\nsens 8.95 1.5 0 0 opt F\n").unwrap();
-    assert_eq!(l.v2, "learnio-scene 3\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens 3.4 1.5 0 0 opt A nf haut\nsens 4.4 1.5 0 0 ind B\nsens 6.5 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 8 1.5 0 0 opt R portee=60\nsens 8.97 1.5 0 0 opt F\n");
-    assert_eq!(Layout::parse(&l.v2).unwrap().v2, l.v2);
+fn anciennes_scenes_gardent_le_centre_des_caisses() {
+    // Le centre de la caisse est à la même place qu'avant quand elle est vue : au capteur (formats 1 et 2),
+    // ou 42 cm avant lui (format 3), pour chaque taille de caisse.
+    let x = |v: u8, src: &str| x_au_premier_front(&format!("learnio-scene {}\nsol 12 4\nsrc 0.5 1.5 0 0 {} max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 5 1.5 0 0 opt D\n", v, src), "D");
+    for src in ["carton petit", "carton", "carton grand"] {
+        assert!((x(2, src) - 5.0).abs() < 0.04, "{} : {}", src, x(2, src));
+        assert!((x(3, src) - 4.58).abs() < 0.04, "{} : {}", src, x(3, src));
+    }
+    let corps = |v: u8| format!("learnio-scene {}\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens 3 1.5 0 0 opt A nf haut\nsens 4 1.5 0 0 ind B\nstop 5 1.5 0 0 BT\nsens 6 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 8 1.5 0 0 opt R portee=60\n", v);
+    let attendu = |a: &str, b: &str, l: &str| format!("learnio-scene 4\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens {} 1.5 0 0 opt A nf haut\nsens {} 1.5 0 0 ind B\nstop 5.25 1.5 0 0 BT\nsens {} 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 8 1.5 0 0 opt R portee=60\n", a, b, l);
+    assert_eq!(Layout::parse(&corps(2)).unwrap().v2, attendu("3.23", "4.23", "6.33"));
+    assert_eq!(Layout::parse(&corps(3)).unwrap().v2, attendu("2.83", "3.83", "5.83"));
+    // Le format 4 n'est plus déplacé
+    let v4 = Layout::parse(&corps(2)).unwrap().v2;
+    assert_eq!(Layout::parse(&v4).unwrap().v2, v4);
     // Dans une courbe : il avance le long de l'arc
     let l = Layout::parse("learnio-scene 2\nsol 12 8\ncourbe 2 2 0 0 M1 rayon 2 angle 90\nsens 2 2 0 0 opt A\n").unwrap();
     let s = l.sensors[0].p;
-    assert!((s.a - 0.2).abs() < 0.01 && ((s.x - 2.0).powi(2) + (s.y - 4.0).powi(2)).sqrt() - 2.0 < 0.001, "{:?}", s);
+    assert!((s.a - 0.115).abs() < 0.01 && (((s.x - 2.0).powi(2) + (s.y - 4.0).powi(2)).sqrt() - 2.0).abs() < 0.001, "{:?}", s);
     assert!(Layout::parse(&l.v2).is_ok(), "{}", l.v2);
+}
+
+#[test]
+fn dimensions_des_caisses() {
+    // Au hasard : chaque cote reste dans ses limites, et les caisses sont différentes
+    let sc = "learnio-scene 4\nsol 12 4\nsrc 0.5 1.5 0 0 mix mesure 30-70x25-50x15-60 cadence 1200\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 6 1.5 0 0 opt H haut\nsens 7 1.5 0 0 bal P\n";
+    let mut w = monde(sc);
+    let mut vues: Vec<(i32, i32, i32)> = Vec::new();
+    for _ in 0..12000 {
+        w.step(10.0);
+        let bs = &w.sim.boxes;
+        for b in bs.iter().filter(|b| b.state == learnio_core::scene::BoxState::On) {
+            assert!((0.299..0.701).contains(&b.len) && (0.249..0.501).contains(&b.wid) && (0.149..0.601).contains(&b.hgt), "{:?}", b);
+            assert!((1000..=16_000).contains(&b.weight()), "{}", b.weight());
+            let c = ((b.len * 100.0).round() as i32, (b.wid * 100.0).round() as i32, (b.hgt * 100.0).round() as i32);
+            if !vues.contains(&c) {
+                vues.push(c);
+            }
+        }
+        // La cellule haute ne voit que ce qui dépasse 49 cm
+        let sous = bs.iter().find(|b| (b.x - 6.0).abs() < b.len / 2.0 - 0.02);
+        if let Some(b) = sous {
+            assert_eq!(w.io("H"), b.hgt > 0.49, "{:?}", b);
+        }
+    }
+    assert!(vues.len() > 20, "{}", vues.len());
+    // Les trois tailles courantes gardent leur poids
+    for (t, g) in [("carton petit", 1500), ("carton", 3000), ("carton grand", 6000), ("metal petit", 4000), ("metal", 9000), ("metal grand", 16000)] {
+        let mut w = monde(&format!("learnio-scene 4\nsol 6 4\nsrc 0.5 1.5 0 0 {}\nconv 3 1.5 0 0 M1 long 4\n", t));
+        for _ in 0..150 {
+            w.step(10.0);
+        }
+        assert_eq!(w.sim.boxes[0].weight(), g, "{}", t);
+    }
+    for bad in ["10x20x20", "90x40x40", "50x60x40", "50x40x70", "50x40", "50x40x40x40", "50-40x40x40", "axbxc", "50x40x", "", "300x40x40", "-5x40x40"] {
+        assert!(Layout::parse(&format!("learnio-scene 4\nsol 6 4\nsrc 0.5 1.5 0 0 carton mesure {}\n", bad)).is_err(), "« {} » doit être refusé", bad);
+    }
+}
+
+#[test]
+fn files_butees_et_tables() {
+    // Butée levée : l'avant s'arrête contre elle, même quand le centre est encore sur la bande d'avant ; les suivantes
+    // attendent sans se chevaucher.
+    let sc = "learnio-scene 4\nsol 12 4\nsrc 0.5 1.5 0 0 carton mesure 20-80x20-55x15-60 cadence 1000\nconv 3 1.5 0 0 M1 long 4\nconv 7 1.5 0 0 M1 long 4\nstop 5.1 1.5 0 0 B1\nbin 9.5 1.5 0 0\n";
+    let mut w = World::new();
+    w.load_scene(sc).unwrap();
+    w.load("M1 := TRUE; B1 := TRUE;").unwrap();
+    w.set_run(true);
+    for _ in 0..2500 {
+        w.step(10.0);
+    }
+    let mut bs = w.sim.boxes.clone();
+    bs.sort_by(|a, b| b.x.partial_cmp(&a.x).unwrap());
+    assert!(bs.len() >= 4, "{}", bs.len());
+    assert!((bs[0].x + bs[0].len / 2.0 - 5.1).abs() < 0.01, "{:?}", bs[0]);
+    for p in bs.windows(2) {
+        let jeu = (p[0].x - p[0].len / 2.0) - (p[1].x + p[1].len / 2.0);
+        assert!(jeu > 0.14 && jeu < 0.2, "jeu entre deux caisses : {}", jeu);
+    }
+    assert_eq!(w.sim.lost + w.sim.sorted(), 0);
+    // Dans une courbe de 90° puis tout droit : la longueur suit la bande
+    let mut w = monde("learnio-scene 4\nsol 12 8\nsrc 0.5 1.5 0 0 carton grand max 1\nconv 2 1.5 0 0 M1 long 2\ncourbe 3 1.5 0 0 M1 rayon 1 angle 90\nconv 4 4.5 0 90 M1 long 4\n");
+    for _ in 0..500 {
+        w.step(10.0);
+    }
+    let b = w.sim.boxes[0];
+    assert!(b.y > 3.0 && (b.ang - std::f32::consts::FRAC_PI_2).abs() < 0.02, "{:?}", b);
 }
 
 #[test]

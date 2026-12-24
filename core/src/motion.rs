@@ -15,8 +15,8 @@ pub enum BoxState {
     Lost,
 }
 
-/// Demi-longueur d'une caisse le long de la bande, en mètres (la même pour toutes les tailles)
-pub const BOX_HALF: f32 = 0.42;
+/// Place gardée entre deux caisses qui attendent l'une derrière l'autre, en mètres
+const QUEUE_GAP: f32 = 0.16;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Crate {
@@ -24,8 +24,14 @@ pub struct Crate {
     pub y: f32,
     pub z: f32,
     pub mat: Mat,
-    /// Taille : 0 petite, 1 moyenne, 2 grande.
+    /// Taille vue par les cellules superposées, selon la hauteur : 0 petite, 1 moyenne, 2 grande.
     pub size: u8,
+    /// Longueur, largeur et hauteur en mètres
+    pub len: f32,
+    pub wid: f32,
+    pub hgt: f32,
+    /// Direction de la longueur, en radians
+    pub ang: f32,
     pub state: BoxState,
     pub t: f32,
     /// Code lu par le lecteur : 1 à 3
@@ -34,6 +40,26 @@ pub struct Crate {
     pub col: u8,
     pub vx: f32,
     pub vy: f32,
+}
+
+impl Crate {
+    /// Demi-encombrement de la caisse dans la direction (dx, dy) : du centre à la face.
+    pub fn half(&self, dx: f32, dy: f32) -> f32 {
+        let (c, s) = (self.ang.cos(), self.ang.sin());
+        let along = (dx * c + dy * s).abs();
+        let across = (-dx * s + dy * c).abs();
+        (along * self.len + across * self.wid) / 2.0
+    }
+    /// Poids en grammes, selon la matière et le volume (les trois tailles courantes tombent juste sur WEIGHTS).
+    pub fn weight(&self) -> i32 {
+        let vol = |k: usize| BOX_DIMS[k][0] * BOX_DIMS[k][1] * BOX_DIMS[k][2];
+        let w = WEIGHTS[(self.mat == Mat::Metal) as usize];
+        let v = self.len * self.wid * self.hgt;
+        let k = if v <= vol(1) { 0 } else { 1 };
+        let t = (v - vol(k)) / (vol(k + 1) - vol(k));
+        let g = w[k] as f32 + t * (w[k + 1] - w[k]) as f32;
+        ((g / 10.0).round() * 10.0).clamp(100.0, 32_000.0) as i32
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -219,9 +245,10 @@ impl Sim {
             }
             let (rx, ry) = (s.p.x - b.x, s.p.y - b.y);
             // De la tête du capteur à la face avant de la caisse
-            let a = rx * dx + ry * dy - BOX_HALF;
+            let half = b.half(dx, dy);
+            let a = rx * dx + ry * dy - half;
             let l = -rx * dy + ry * dx;
-            if l.abs() < 0.6 && a > -2.0 * BOX_HALF && a < best {
+            if l.abs() < b.half(-dy, dx) + 0.1 && a > -2.0 * half && a < best {
                 best = a.max(0.0);
             }
         }
@@ -257,7 +284,7 @@ impl Sim {
                 if s.kind == SensKind::Col {
                     return if b.col == 0 { 4 } else { b.col as i32 };
                 }
-                tot = tot.saturating_add(WEIGHTS[(b.mat == Mat::Metal) as usize][(b.size as usize).min(2)]);
+                tot = tot.saturating_add(b.weight());
             }
         }
         if matches!(s.kind, SensKind::Code | SensKind::Col) { 0 } else { tot.min(32_767) }
@@ -282,7 +309,7 @@ impl Sim {
             }
             let (a, l) = s.p.local(b.x, b.y);
             // En travers de la bande : coupé de la face avant à la face arrière de la caisse
-            if s.on_mach { a.abs() < 0.25 && l.abs() < 0.25 } else { a.abs() < BOX_HALF && l.abs() < 0.6 }
+            if s.on_mach { a.abs() < 0.25 && l.abs() < 0.25 } else { a.abs() < b.half(s.p.a.cos(), s.p.a.sin()) && l.abs() < 0.6 }
         })
     }
 
@@ -352,6 +379,7 @@ impl Sim {
                 }
             }
         }
+        let before = self.turn_ang.clone();
         for (k, a) in self.turn_ang.iter_mut().enumerate() {
             if halt {
                 break;
@@ -407,6 +435,16 @@ impl Sim {
         for (i, x, y) in fix {
             self.boxes[i].x = x;
             self.boxes[i].y = y;
+        }
+        // Une caisse portée par une table qui tourne tourne avec elle
+        for b in self.boxes.iter_mut().filter(|b| b.state == BoxState::On) {
+            for (k, q) in lay.turns.iter().enumerate() {
+                let d = self.turn_ang.get(k).copied().unwrap_or(0.0) - before.get(k).copied().unwrap_or(0.0);
+                let (a, l) = q.local(b.x, b.y);
+                if d != 0.0 && (q.deck() - b.z).abs() < 0.5 && a.abs() < 0.5 && l.abs() < 0.5 {
+                    b.ang = wrap(b.ang + d * std::f32::consts::FRAC_PI_2);
+                }
+            }
         }
         for k in 0..self.pals.len() {
             let ev = self.cmd_pal.get(k).copied().unwrap_or(false);
@@ -473,13 +511,21 @@ impl Sim {
                             }
                             None => (d0x, d0y),
                         };
-                        // Butée levée sur cet appui : la caisse s'arrête à son niveau.
+                        let half = b.half(dx, dy);
+                        // Butée levée devant : l'avant de la caisse s'arrête contre elle.
                         for (k, g) in lay.stops.iter().enumerate() {
-                            if g.host == si && stops.get(k).copied().unwrap_or(false) {
-                                let rel = o.a - g.at;
-                                if rel <= 0.0 && rel + step > 0.0 {
-                                    step = -rel;
-                                }
+                            if !stops.get(k).copied().unwrap_or(false) {
+                                continue;
+                            }
+                            let gs = &lay.supports[g.host].p;
+                            if (gs.deck() - deck).abs() > 0.1 {
+                                continue;
+                            }
+                            let (gx, gy) = gs.at(g.at, 0.0);
+                            let (rx, ry) = (gx - b.x, gy - b.y);
+                            let left = rx * dx + ry * dy - half;
+                            if (-rx * dy + ry * dx).abs() < 0.4 && left > -0.005 && left < step {
+                                step = left.max(0.0);
                             }
                         }
                         // Une caisse juste devant (à la même hauteur) bloque le passage.
@@ -490,10 +536,10 @@ impl Sim {
                             let (rx, ry) = (ob.x - b.x, ob.y - b.y);
                             let ra = rx * dx + ry * dy;
                             let rl = -rx * dy + ry * dx;
-                            ra > 0.0 && ra < 1.0 && rl.abs() < 0.8
+                            ra > 0.0 && ra < half + ob.half(dx, dy) + QUEUE_GAP && rl.abs() < b.half(-dy, dx) + ob.half(-dy, dx)
                         });
                         // Passage sur l'appui suivant : même hauteur, machine arrêtée en fin de course, palette qui accepte.
-                        let (fx, fy) = (b.x + dx * (step + 0.42), b.y + dy * (step + 0.42));
+                        let (fx, fy) = (b.x + dx * (step + half), b.y + dy * (step + half));
                         let tb = self.deck_of(lay, si).2;
                         if s.locate(fx, fy, tb).is_none() {
                             match self.ahead(lay, si, fx, fy, deck) {
@@ -506,6 +552,19 @@ impl Sim {
                             }
                         }
                         if !blocked && step > 0.0 {
+                            // Dans une courbe la caisse tourne avec la bande ; ailleurs les guides la remettent d'équerre
+                            let mut dir = d0y.atan2(d0x);
+                            if let SupKind::Curve { r, w, .. } = s.kind {
+                                nb.ang += w * step / r;
+                                dir += w * step / r;
+                            }
+                            if divert.is_none() {
+                                let q = std::f32::consts::FRAC_PI_2;
+                                let off = wrap(nb.ang - dir);
+                                let miss = off - (off / q).round() * q;
+                                nb.ang -= miss.clamp(-2.0 * step, 2.0 * step);
+                            }
+                            nb.ang = wrap(nb.ang);
                             if let SupKind::Curve { r, sweep, cx, cy, a0, w, .. } = s.kind {
                                 // Sur la courbe : avance le long de l'arc, se recentre sur la ligne médiane
                                 let th = o.a / r + step / r;
@@ -589,8 +648,9 @@ impl Sim {
                 let (rx, ry) = (b.x - front.0, b.y - front.1);
                 let a = rx * dx + ry * dy;
                 let l = -rx * dy + ry * dx;
-                if l.abs() < 0.75 && a > -0.1 && a < p + 0.45 {
-                    let m = p + 0.45 - a;
+                let reach = p + 0.03 + b.half(dx, dy);
+                if l.abs() < 0.33 + b.half(-dy, dx) && a > -0.1 && a < reach {
+                    let m = reach - a;
                     b.x += dx * m;
                     b.y += dy * m;
                 }
@@ -628,9 +688,9 @@ impl Sim {
             let def = lay.srcs[k];
             let (fx, fy) = def.p.at(1.0, 0.0);
             let h = def.p.deck();
-            let ok = match self.sup_at(lay, fx, fy, h, 0.06, 1e-4) {
-                Some((si, _)) => self.deck_of(lay, si).1,
-                None => false,
+            let (ok, ang) = match self.sup_at(lay, fx, fy, h, 0.06, 1e-4) {
+                Some((si, o)) => (self.deck_of(lay, si).1, o.ty.atan2(o.tx)),
+                None => (false, 0.0),
             };
             let free = !self.boxes.iter().any(|b| {
                 let (a, l) = def.p.local(b.x, b.y);
@@ -657,12 +717,29 @@ impl Sim {
                             if (self.rng >> 16) & 1 == 1 { Mat::Metal } else { Mat::Carton }
                         }
                     };
-                    let size = if def.size >= 3 {
+                    let size = if def.size == 3 {
                         self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                         ((self.rng >> 20) % 3) as u8
                     } else {
                         def.size
                     };
+                    // Dimensions : une des trois tailles, ou sur mesure (chaque cote au hasard entre deux limites, au cm près)
+                    let dims = if size <= 2 {
+                        BOX_DIMS[size as usize]
+                    } else {
+                        let mut d = [0.0f32; 3];
+                        for (j, v) in d.iter_mut().enumerate() {
+                            let (lo, hi) = (def.dims[j][0] as u32, def.dims[j][1] as u32);
+                            let mut cm = lo;
+                            if hi > lo {
+                                self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                                cm += (self.rng >> 12) % (hi - lo + 1);
+                            }
+                            *v = cm as f32 / 100.0;
+                        }
+                        d
+                    };
+                    let size = (dims[2] > CELL_H[1]) as u8 + (dims[2] > CELL_H[2]) as u8;
                     self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     let code = 1 + ((self.rng >> 18) % 3) as u8;
                     let col = if def.colors {
@@ -671,7 +748,7 @@ impl Sim {
                     } else {
                         0
                     };
-                    self.boxes.push(Crate { x: fx, y: fy, z: h, mat, size, state: BoxState::On, t: 0.0, code, col, vx: 0.0, vy: 0.0 });
+                    self.boxes.push(Crate { x: fx, y: fy, z: h, mat, size, len: dims[0], wid: dims[1], hgt: dims[2], ang, state: BoxState::On, t: 0.0, code, col, vx: 0.0, vy: 0.0 });
                 }
             } else if !(ok && free) {
                 self.src_timers[k] = 0.0;

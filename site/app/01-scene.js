@@ -29,13 +29,20 @@
   const fnum = (v) => { const r = Math.round((Number(v) || 0) * 1000) / 1000; return String(Object.is(r, -0) ? 0 : r); };
   const pose = (p) => fnum(p.x) + ' ' + fnum(p.y) + ' ' + fnum(p.z || 0) + ' ' + fnum(wrapDeg(p.a || 0));
 
+  // Caisses sur mesure : longueur, largeur, hauteur en cm, chacune [min, max] (égaux : cote fixe). Mêmes limites que le cœur.
+  const DIM_LIM = [[20, 80], [20, 55], [15, 60]], DIM_DEF = [[50, 50], [40, 40], [40, 40]];
+  const dimsText = (d) => (d || DIM_DEF).map(([a, b]) => (a === b ? String(a) : a + '-' + b)).join('x');
+  function dimsRead(t) {
+    const q = String(t || '').split('x').map((v) => v.split('-').map((n) => parseInt(n, 10)));
+    return DIM_DEF.map((df, k) => { const [a, b = a] = q[k] || [], [lo, hi] = DIM_LIM[k]; return a >= lo && b <= hi && a <= b ? [a, b] : df.slice(); });
+  }
   function toText(sc) {
-    const L = ['learnio-scene 3', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
+    const L = ['learnio-scene 4', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
     for (const p of sc.parts) {
       const at = POSED(p) ? p.t + ' ' + pose(p) : '';
       if (p.t === 'conv') L.push(at + ' ' + p.name + ' long ' + fnum(p.len || 1) + (p.rol ? ' rouleaux' : ''));
       else if (p.t === 'courbe') L.push(at + ' ' + p.name + ' rayon ' + fnum(p.r || 1) + ' angle ' + fnum(p.sw || 90));
-      else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
+      else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size + (p.size === 'mesure' ? ' ' + dimsText(p.dims) : '') : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
       else if (p.t === 'lift' || p.t === 'turn') L.push(at + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
       else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
       else if (p.t === 'deco') L.push(at + ' ' + p.kind);
@@ -49,13 +56,13 @@
     }
     return L.join('\n') + '\n';
   }
-  // Une scène au format 1 (cases) ou 2 (capteurs qui voyaient trop tard) est traduite au format 3 par le cœur. Renvoie [ok, texte ou message].
+  // Une scène au format 1 (cases) 2 ou 3 (caisses toutes de 84 cm) est traduite au format 4 par le cœur. Renvoie [ok, texte ou message].
   function upgradeScene(text) {
     const first = String(text || '').split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#') || '';
-    if (!/^learnio-scene\s+[12]$/.test(first)) return [true, text];
+    if (!/^learnio-scene\s+[123]$/.test(first)) return [true, text];
     return send(X.scene_v2, text);
   }
-  // Lit un texte au format 3 déjà vérifié par le cœur.
+  // Lit un texte au format 4 déjà vérifié par le cœur.
   function fromText(text) {
     const sc = { w: 12, h: 8, parts: [] };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
@@ -73,6 +80,7 @@
         Object.assign(p, { kind: o[0], size: 'moyen', every: 1000, rand: 0, max: 0 });
         let i = 1;
         if (['petit', 'moyen', 'grand', 'varie'].indexOf(o[1]) >= 0) { p.size = o[1]; i = 2; }
+        else if (o[1] === 'mesure') { p.size = 'mesure'; p.dims = dimsRead(o[2]); i = 3; }
         for (; i < o.length; i += 2) {
           const k = o[i], v = o[i + 1];
           if (k === 'couleurs') { p.colors = true; i--; continue; }

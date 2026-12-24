@@ -450,16 +450,15 @@
       }
       void d;
     }
-    // Caisses : posées dans le sens de la bande qui les porte
+    // Caisses : à leurs vraies dimensions, dans leur direction (données par le moteur)
     const hasCode = parts.some((p) => p.t === 'sens' && p.kind === 'code');
     const nb = Math.min(24, Math.round(st[5]));
     for (let b = 0; b < nb; b++) {
-      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = [0.4, 0.75, 1.1][(code >> 1) & 3] || 0.75, pc = (code >> 3) & 3;
-      const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, hw = stacked ? 0.2 : 0.42, hh = stacked ? bh * 0.6 : bh;
-      const under = beltAt(x, y), ang = under ? under.ang : 0;
-      inPose({ x, y, z: 0, a: ang }, () => {
+      const o = ST.BOXES + b * ST.BF, x = st[o], y = st[o + 1], z = st[o + 2], al = st[o + 3], code = Math.round(st[o + 4]), m = code & 1, bh = (st[o + 8] || 0.4) * 1.9, pc = (code >> 3) & 3;
+      const ex2 = Math.round(st[o + 5] || 0), stacked = ex2 >= 16, num = ex2 & 15, len = st[o + 6] || 0.5, wid = st[o + 7] || 0.4, sk = stacked ? Math.min(1, 0.42 / Math.max(len, wid)) : 1, hl = len * sk / 2, hw = wid * sk / 2, hh = bh * sk;
+      inPose({ x, y, z: 0, a: (st[o + 9] || 0) / D2R }, () => {
         B.push({ k: dk(0.5, 0.5), f: () => {
-          ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(0.5 - hw, 0.5 - hw, 0.5 + hw, 0.5 + hw, z, z + hh, pc ? C_PAINT[pc - 1] : C_BOX[m]);
+          ctx.globalAlpha = Math.max(0, Math.min(1, al)); box3(0.5 - hl, 0.5 - hw, 0.5 + hl, 0.5 + hw, z, z + hh, pc ? C_PAINT[pc - 1] : C_BOX[m]);
           if (hasCode && num && !stacked) { const t = P(0.5, 0.5, z + hh); ctx.fillStyle = '#0c0f12'; ctx.font = 'bold ' + (12 / (view.scale * cam.zoom)).toFixed(2) + 'px ui-monospace,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(num), t[0], t[1]); }
           ctx.globalAlpha = 1;
         } });

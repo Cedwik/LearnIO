@@ -42,7 +42,7 @@ fn anciennes_usines_traduites_a_l_identique() {
     ];
     for (sc, prog) in models {
         let v2 = Layout::parse(sc).unwrap().v2;
-        assert!(v2.starts_with("learnio-scene 3\nsol "), "{}", v2);
+        assert!(v2.starts_with("learnio-scene 4\nsol "), "{}", v2);
         let l1 = Layout::parse(sc).unwrap();
         let l2 = Layout::parse(&v2).unwrap_or_else(|e| panic!("{}\n{}", e, v2));
         let n1: Vec<&str> = l1.io.iter().map(|d| d.name.as_str()).collect();

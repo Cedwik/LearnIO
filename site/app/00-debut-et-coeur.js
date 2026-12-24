@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.21.2', BUILD = '24/12/2026 14:11'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.22.0', BUILD = '24/12/2026 15:10'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -12,7 +12,7 @@
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
-  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 6, TANKS: 336, TF: 5, LIFTS: 356, TURNS: 362, PALS: 368, SRCS: 380 };
+  const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 10, TANKS: 432, TF: 5, LIFTS: 452, TURNS: 458, PALS: 464, SRCS: 476 };
   let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
@@ -35,7 +35,7 @@
   // Identifiant du lien : une fenêtre détachée ne parle qu'à la fenêtre qui l'a ouverte (deux onglets ne se mélangent pas).
   const linkRaw = new URLSearchParams(location.search).get('lien') || '';
   let detLink = DET && /^[a-z0-9]{12}$/.test(linkRaw) ? linkRaw : '';
-  const STATE_N = 388;
+  const STATE_N = 484;
   let detOut = null, detQuiet = false, detReady = false;
   const detRemote = { st: new Float32Array(STATE_N), vars: '', lad: '[]', err: '', holds: '', at: -1e9 };
   let detChan = null;

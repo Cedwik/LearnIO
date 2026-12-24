@@ -15,7 +15,8 @@ pub const ST_FORCE: usize = ST_IO + MAX_IO;
 pub const ST_RODS: usize = ST_FORCE + MAX_IO;
 pub const ST_BINS: usize = ST_RODS + MAX_PUSH;
 pub const ST_BOXES: usize = ST_BINS + MAX_BINS * 2;
-pub const BOX_FIELDS: usize = 6;
+/// Par caisse : x, y, hauteur, opacité, matière + taille + couleur, code, puis longueur, largeur, hauteur et direction
+pub const BOX_FIELDS: usize = 10;
 pub const ST_TANKS: usize = ST_BOXES + MAX_BOXES * BOX_FIELDS;
 /// Par citerne : niveau (0 à 1), ouverture vanne d'entrée, ouverture vanne de sortie, pompe, alarme (1 débordement, 2 pompe à sec).
 pub const TANK_FIELDS: usize = 5;
@@ -867,6 +868,10 @@ impl World {
             st[o + 4] = (if b.mat == Mat::Metal { 1.0 } else { 0.0 }) + 2.0 * b.size.min(2) as f32 + 8.0 * b.col.min(3) as f32;
             // Code de la caisse (1 à 3), + 16 si elle est posée sur une palette
             st[o + 5] = b.code as f32 + if matches!(b.state, BoxState::Stacked(_)) { 16.0 } else { 0.0 };
+            st[o + 6] = b.len;
+            st[o + 7] = b.wid;
+            st[o + 8] = b.hgt;
+            st[o + 9] = b.ang;
             if let BoxState::Stacked(_) = b.state {
                 st[o + 3] = (1.0 - b.t).clamp(0.0, 1.0);
             }

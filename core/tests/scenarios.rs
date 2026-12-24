@@ -31,9 +31,9 @@ fn disposition_du_tableau_d_etat() {
     // L'interface (docs/app.js) lit le tableau d'état avec ces positions.
     use learnio_core::world::{BOX_FIELDS, STATE_LEN, ST_BINS, ST_BOXES, ST_FORCE, ST_IO, ST_RODS};
     use learnio_core::world::{ST_TANKS, TANK_FIELDS};
-    assert_eq!((ST_IO, ST_FORCE, ST_RODS, ST_BINS, ST_BOXES, BOX_FIELDS, ST_TANKS, TANK_FIELDS, STATE_LEN), (16, 80, 144, 160, 192, 6, 336, 5, 388));
+    assert_eq!((ST_IO, ST_FORCE, ST_RODS, ST_BINS, ST_BOXES, BOX_FIELDS, ST_TANKS, TANK_FIELDS, STATE_LEN), (16, 80, 144, 160, 192, 10, 432, 5, 484));
     use learnio_core::world::{ST_LIFTS, ST_PALS, ST_SRCS, ST_TURNS};
-    assert_eq!((ST_LIFTS, ST_TURNS, ST_PALS, ST_SRCS), (356, 362, 368, 380));
+    assert_eq!((ST_LIFTS, ST_TURNS, ST_PALS, ST_SRCS), (452, 458, 464, 476));
 }
 
 #[test]
@@ -126,10 +126,10 @@ fn butee_et_file_d_attente() {
     assert_eq!(w.sim.sorted(), 0, "la butée retient tout");
     assert!(w.io("S1"), "une caisse est arrêtée au capteur");
     let on = w.sim.boxes.len();
-    assert!((3..=5).contains(&on), "les caisses font la queue sans se chevaucher : {}", on);
+    assert!((4..=7).contains(&on), "les caisses font la queue sans se chevaucher : {}", on);
     let mut xs: Vec<f32> = w.sim.boxes.iter().map(|b| b.x).collect();
     xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    assert!(xs.windows(2).all(|p| p[1] - p[0] >= 0.95), "écarts : {:?}", xs);
+    assert!(xs.windows(2).all(|p| p[1] - p[0] >= 0.64), "écarts : {:?}", xs);
     w.set_button(0, true);
     secs(&mut w, 10.0);
     assert!(w.sim.sorted() >= 3, "butée baissée : les caisses passent");

@@ -9,9 +9,7 @@ import { TransformControls } from './vendor/three/addons/controls/TransformContr
 const ROT = { E: 0, S: -Math.PI / 2, O: Math.PI, N: Math.PI / 2 };  // le modèle regarde vers +X
 const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] };
 const BELT = 0.60;                          // dessus de la bande (REGLES.md)
-const BOX_H = [0.24, 0.40, 0.58];           // petite, moyenne, grande
-const BOX_W = 0.52;                         // largeur, en travers de la bande
-const BOX_L = 0.84;                         // longueur, le long de la bande : celle du moteur (BOX_HALF × 2), pour que les capteurs voient ce qu'on voit
+const BOX_TOP = 0.60;                       // hauteur de la plus grande caisse possible
 const BEAM = { bas: 0.70, milieu: 0.92, haut: 1.09 };
 const LV = { bas: 0, milieu: 1, haut: 2 }; // hauteur des faisceaux : entre les hauts de caisses
 const MAX_BOXES = 24;
@@ -505,7 +503,7 @@ function build() {
     const own = (o, n) => { const m = node(o, n); if (!m) return null; m.material = m.material.clone(); return m.material; };
     if (p.t === 'lift') {
       // Ascenseur : montants et chaînes à la hauteur des étages, une traverse par étage, plateau à bande
-      const o = add(copie(models.ascenseur)), top = (p.floors || 2) - 1, H = BELT + top * UP + BOX_H[2] + 0.14; // tête au-dessus de la plus grande caisse au dernier étage
+      const o = add(copie(models.ascenseur)), top = (p.floors || 2) - 1, H = BELT + top * UP + BOX_TOP + 0.12; // tête au-dessus de la plus grande caisse au dernier étage
       for (const n of ['Montants', 'Chaînes']) node(o, n).scale.y = H;
       for (const n of ['Tête', 'Moteur']) node(o, n).position.y = H;
       const tr = node(o, 'Traverse');
@@ -558,7 +556,7 @@ function build() {
       live.push({ t: 'meas', io: ioOf(i), name: p.name, bal: p.kind === 'bal', tg: tag(p.name, cx + q[0] * 0.48, p.kind === 'bal' ? 0.8 : 1.4, cz + q[1] * 0.48) });
     } else if (p.t === 'sens') {
       // Cellules : poteau et pied de chaque côté de la bande, têtes tournées vers la bande
-      const y = p.kind === 'las' ? 0.85 : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
+      const y = p.kind === 'las' ? BEAM.bas : (BEAM[p.lvl || 'bas'] || BEAM.bas), io = ioOf(i);
       const hm = api.beltAt(p.x, p.y, true), off = hm && hm.mach ? 0.47 : 0.38; // sur une plate-forme : les montants passent à côté du plateau
       const piece = (n) => copie(node(models.capteurs, n));
       const post = (s, h) => { const po = piece('Poteau'); po.scale.y = h; add(po, 0, 0, off * s); add(piece('Pied'), 0, 0, off * s); };
@@ -612,7 +610,7 @@ function build() {
     const ms = [MAT.card.clone(), MAT.metalBox.clone()];
     for (const c of [0xd64541, 0x3fae5a, 0x3f7fd6]) { const m = MAT.card.clone(); m.color.setHex(c); ms.push(m); } // caisses peintes
     ms.forEach((m) => { m.transparent = true; });
-    const o = new THREE.Mesh(geoBox(BOX_L, 1, BOX_W), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
+    const o = new THREE.Mesh(geoBox(1, 1, 1), ms[0]); o.visible = false; o.userData.ms = ms; root.add(o); boxes.push(o);
   }
   // Ombres : tout projette et reçoit, sauf les faisceaux, le verre et le sol (qui reçoit seulement)
   root.traverse((o) => {
@@ -705,17 +703,18 @@ function update() {
   for (let b = 0; b < MAX_BOXES; b++) {
     const o = boxes[b];
     if (b >= nb) { o.visible = false; continue; }
-    const k = ST.BOXES + b * ST.BF, code = Math.round(st[k + 4]), h = BOX_H[(code >> 1) & 3] || BOX_H[1], pc = (code >> 3) & 3;
+    const k = ST.BOXES + b * ST.BF, code = Math.round(st[k + 4]), pc = (code >> 3) & 3;
     const m = o.userData.ms[pc ? 1 + pc : code & 1];
     if (o.material !== m) o.material = m;
     m.opacity = Math.max(0, Math.min(1, st[k + 3]));
     o.visible = m.opacity > 0.02;
-    o.scale.y = h;
     const stacked = (st[k + 5] || 0) >= 16; // posée sur une palette : plus petite (2 × 2 places)
-    o.scale.z = stacked ? 0.75 : 1; o.scale.x = stacked ? 0.75 * BOX_W / BOX_L : 1;
+    // Vraies dimensions, données par le moteur (sur une palette : réduites pour tenir dans leur place)
+    const len = st[k + 6] || 0.5, wid = st[k + 7] || 0.4, sk = stacked ? Math.min(1, 0.42 / Math.max(len, wid)) : 1, h = (st[k + 8] || 0.4) * sk;
+    o.scale.set(len * sk, h, wid * sk);
     // Le cœur donne la position en cases et la hauteur en « niveaux » : 1 = posée sur la bande.
     o.position.set(st[k] - sc.w / 2, st[k + 2] * BELT + h / 2, st[k + 1] - sc.h / 2);
-    const under = api.beltAt(st[k], st[k + 1]); o.rotation.y = under ? -under.ang * Math.PI / 180 : 0; // dans le sens de la bande
+    o.rotation.y = -(st[k + 9] || 0);
   }
 }
 
