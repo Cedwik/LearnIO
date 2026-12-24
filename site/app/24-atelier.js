@@ -55,6 +55,12 @@
     if (!force && atProj && src.value === atSeen) return false;
     if (atSeen !== null && src.value !== atSeen) store.set(K_DRAFT, ''); // changé ailleurs : le brouillon n'a plus cours
     atProj = atParse(src.value); atSeen = src.value;
+    atProj.blocks.forEach((b) => {
+      if (!b.edited) return;
+      delete b.edited;
+      atInfo('Le texte du bloc ' + b.name + ' ne correspond plus à son schéma (il a été modifié en dehors de l\'atelier). Il s\'ouvre donc en SCL, tel que l\'automate l\'exécute. Pour le revoir en schéma : Langage, puis LAD ou FBD.', 'err');
+    });
+    if (atProj.stale) { delete atProj.stale; atInfo('Ce programme vient d\'une version précédente de Learn I/O : le texte produit par un de ses schémas a été corrigé depuis. « Charger » applique la correction.', 'sub'); }
     const r = atBuild(atProj); atText = r.text; atMap = r.map;
     if (atCur >= atProj.blocks.length || force) atCur = atProj.blocks.findIndex((b) => b.kind === 'OB');
     if (atCur < 0) atCur = 0;
@@ -62,10 +68,20 @@
     return true;
   }
   // Le programme de l'automate est-il celui de l'atelier ?
+  let atLoadedStale = false; // le texte chargé vient d'une version précédente et ne serait plus produit tel quel
   function atLoadedText() {
-    if (atLoadedKey !== loadedSrc) { atLoadedKey = loadedSrc; atLoadedBuilt = loadedSrc ? atBuild(atParse(loadedSrc)).text : ''; }
+    if (atLoadedKey !== loadedSrc) { atLoadedKey = loadedSrc; const p = loadedSrc ? atParse(loadedSrc) : null; atLoadedStale = !!(p && p.stale); atLoadedBuilt = p ? atBuild(p).text : ''; }
     return atLoadedBuilt;
   }
+  const atSame = () => progOk && atText === atLoadedText() && !atLoadedStale;
+  // Même code pour l'automate ? Un commentaire, un titre de réseau ou le passage de LAD à FBD ne changent rien à ce qui
+  // s'exécute : la visualisation reste alors juste, même si le texte est « à charger ».
+  const atCodeA = [null, ''], atCodeB = [null, ''];
+  const atCodeOf = (cache, text) => { if (cache[0] !== text) { cache[0] = text; cache[1] = atCode(text.split('\n')); } return cache[1]; };
+  // atEquiv : le bloc SCL chargé vient d'être converti en schéma, sans autre modification. La conversion garde le sens du
+  // programme : le schéma montre donc bien ce que l'automate exécute, jusqu'à la première retouche.
+  let atEquiv = null;
+  const atSameCode = () => { const lt = atLoadedText(); return progOk && !atLoadedStale && (atCodeOf(atCodeA, atText) === atCodeOf(atCodeB, lt) || !!(atEquiv && atEquiv.text === atText && atEquiv.loaded === loadedSrc)); };
   // Barre d'erreur : l'erreur de vérification d'abord, sinon l'arrêt de l'automate pendant la marche
   let atRunErr = '';
   function atErrPaint() {
@@ -79,7 +95,7 @@
     const st = state(), error = st[1] > 0.5;
     let em = ''; if (error) { X.error_dump(); em = out(); }
     if (em !== atRunErr) { atRunErr = em; atErrPaint(); if (em) atInfo('L\'automate s\'est arrêté pendant la marche : ' + em, 'err', atErrWhere(em)); }
-    const same = progOk && atText === atLoadedText();
+    const same = atSame();
     s.textContent = error ? '● Arrêté sur une erreur' : same ? '● Chargé dans l\'automate' : '● Modifié : à charger';
     s.className = 'at-state ' + (error ? 'bad' : same ? 'ok' : 'todo');
     const run = mode === 'sim' && st[0] > 0.5;
@@ -127,10 +143,43 @@
       else if (w.iface) { const d = $('atIfaceBox'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }
     }, 30);
   }
+  // Une FC n'a pas de mémoire : le front (P ou N) d'un de ses réseaux garde son état dans une variable cachée, commune à
+  // tous ses appels. Exécutée plusieurs fois par cycle, elle verrait de faux fronts (un bouton tenu compterait à chaque
+  // cycle). On le refuse, en le disant : un FB, lui, a une mémoire par instance. Rend null, ou { block, net, msg }.
+  function atFcEdges(proj) {
+    const fcs = proj.blocks.filter((b) => b.kind === 'FC' && b.lang !== 'SCL' && b.nets.some((nt) => atEdges(nt.s)));
+    if (!fcs.length) return null;
+    const isBlock = (n) => proj.blocks.some((x) => x.name === n);
+    const typeOf = (b, inst) => { const d = b.iface.find((x) => x.n === inst) || proj.tags.find((x) => x.n === inst); return d ? d.t : ''; };
+    // appels écrits dans chaque bloc : nom du bloc appelé → nombre
+    const calls = new Map();
+    proj.blocks.forEach((b) => {
+      const c = new Map(), add = (n) => { if (isBlock(n)) c.set(n, (c.get(n) || 0) + 1); };
+      if (b.lang === 'SCL') {
+        const code = String(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, ' ').toUpperCase(), re = /(^|[^A-Z0-9_.])[#"]?([A-Z_][A-Z0-9_]*)"?\s*\(/g;
+        let m; while ((m = re.exec(code))) add(isBlock(m[2]) ? m[2] : typeOf(b, m[2]));
+      } else b.nets.forEach((nt) => nt.o.forEach((o) => { if (o.k === 'box' && o.f === 'CALL' && o.b) add(o.b); }));
+      calls.set(b.name, c);
+    });
+    const memo = new Map();
+    const runs = (name, depth) => { // nombre d'exécutions du bloc par cycle
+      if (memo.has(name)) return memo.get(name);
+      const b = proj.blocks.find((x) => x.name === name); if (!b || depth > 12) return 0;
+      let n = b.kind === 'OB' ? 1 : 0;
+      if (b.kind !== 'OB') proj.blocks.forEach((c) => { const k = calls.get(c.name).get(name) || 0; if (k && c.name !== name) n += k * runs(c.name, depth + 1); });
+      memo.set(name, n); return n;
+    };
+    for (const f of fcs) {
+      const n = runs(f.name, 0);
+      if (n > 1) return { block: proj.blocks.indexOf(f), net: f.nets.findIndex((nt) => atEdges(nt.s)), msg: 'ce réseau détecte un front (P ou N), et la fonction ' + f.name + ' peut s\'exécuter ' + n + ' fois par cycle : la mémoire du front serait commune à tous ses appels, et un signal tenu compterait à chaque cycle. Faites-en un FB : chaque instance a sa propre mémoire' };
+    }
+    return null;
+  }
   let atErr = null; // { where, msg } de la dernière vérification
   function atCheck() {
-    const [ok, msg] = send(X.export_scl, atText);
+    let [ok, msg] = send(X.export_scl, atText);
     atErr = ok ? null : { msg, where: atErrWhere(msg) };
+    if (ok) { const fe = atFcEdges(atProj); if (fe) { ok = false; atErr = { msg: fe.msg, where: { block: fe.block, net: fe.net } }; } }
     sclErrLine = atErr && atErr.where && atErr.where.block === atCur && atErr.where.line && atProj.blocks[atCur].lang === 'SCL' ? atErr.where.line : 0;
     atErrPaint();
     if (atScl) atScl.paint(null);
@@ -161,12 +210,18 @@
       const m = /^([#"]?)([A-Z_][A-Z0-9_]*)("?)(.*)$/.exec(v); if (!m || !map.has(m[2])) return v;
       return m[1] + map.get(m[2]) + m[3] + m[4];
     };
+    // Un calcul (boîte CALCULATE) : chaque nom du texte, sauf un membre (T1.ET), une durée (T#2S) ou un nombre en base (16#FF)
+    const rnExpr = (v) => String(v).replace(/([#"]?)([A-Z_][A-Z0-9_]*)("?)/g, (m, a, n, c, at, all) => {
+      const prev = at > 0 ? all[at - 1] : '', next = all[at + m.length] || '';
+      if (prev === '.' || /[A-Z0-9_#"]/.test(prev) || next === '#' || !map.has(n)) return m;
+      return a + map.get(n) + c;
+    });
     const walk = (list) => list.forEach((e) => { if (e.k === 'par') e.br.forEach(walk); else { if (e.v) e.v = rn(e.v); if (e.a) e.a = rn(e.a); if (e.b) e.b = rn(e.b); } });
-    proj.blocks.forEach((b) => b.nets.forEach((nt) => { walk(nt.s); nt.o.forEach((o) => { if (o.v) o.v = rn(o.v); if (o.i) o.i = rn(o.i); if (o.q) o.q = rn(o.q); if (o.b) o.b = rn(o.b); Object.keys(o.p || {}).forEach((k) => { o.p[k] = rn(o.p[k]); }); }); }));
+    proj.blocks.forEach((b) => b.nets.forEach((nt) => { walk(nt.s); nt.o.forEach((o) => { if (o.v) o.v = rn(o.v); if (o.i) o.i = rn(o.i); if (o.q) o.q = rn(o.q); if (o.b) o.b = rn(o.b); Object.keys(o.p || {}).forEach((k) => { o.p[k] = k === 'EXPR' ? rnExpr(o.p[k]) : rn(o.p[k]); }); }); }));
   }
   // Après un renommage fait par la scène (le texte est déjà renommé) : les réseaux suivent.
   function atOnRename(pairs) {
-    const p = atParse(src.value);
+    const p = atParse(src.value, { trust: true }); // le texte vient d'être renommé, les réseaux pas encore
     if (!p.blocks.some((b) => b.nets.length)) return;
     atRenameNets(p, pairs);
     src.value = atBuild(p).text;
@@ -177,7 +232,7 @@
     if (!ok) { atInfo(out2, 'err'); return false; }
     atSnap();
     const keep = atProj.blocks[atCur] ? atProj.blocks[atCur].name : '';
-    const p = atParse(out2); atRenameNets(p, pairs);
+    const p = atParse(out2, { trust: true }); atRenameNets(p, pairs);
     atProj = p; const k = p.blocks.findIndex((b) => b.name === (new Map(pairs).get(keep) || keep)); atCur = k >= 0 ? k : 0;
     pairs.forEach(([a, b2]) => { if (comments[a]) { comments[b2] = comments[a]; delete comments[a]; } }); store.set(K_CMT, JSON.stringify(comments));
     atCommit(); atRender(true); return true;
@@ -273,13 +328,18 @@
         r.bad.slice(0, 6).reverse().forEach((x) => atInfo(atBlockLabel(b, atCur) + ', ligne ' + x.line + ' : ' + x.why, 'err', { block: atCur, line: x.line }));
         return;
       }
+      const was = atSameCode();
       atSnap(); b.lang = v; b.nets = r.nets.length ? r.nets : [atNewNet()]; b.body = ''; atSel = null;
-      atCommit(); atInfo('Bloc ' + b.name + ' converti en ' + v + ' : ' + r.nets.length + ' réseau' + (r.nets.length > 1 ? 'x' : '') + ' (Annuler pour revenir au SCL).', 'ok'); atRender(true); return;
+      atCommit(); atEquiv = was ? { text: atText, loaded: loadedSrc } : null;
+      atInfo('Bloc ' + b.name + ' converti en ' + v + ' : ' + r.nets.length + ' réseau' + (r.nets.length > 1 ? 'x' : '') + ' (Annuler pour revenir au SCL).', 'ok'); atRender(true); return;
     }
     // LAD/FBD → SCL : le code produit devient le texte du bloc (sans retour possible, sauf « Annuler »)
     atSnap();
     const ctx = { edge: 0, edgeName: (k, kind) => { const n = b.kind === 'FB' ? '_F' + k : ('_' + b.name).slice(0, 18) + '_F' + k; const d = { n, t: kind === 'p' ? 'R_TRIG' : 'F_TRIG', c: 'front (réseau converti)' }; if (b.kind === 'FB') b.iface.push(Object.assign({ s: 'STAT' }, d)); else atProj.tags.push(d); return n; } };
     b.body = b.nets.map((nt, k) => atNetScl(nt, k, ctx).join('\n')).join('\n\n');
+    // Les résultats intermédiaires du texte produit (_RLO, _P1...) deviennent des variables temporaires du bloc
+    const tmp = (ctx.rlo ? ['_RLO'] : []).concat(Array.from({ length: ctx.tmpMax || 0 }, (_, j) => '_P' + (j + 1)));
+    tmp.forEach((n) => { if (!b.iface.some((d) => d.n === n)) b.iface.push({ s: 'TEMP', n, t: 'BOOL', c: 'résultat d\'un réseau converti' }); });
     b.lang = 'SCL'; b.nets = []; atCommit(); atInfo('Bloc ' + b.name + ' converti en SCL (Annuler pour revenir aux réseaux).', 'ok'); atRender(true);
   }
   // Interface du bloc : sections Input, Output, InOut, Static, Temp
@@ -322,6 +382,12 @@
     });
     det.appendChild(tbl); I.appendChild(det);
   }
+  // Un bloc en schéma compte un nombre limité de réseaux : on le dit, au lieu de perdre les derniers à la relecture
+  function atNetsFull(b) {
+    if (b.nets.length < AT_MAX.nets) return false;
+    atInfo('Rien n\'a été ajouté : un bloc compte ' + AT_MAX.nets + ' réseaux au plus. Continuez dans un nouveau bloc (FC), appelé depuis celui-ci.', 'err');
+    return true;
+  }
   // Réseaux du bloc (LAD/FBD)
   function atBodyRender(b, live) {
     const B = $('atBody');
@@ -351,7 +417,7 @@
       B.appendChild(card);
     });
     const add = mk('button', 'net-add', '＋ Ajouter un réseau');
-    add.addEventListener('click', () => { atSnap(); const j = atSel && atSel.net != null ? atSel.net + 1 : b.nets.length; b.nets.splice(j, 0, atNewNet()); atSel = { net: j }; atCommit(); atRender(true); });
+    add.addEventListener('click', () => { if (atNetsFull(b)) return; atSnap(); const j = atSel && atSel.net != null ? atSel.net + 1 : b.nets.length; b.nets.splice(j, 0, atNewNet()); atSel = { net: j }; atCommit(); atRender(true); });
     B.appendChild(add);
     B.scrollTop = keepY;
   }
@@ -523,7 +589,7 @@
     const cond = (expr) => { const m = /^\s*(NOT\s+)?([#"]?[A-Z_][A-Z0-9_]*"?(?:\.[A-Z_][A-Z0-9_]*)?)\s*$/i.exec(expr); if (!m) return null; const v = val(m[2]); return v == null ? null : (m[1] ? !v : !!v); };
     return { val, edge, isBool, cond };
   }
-  let atMonT = 0;
+  let atMonT = 0, atMonHold = false;
   function atMonTick() {
     if (!atOpen) return;
     // Programme changé ailleurs (fenêtre détachée, page Programme...) : l'atelier le relit
@@ -532,8 +598,14 @@
       atSync(false); atRender(true); atInfo('Le programme a changé en dehors de l\'atelier : il a été relu.', 'sub');
     }
     if (exo && exo.ok && !exo.told) { exo.told = true; atInfo('Exercice réussi : tous les objectifs sont atteints.', 'ok'); }
-    if (!atMon) { atStatus(); return; }
+    if (!atMon) { atMonHold = false; atStatus(); return; }
     const b = atProj.blocks[atCur];
+    // Le schéma affiché n'est pas celui que l'automate exécute (modifié et pas rechargé) : ses couleurs mentiraient
+    if (!atSameCode()) {
+      if (!atMonHold) { atMonHold = true; atInfo('Visualisation en pause : ce bloc est modifié et pas encore chargé, l\'automate exécute toujours l\'ancien programme. « Charger » relance la visualisation.', 'sub'); atRender(true); }
+      atStatus(); return;
+    }
+    if (atMonHold) { atMonHold = false; atInfo('Visualisation reprise : le programme affiché est celui de l\'automate.', 'sub'); }
     if (atView === 'block' && b) {
       const live = atLive(b);
       if (b.lang === 'SCL') { if (atScl) atScl.paint(live); } else atBodyLive(b, live);

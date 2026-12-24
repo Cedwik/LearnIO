@@ -27,13 +27,15 @@
       for (const a of s2.acts) if (!outs.has(a)) return { err: 'Étape E' + i + ' : « ' + a + ' » n\'est pas une sortie tout ou rien de la scène.' };
       for (let k = 0; k < s2.tr.length; k++) {
         const t = s2.tr[k], f = 'F' + i + '_' + k;
-        if (!okCond(t.c)) return { err: 'Étape E' + i + ' : une condition contient un caractère non permis.' };
+        if (!okCond(t.c)) return { err: 'Étape E' + i + ' : une condition contient un caractère non permis, ou une parenthèse mal fermée.' };
         if (!t.c.trim() && !t.ms) return { err: 'Étape E' + i + ' : une transition n\'a ni condition ni délai.' };
         let e = [i].concat(t.and).map((k) => xs[k]).join(' AND ') + (t.c.trim() ? ' AND (' + t.c.trim() + ')' : '');
         if (t.ms) { const tn = 'T' + i + '_' + k; ts.push(tn); pre.push(tn + '(IN := ' + xs[i] + ', PT := T#' + t.ms + 'ms);'); e += ' AND ' + tn + '.Q'; }
         fs.push(f); fire.push(f + ' := ' + e + ';');
         off.push('IF ' + f + ' THEN ' + [i].concat(t.and).map((k) => xs[k] + ' := FALSE;').join(' ') + ' END_IF;');
-        on.push('IF ' + f + ' THEN ' + t.to.map((k) => xs[k] + ' := TRUE;').join(' ') + ' END_IF;');
+        // Une étape qui revient sur elle-même repart de zéro : ses délais sont relancés (sinon, toujours active, elle serait franchie à chaque cycle)
+        const again = t.to.indexOf(i) >= 0 ? s2.tr.map((t2, k2) => (t2.ms ? ' T' + i + '_' + k2 + '(IN := FALSE, PT := T#' + t2.ms + 'ms);' : '')).join('') : '';
+        on.push('IF ' + f + ' THEN ' + t.to.map((k) => xs[k] + ' := TRUE;').join(' ') + again + ' END_IF;');
       }
     }
     const acts = [];
@@ -134,7 +136,13 @@
         const row = mk('div', 'trans');
         const ci = mk('input', 'mono cond'); ci.type = 'text'; ci.value = t.c; ci.maxLength = 120; ci.setAttribute('list', 'dlConds'); ci.placeholder = 'condition, ex. S1 AND NOT S2';
         ci.setAttribute('aria-label', 'Condition de la transition'); ci.autocomplete = 'off'; ci.spellcheck = false; ci.autocapitalize = 'characters';
-        ci.addEventListener('change', () => { const ok = okCond(ci.value); ci.classList.toggle('bad', !ok); if (ok) { t.c = ci.value; saveGraf(); drawGraf(); grafKey = ''; } });
+        ci.addEventListener('change', () => {
+          const ok = okCond(ci.value); ci.classList.toggle('bad', !ok);
+          if (ok) { t.c = ci.value; saveGraf(); drawGraf(); grafKey = ''; return; }
+          // Refusée : on le dit, et le champ revient à la condition gardée (sinon il montrerait autre chose que le programme)
+          const m = $('grafMsg'); m.textContent = 'Condition refusée (« ' + ci.value.slice(0, 40) + ' ») : parenthèse mal fermée ou caractère non permis. L\'ancienne condition est gardée.'; m.className = 'err';
+          ci.value = t.c; ci.classList.remove('bad');
+        });
         row.append(mk('span', 'mono', '━╋━'), ci, mk('span', 'sub', 'après'), msField(t.ms, 'Délai dans l\'étape, en millisecondes', (v) => { t.ms = v; saveGraf(); drawGraf(); grafKey = ''; }), mk('span', 'sub', 'ms'),
           iconBtn('✕', 'Supprimer cette transition', () => { s2.tr.splice(k, 1); redo2(); }));
         card.appendChild(row);

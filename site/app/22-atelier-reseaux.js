@@ -161,16 +161,22 @@
   // alimente une autre se range à la hauteur de la broche où elle arrive. Seul le départ vers plusieurs sorties descend.
   // Nœud : { t: 'leaf', v, neg, path } | { t: 'and'|'or', ch, neg, path } | { t: 'box', label, ch, labels, path }
   // neg : signal inversé à l'arrivée (rond sur la broche qui le reçoit) ; np : le NOT d'où vient ce rond, s'il y en a un
-  function atFnode(list, path) {
-    let acc = null;
+  // pin : le courant qui arrive (nœud déjà construit) ; ec : rang des fronts dans le réseau, dans l'ordre du modèle.
+  // Comme dans le texte produit, un NOT inverse le courant qui lui arrive : les branches d'un groupe parallèle qui
+  // contient un NOT partent donc du courant d'avant le groupe, redessiné devant chacune d'elles.
+  function atFnode(list, path, pin, ec) {
+    let acc = pin || null;
     list.forEach((e, i) => {
       const me = path.concat([i]);
       if (e.k === 'not') { if (acc) acc = Object.assign({}, acc, { neg: !acc.neg, np: me, path: acc.path || me }); else acc = { t: 'leaf', v: 'TRUE', neg: true, path: me }; return; }
       let n;
       if (e.k === 'no' || e.k === 'nc') n = { t: 'leaf', v: e.v, neg: e.k === 'nc', path: me };
-      else if (e.k === 'p' || e.k === 'n') n = { t: 'box', label: e.k.toUpperCase(), ch: [{ t: 'leaf', v: e.v, path: me }], labels: [''], path: me };
+      else if (e.k === 'p' || e.k === 'n') n = { t: 'box', label: e.k.toUpperCase(), ch: [{ t: 'leaf', v: e.v, path: me }], labels: [''], path: me, ei: ++ec.n };
       else if (e.k === 'cmp') n = { t: 'box', label: e.op === '==' ? 'CMP ==' : 'CMP ' + e.op, ch: [{ t: 'leaf', v: e.a, path: me }, { t: 'leaf', v: e.b, path: me }], labels: ['IN1', 'IN2'], path: me };
-      else if (e.k === 'par') n = { t: 'or', ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]))), path: me };
+      else if (e.k === 'par') {
+        if (acc && e.br.some(atHasNot)) { const p0 = JSON.stringify(acc); acc = { t: 'or', ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]), JSON.parse(p0), ec)), path: me }; return; }
+        n = { t: 'or', ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]), null, ec)), path: me };
+      }
       if (!acc) acc = n;
       else if (acc.t === 'and' && !acc.neg) acc.ch.push(n);
       else acc = { t: 'and', ch: [acc, n] };
@@ -198,7 +204,7 @@
     let v;
     if (n.t === 'leaf') { v = n.v === 'TRUE' ? 1 : live.val(n.v); v = v == null ? null : !!v; }
     else if (n.t === 'box') {
-      if (n.label === 'P' || n.label === 'N') { atFval(n.ch[0], live, st); st.edge++; v = !!live.edge(st.edge); }
+      if (n.label === 'P' || n.label === 'N') { atFval(n.ch[0], live, st); v = !!live.edge(st.base + n.ei); }
       else { const a = live.val(n.ch[0].v), b = live.val(n.ch[1].v), op = n.label.slice(4); v = a == null || b == null ? null : { '==': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op]; }
     } else { const vs = n.ch.map((c) => atFval(c, live, st)); v = n.t === 'and' ? vs.every((x) => x) : vs.some((x) => x); }
     n.rv = v;
@@ -294,9 +300,9 @@
       rows = Math.max(rows, Math.ceil(oy / LRH));
       W = xs + 2 * LCW + 180; H = rows * LRH + 8;
     } else {
-      const root = atFsize(atFnode(nt.s, []));
+      const root = atFsize(atFnode(nt.s, [], null, { n: 0 }));
       let rlo = false;
-      if (live) { rlo = atFval(root, live, st); }
+      if (live) { st.base = st.edge; rlo = atFval(root, live, st); st.edge = st.base + atEdges(nt.s); }
       // Place au-dessus de la broche de la première sortie (son nom, ou celui de son instance)
       const top = Math.max(4, (nt.o.length && nt.o[0].k === 'box' ? 46 : 40) - root.o), xr = 12 + root.w, xs = xr + 22, xo = xs + 16;
       let low = top + root.h, right = nt.o.length ? xo : xs + 270;
@@ -380,8 +386,20 @@
     if (!b.nets.length) b.nets.push(atNewNet());
     if (!atSel || atSel.net == null || !b.nets[atSel.net]) atSel = { net: b.nets.length - 1 };
     const nt = b.nets[atSel.net];
-    atSnap();
     const contact = ['no', 'nc', 'p', 'n', 'not', 'cmp'].indexOf(id) >= 0;
+    // Limites d'un réseau : on le dit au lieu de laisser faire (le surplus serait perdu à la relecture)
+    const full = (() => {
+      if (contact) { const r = atSel.path ? atListOf(nt, atSel.path) : { list: nt.s }; return r && r.list.length >= AT_MAX.elems ? AT_MAX.elems + ' éléments en série au plus dans un réseau' : ''; }
+      if (id === 'par') {
+        if (!atSel.path) return '';
+        const e = atElemAt(nt, atSel.path);
+        if (e && e.k === 'par') return e.br.length >= AT_MAX.br ? AT_MAX.br + ' branches en parallèle au plus' : '';
+        return (atSel.path.length - 1) / 2 + 1 > AT_MAX.depth ? 'branches imbriquées sur ' + (AT_MAX.depth + 1) + ' niveaux au plus' : '';
+      }
+      return nt.o.length >= AT_MAX.outs ? AT_MAX.outs + ' sorties au plus dans un réseau' : '';
+    })();
+    if (full) { atInfo('Rien n\'a été ajouté : ' + full + '. Continuez dans un nouveau réseau.', 'err'); return; }
+    atSnap();
     if (contact) {
       const e = id === 'cmp' ? { k: 'cmp', op: '==', a: '', b: '' } : id === 'not' ? { k: 'not' } : { k: id, v: '' };
       if (atSel.path) { const r = atListOf(nt, atSel.path); r.list.splice(r.idx + 1, 0, e); atSel = { net: atSel.net, path: atSel.path.slice(0, -1).concat([r.idx + 1]) }; }

@@ -47,7 +47,9 @@
   }
   const atAuto = (c) => c === '@auto';
   // Texte → projet. Ne lance jamais d'erreur : un texte que l'atelier ne sait pas découper reste un bloc SCL.
-  function atParse(text) {
+  // opt.trust : ne pas comparer le texte de chaque schéma à ce que ce schéma produit (voir atDrift) ; pour un renommage,
+  // où le texte vient d'être renommé et les réseaux pas encore.
+  function atParse(text, opt) {
     const W = atWords(text), proj = { head: '', tags: [], autoTags: [], blocks: [] };
     const top = []; let cursor = 0, i = 0, ob = null;
     const pushTop = (a, b) => { if (b > a) top.push(text.slice(a, b)); };
@@ -69,7 +71,8 @@
         pushTop(cursor, t.s);
         const head = text.slice(W[i + 1] ? W[i + 1].s : t.e, W[b].s), name = W[i + 1] ? W[i + 1].w : 'BLOC';
         const blk = { kind: AT_KIND[t.w], name, lang: 'SCL', iface: [], body: '', nets: [], cmt: '' };
-        const lm = /\/\/\s*@learnio\s+(LAD|FBD)\b/.exec(head); if (lm) blk.lang = lm[1];
+        const lm = /\/\/\s*@learnio\s+(LAD|FBD)\b(?:[ \t]+v(\d{1,3}))?/.exec(head); if (lm) blk.lang = lm[1];
+        const ver = lm && lm[2] ? parseInt(lm[2], 10) : 1;
         const cm = /\/\/\s*@titre\s+(.*)/.exec(head); if (cm) blk.cmt = atTxt(cm[1], 120);
         // Sections de l'interface, dans l'ordre du texte
         const hw = atWords(head);
@@ -78,12 +81,13 @@
           const endk = hw.slice(k + 1).find((x) => x.w === 'END_VAR'); if (!endk) return;
           atDecls(head.slice(h.e, endk.s)).forEach((d) => { blk.iface.push({ s: sec[0], n: d.n, t: d.t, c: atAuto(d.c) ? '' : d.c, auto: atAuto(d.c) }); });
         });
+        const autoI = blk.iface.filter((v) => v.auto);
         blk.iface = blk.iface.filter((v) => !v.auto);
         let body = text.slice(W[b].e, W[e].s).replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
         if (blk.lang !== 'SCL') {
           const rm = /^[ \t]*\/\/\s*@reseaux\s+(.*)$/m.exec(body);
           let nets = null; try { nets = rm ? atCleanNets(JSON.parse(rm[1])) : null; } catch (x) { nets = null; }
-          if (nets) blk.nets = nets; else blk.lang = 'SCL';
+          if (nets) { blk.nets = nets; blk.kept = { body, autoI, ver }; } else blk.lang = 'SCL';
         }
         if (blk.lang === 'SCL') blk.body = body;
         proj.blocks.push(blk); if (blk.kind === 'OB' && !ob) ob = blk;
@@ -104,7 +108,31 @@
     if (stray) { if (ob.lang === 'SCL') ob.body = stray + (ob.body ? '\n' + ob.body : ''); else proj.blocks.push({ kind: 'OB', name: 'MAIN_SUITE', lang: 'SCL', iface: [], body: stray, nets: [], cmt: '' }); }
     // Commentaires de la table des variables : ceux du texte, sinon ceux de la page Variables
     proj.tags.forEach((g) => { if (!g.c && comments[g.n]) g.c = comments[g.n]; });
+    if (opt && opt.trust) proj.blocks.forEach((b) => { delete b.kept; }); else atDrift(proj);
     return proj;
+  }
+  // Le texte SCL rangé sous un schéma est-il bien celui que ce schéma produit ? Il a pu être retouché à la main (onglet
+  // Programme), ou dépasser une limite. S'il diffère : pour un texte de la version courante (AT_GEN), c'est le texte qui fait foi, car
+  // c'est lui que l'automate exécute, et le bloc s'ouvre en SCL (b.edited) ; pour un texte plus ancien, produit par une
+  // version précédente, on garde le schéma et on signale que le texte est à recharger (proj.stale).
+  const atCode = (lines) => lines.map((l) => l.replace(/\/\/.*$/, '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  function atDrift(proj) {
+    const before = atBuildProj; atBuildProj = proj; // les appels de blocs cherchent leur interface dans ce projet
+    try {
+      proj.blocks.forEach((b) => {
+        const k = b.kept; delete b.kept;
+        if (!k || b.lang === 'SCL') return;
+        const ctx = { edge: 0, edgeName: (n2) => (b.kind === 'FB' ? '_F' + n2 : ('_' + b.name).slice(0, 18) + '_F' + n2) };
+        const stored = k.body.split('\n').filter((l) => !/^[ \t]*\/\/\s*@reseaux\s/.test(l));
+        if (atCode(b.nets.reduce((a, nt, j) => a.concat(atNetScl(nt, j, ctx)), [])) === atCode(stored)) return;
+        if (k.ver < AT_GEN) { proj.stale = true; return; }
+        // Le bloc redevient du SCL, avec ses variables internes (fronts, résultats intermédiaires) déclarées pour de bon
+        b.lang = 'SCL'; b.nets = []; b.edited = true; b.body = stored.join('\n').replace(/^\s*\n|\s+$/g, '');
+        k.autoI.forEach((d) => b.iface.push({ s: d.s, n: d.n, t: d.t, c: '' }));
+        const pre = ('_' + b.name).slice(0, 18) + '_F';
+        if (b.kind !== 'FB') proj.autoTags = proj.autoTags.filter((d) => { if (d.n.indexOf(pre) !== 0) return true; proj.tags.push({ n: d.n, t: d.t, c: 'front', a: '' }); return false; });
+      });
+    } finally { atBuildProj = before; }
   }
 
   // ---------- Réseaux (LAD et FBD partagent le même modèle) ----------
@@ -142,11 +170,37 @@
     R_TRIG: { ins: [], outs: [], q: true, inst: 'R_TRIG' }, F_TRIG: { ins: [], outs: [], q: true, inst: 'F_TRIG' },
     CALC: { ins: ['EXPR'], outs: ['OUT'] },
   };
+  // Limites d'un bloc en réseaux. Rien n'est jamais coupé sans le dire : l'éditeur refuse d'aller au-delà (avec un
+  // message), la conversion du SCL aussi, et un texte qui dépasse quand même est repéré à la relecture (atDrift).
+  const AT_MAX = { nets: 60, elems: 16, br: 8, depth: 6, outs: 8 };
+  // Version du texte produit par un schéma (« // @learnio LAD v2 »). À AUGMENTER à chaque changement de ce que produit atNetScl :
+  // un texte d'une version plus ancienne garde son schéma et est signalé « à recharger » ; sans cela, il serait pris pour
+  // un texte retouché à la main (voir atDrift) et son bloc s'ouvrirait en SCL.
+  const AT_GEN = 2;
+  // Ce qui dépasse dans une liste de réseaux : null, ou { net, why }
+  function atOver(nets) {
+    if (nets.length > AT_MAX.nets) return { net: AT_MAX.nets, why: 'ce bloc donnerait ' + nets.length + ' réseaux : un bloc en schéma en compte ' + AT_MAX.nets + ' au plus (répartissez le programme dans plusieurs blocs, ou gardez celui-ci en SCL)' };
+    const bad = (list, depth) => {
+      if (depth > AT_MAX.depth) return 'parenthèses imbriquées sur plus de ' + (AT_MAX.depth + 1) + ' niveaux';
+      if (list.length > AT_MAX.elems) return list.length + ' conditions en série : un réseau en compte ' + AT_MAX.elems + ' au plus';
+      for (const e of list) {
+        if (e.k !== 'par') continue;
+        if (e.br.length > AT_MAX.br) return e.br.length + ' branches en parallèle : ' + AT_MAX.br + ' au plus';
+        for (const b of e.br) { const w = bad(b, depth + 1); if (w) return w; }
+      }
+      return '';
+    };
+    for (let k = 0; k < nets.length; k++) {
+      if ((nets[k].o || []).length > AT_MAX.outs) return { net: k, why: nets[k].o.length + ' sorties dans le même réseau : ' + AT_MAX.outs + ' au plus' };
+      const w = bad(nets[k].s || [], 0); if (w) return { net: k, why: w };
+    }
+    return null;
+  }
   function atCleanElems(a, depth) {
-    if (!Array.isArray(a) || depth > 6) return [];
-    return a.slice(0, 16).map((e) => {
+    if (!Array.isArray(a) || depth > AT_MAX.depth) return [];
+    return a.slice(0, AT_MAX.elems).map((e) => {
       if (!e || typeof e !== 'object') return null;
-      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, 8).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? { k: 'par', br } : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
+      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, AT_MAX.br).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? { k: 'par', br } : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
       if (e.k === 'cmp') return { k: 'cmp', op: AT_CMP.indexOf(e.op) >= 0 ? e.op : '==', a: atOpnd(e.a), b: atOpnd(e.b) };
       if (['no', 'nc', 'p', 'n'].indexOf(e.k) >= 0) return { k: e.k, v: atOpnd(e.v) };
       if (e.k === 'not') return { k: 'not' };
@@ -155,9 +209,9 @@
   }
   function atCleanNets(a) {
     if (!Array.isArray(a)) return null;
-    return a.slice(0, 60).map((nt) => {
+    return a.slice(0, AT_MAX.nets).map((nt) => {
       const o = nt && typeof nt === 'object' ? nt : {};
-      const outs = (Array.isArray(o.o) ? o.o : []).slice(0, 8).map((x) => {
+      const outs = (Array.isArray(o.o) ? o.o : []).slice(0, AT_MAX.outs).map((x) => {
         if (!x || typeof x !== 'object') return null;
         if (['coil', 'ncoil', 'set', 'reset'].indexOf(x.k) >= 0) return { k: x.k, v: atOpnd(x.v) };
         if (x.k === 'box' && AT_BOX[x.f]) {
@@ -173,9 +227,14 @@
   }
   const atNewNet = () => ({ t: '', c: '', s: [], o: [] });
 
-  // Réseaux → SCL. ctx : { block, edge (compteur de mémoires de fronts), auto: [noms des mémoires créées] }
-  function atExprOf(list, ctx, pre) {
-    let acc = '';
+  // Réseaux → SCL. ctx : { edge (compteur de mémoires de fronts), edgeName, rlo, tmp / tmpMax (résultats intermédiaires _P1...) }
+  // Règle du LAD de TIA : un NOT inverse le courant qui lui arrive. Dans une branche parallèle, ce courant est celui
+  // d'avant le groupe (pin) : les branches d'un groupe qui contient un NOT partent donc toutes de lui.
+  const atHasNot = (list) => list.some((e) => e.k === 'not' || (e.k === 'par' && e.br.some(atHasNot)));
+  const atEdges = (list) => list.reduce((a, e) => a + (e.k === 'p' || e.k === 'n' ? 1 : e.k === 'par' ? e.br.reduce((x, b) => x + atEdges(b), 0) : 0), 0);
+  const AT_ONE = /^[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_%][A-Z0-9_]*)?$/;
+  function atExprOf(list, ctx, pre, pin) {
+    let acc = pin || '';
     for (const e of list) {
       if (e.k === 'not') { acc = 'NOT (' + (acc || 'TRUE') + ')'; continue; }
       let x;
@@ -185,17 +244,32 @@
         ctx.edge++; const m = ctx.edgeName(ctx.edge, e.k);
         pre.push(m + '(CLK := ' + (e.v || '???') + ');'); x = m + '.Q';
       } else if (e.k === 'cmp') x = '(' + (e.a || '???') + ' ' + (e.op === '==' ? '=' : e.op) + ' ' + (e.b || '???') + ')';
-      else if (e.k === 'par') { const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(' OR ') + ')'; }
+      else if (e.k === 'par') {
+        if (acc && e.br.some(atHasNot)) {
+          let p = acc;
+          if (!AT_ONE.test(p)) { ctx.tmp = (ctx.tmp || 0) + 1; ctx.tmpMax = Math.max(ctx.tmpMax || 0, ctx.tmp); p = '_P' + ctx.tmp; pre.push(p + ' := ' + acc + ';'); }
+          const parts = e.br.map((b) => atExprOf(b, ctx, pre, p));
+          acc = '(' + parts.map((q) => (/ AND /.test(q) ? '(' + q + ')' : q)).join(' OR ') + ')';
+          continue;
+        }
+        const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(' OR ') + ')';
+      }
       acc = acc ? acc + ' AND ' + x : x;
     }
     return acc || 'TRUE';
   }
   function atNetScl(nt, k, ctx) {
     const lines = ['// Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : '')], pre = [];
+    ctx.tmp = 0;
     let rlo = atExprOf(nt.s, ctx, pre);
     pre.forEach((l) => lines.push(l));
-    // Plusieurs sorties : le résultat logique est calculé une seule fois (comme le RLO d'un réseau TIA)
-    if (nt.o.length > 1 && rlo !== 'TRUE' && !/^[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_%][A-Z0-9_]*)?$/.test(rlo)) { lines.push('_RLO := ' + rlo + ';'); rlo = '_RLO'; ctx.rlo = true; }
+    // Plusieurs sorties : le résultat logique est calculé une seule fois (comme le RLO d'un réseau TIA). Une condition
+    // faite d'une seule variable se relit telle quelle, sauf si une sortie l'écrit : les suivantes ne la verraient plus.
+    const bare = (x) => String(x || '').replace(/[#"]/g, '').split('.')[0];
+    const wrote = (o) => { const w = [o.v, o.q, o.i]; if (o.p) Object.keys(o.p).forEach((k2) => { if (['OUT', 'ET', 'CV'].indexOf(k2) >= 0 || o.f === 'CALL') w.push(o.p[k2]); }); return w.filter(Boolean); };
+    const one = AT_ONE.test(rlo), before = nt.o.slice(0, -1).reduce((a, o) => a.concat(wrote(o)), []);
+    const touched = one && before.some((w) => bare(w) === bare(rlo) || w[0] === '%');
+    if (nt.o.length > 1 && rlo !== 'TRUE' && (!one || touched)) { lines.push('_RLO := ' + rlo + ';'); rlo = '_RLO'; ctx.rlo = true; }
     const cond = (body) => (rlo === 'TRUE' ? body : 'IF ' + rlo + ' THEN ' + body + ' END_IF;');
     nt.o.forEach((o) => {
       const v = o.v || '???';
@@ -246,7 +320,7 @@
         const n = ('_' + b.name).slice(0, 18) + '_F' + k; autoG.push({ n, t: kind === 'p' ? 'R_TRIG' : 'F_TRIG' }); return n;
       } };
       const nets = b.nets.map((nt, k) => atNetScl(nt, k, ctx));
-      bodies.set(b, { nets, autoS, autoT: ctx.rlo ? [{ n: '_RLO', t: 'BOOL' }] : [] });
+      bodies.set(b, { nets, autoS, autoT: (ctx.rlo ? [{ n: '_RLO', t: 'BOOL' }] : []).concat(Array.from({ length: ctx.tmpMax || 0 }, (_, j) => ({ n: '_P' + (j + 1), t: 'BOOL' }))) });
     });
     if (proj.head) proj.head.split('\n').forEach((l) => L.push(l));
     if (proj.tags.length || autoG.length) {
@@ -267,7 +341,7 @@
       }
       const kw = b.kind === 'FC' ? 'FUNCTION' : b.kind === 'FB' ? 'FUNCTION_BLOCK' : 'ORGANIZATION_BLOCK';
       L.push(kw + ' ' + b.name + (b.kind === 'FC' ? ' : Void' : ''));
-      if (b.lang !== 'SCL') L.push('// @learnio ' + b.lang);
+      if (b.lang !== 'SCL') L.push('// @learnio ' + b.lang + ' v' + AT_GEN);
       if (b.cmt) L.push('// @titre ' + b.cmt);
       const gen = bodies.get(b), autoS = gen ? gen.autoS : [];
       info.decl0 = L.length + 1;
@@ -437,7 +511,7 @@
     const namesIn = (list, out2) => { list.forEach((e) => { if (e.k === 'par') e.br.forEach((b2) => namesIn(b2, out2)); else [e.v, e.a, e.b].forEach((x) => { if (x) out2.add(bare(x)); }); }); return out2; };
     const writes = (nt) => { const w = new Set(); nt.o.forEach((o) => { if (o.v) w.add(bare(o.v)); if (o.q) w.add(bare(o.q)); if (o.i) w.add(bare(o.i)); if (o.p) Object.keys(o.p).forEach((k) => { if (['OUT', 'ET', 'CV'].indexOf(k) >= 0 || o.f === 'CALL') w.add(bare(o.p[k])); }); }); return w; };
     const nets = [], bad = [];
-    let lastLine = 0, title = '';
+    let lastLine = 0, title = '', curLine = 0;
     // Ajoute un réseau ; terms : conditions figées [{ elems, at }] (at = nombre de réseaux quand le SCL les évalue)
     function emit(terms, own, outs) {
       const k = nets.length;
@@ -445,13 +519,14 @@
         const used = namesIn(t.elems, new Set());
         for (let j = t.at; j < k; j++) { for (const w of writes(nets[j])) if (used.has(w)) throw new Fail('« ' + w + ' » est modifié plus haut dans ce IF et sert aussi de condition : à garder en SCL'); }
       });
-      nets.push({ t: title, c: '', s: terms.reduce((a2, t) => a2.concat(t.elems), []).concat(own || []), o: outs });
+      nets.push({ t: title, c: '', s: terms.reduce((a2, t) => a2.concat(t.elems), []).concat(own || []), o: outs, line: curLine });
       title = '';
     }
     // Instructions d'une branche (corps d'un IF, ou le bloc entier) jusqu'à un des mots de fin
     function stmts(terms, enders) {
       let group = null; // sorties simples consécutives sous la même condition : un seul réseau
-      const flush = () => { if (group && group.length) emit(terms, [], group); group = null; };
+      // plus de sorties qu'un réseau n'en porte : plusieurs réseaux de suite, sous la même condition (emit vérifie qu'elle n'a pas changé)
+      const flush = () => { if (group) for (let g0 = 0; g0 < group.length; g0 += AT_MAX.outs) emit(terms, [], group.slice(g0, g0 + AT_MAX.outs)); group = null; };
       while (pk().t !== 'eof' && !enders.some((e) => is('k', e))) {
         if (is('o', ';')) { p++; continue; }
         if (!terms.length && !group) { const l0 = pk().line; title = atTxt(cmts.filter((x) => x.line > lastLine && x.line <= l0).map((x) => x.t).join(' ') || (cmts.find((x) => x.line === l0) || {}).t || '', 80); }
@@ -511,6 +586,7 @@
     // Chaque instruction du bloc est convertie à part : une erreur ne cache pas les suivantes
     while (p < T.length) {
       const l0 = pk().line, n0 = nets.length, sv = p;
+      curLine = l0;
       // Limites de l'instruction (ou du IF complet)
       let depth = 0, e = p;
       while (e < T.length) { const t = T[e++]; if (t.v === 'IF') depth++; if (t.v === 'END_IF') { depth--; if (depth <= 0) { if (T[e] && T[e].v === ';') e++; break; } } if (t.v === ';' && depth <= 0) break; }
@@ -526,5 +602,8 @@
       p = e;
       lastLine = T[p - 1] ? T[p - 1].line : l0;
     }
-    return bad.length ? { bad } : { nets: atCleanNets(nets) };
+    if (bad.length) return { bad };
+    const over = atOver(nets);
+    if (over) return { bad: [{ line: (nets[Math.min(over.net, nets.length - 1)] || {}).line || 0, why: over.why }] };
+    return { nets: atCleanNets(nets) };
   }

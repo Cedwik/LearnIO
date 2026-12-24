@@ -179,7 +179,7 @@
       atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, [['✎ Modifier', focusProps], del]);
     } else {
       atCtxMenu(x, y, 'Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : ''), [], b, [
-        ['＋ Ajouter un réseau après', () => { atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],
+        ['＋ Ajouter un réseau après', () => { if (atNetsFull(b)) return; atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],
         ['🗑 Supprimer le réseau', () => atDelete(), 'Confirmer la suppression du réseau']]);
     }
   }

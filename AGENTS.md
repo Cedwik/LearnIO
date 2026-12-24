@@ -79,8 +79,9 @@ rustup target add wasm32-unknown-unknown   # une seule fois
 ./build-web.sh                             # lance les tests, compile le cœur, copie le .wasm dans docs/
 ./assemble-site.sh                         # rassemble site/app/*.js dans docs/app.js (suffit si le cœur n'a pas changé)
 python3 -m http.server --directory docs    # puis ouvrir http://localhost:8000
+tests-site/banc/banc.sh                    # banc des systèmes de programmation : dessin, texte produit et exécution comparés
 ```
-Une version n'est livrable que si `cargo test` passe entièrement.
+Une version n'est livrable que si `cargo test` passe entièrement. Tout changement dans l'atelier, le GRAFCET ou le langage : relancer aussi `tests-site/banc/banc.sh` (Python, Playwright et Chrome ; il travaille sur une copie de `docs/`, rien n'est publié).
 
 ---
 
@@ -116,6 +117,7 @@ Une version n'est livrable que si `cargo test` passe entièrement.
 ### Interface
 - Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.
 - Tout changement d'un format enregistré (scène, ladder, GRAFCET) doit relire les anciennes données sans perte.
+- **Le schéma est le programme** : ce qui est dessiné (LAD, FBD, GRAFCET, onglet Ladder) doit être ce que l'automate exécute, et rien n'est jamais coupé ou converti sans le dire. Le texte produit par un schéma porte un numéro (`// @learnio LAD v2`, constante `AT_GEN` de `site/app/21-atelier-modele.js`) : l'augmenter à chaque changement de ce texte, sinon les programmes enregistrés avant seraient pris pour des textes retouchés à la main.
 
 ### À chaque nouvelle version
 1. Monter `VERSION` et mettre la date et l'heure de Bruxelles dans `BUILD` (début de `site/app/00-debut-et-coeur.js`), puis `./assemble-site.sh`, et le même numéro dans `VERSION` de `docs/sw.js` (sinon les navigateurs gardent l'ancienne copie hors connexion), et le même numéro dans `app.js?v=…` de `docs/index.html` (sinon le navigateur garde l'ancien fichier).

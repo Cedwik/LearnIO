@@ -7,7 +7,9 @@
   const CMP_OPS = ['=', '<>', '<', '>', '<=', '>='];
   const BLOCKS = ['TON', 'TOF', 'CTU', 'CTD'];
   const COND_RE = /^[A-Za-z0-9_ .%()<>=+\-*\/#]{0,120}$/;
-  const okCond = (c) => typeof c === 'string' && COND_RE.test(c) && c.indexOf('//') < 0 && c.indexOf('(*') < 0;
+  // Parenthèses bien fermées : sinon « B1) OR (B2 » sortirait de la parenthèse où le programme range la condition
+  const okParens = (c) => { let d = 0; for (const ch of c) { if (ch === '(') d++; else if (ch === ')' && --d < 0) return false; } return d === 0; };
+  const okCond = (c) => typeof c === 'string' && COND_RE.test(c) && c.indexOf('//') < 0 && c.indexOf('(*') < 0 && okParens(c);
   const okMs = (v) => Number.isInteger(v) && v >= 0 && v <= 3600000;
   const boolIO = (input) => IO.filter((d) => !d.int && d.input === input).map((d) => d.name);
   function fillList(id, names) { const dl = $(id); dl.textContent = ''; names.forEach((n) => { const o = mk('option'); o.value = n; dl.appendChild(o); }); }
