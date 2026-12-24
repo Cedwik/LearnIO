@@ -111,6 +111,7 @@
   function atLflowEndList(st, path, list) { if (!list.length) { const k = path.join(','); return k ? false : false; } const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
   function atLflowEnd(st, path, list, pin) { if (!list.length) return pin; const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
 
+  let atBoxH = 0; // hauteur de la dernière boîte dessinée (le LOG range la sortie suivante juste dessous)
   function atLout(g, o, x, y, rlo, live, onPick, k) {
     const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
@@ -129,6 +130,7 @@
     const spec = AT_BOX[o.f], ins = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s !== 'OUT').map((d) => d.n) : spec.ins;
     const outs = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s === 'OUT').map((d) => d.n) : (spec.q ? ['Q'] : []).concat(spec.outs);
     const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70, bw = 120;
+    atBoxH = bh;
     atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
     atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
     atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
@@ -154,13 +156,16 @@
   }
   const atBlockKind = (n) => { const b = atProj && atProj.blocks.find((x) => x.name === n); return b ? b.kind : ''; };
 
-  // ---------- Logigramme (FBD) : le même réseau dessiné en boîtes & / >=1 ----------
+  // ---------- Logigramme (FBD) : le même réseau dessiné en boîtes & / >=1, à la façon de STEP 7 et de TIA Portal ----------
+  // Tous les fils sont droits : la sortie d'une boîte est à la hauteur de sa dernière entrée, et une boîte qui en
+  // alimente une autre se range à la hauteur de la broche où elle arrive. Seul le départ vers plusieurs sorties descend.
   // Nœud : { t: 'leaf', v, neg, path } | { t: 'and'|'or', ch, neg, path } | { t: 'box', label, ch, labels, path }
+  // neg : signal inversé à l'arrivée (rond sur la broche qui le reçoit) ; np : le NOT d'où vient ce rond, s'il y en a un
   function atFnode(list, path) {
     let acc = null;
     list.forEach((e, i) => {
       const me = path.concat([i]);
-      if (e.k === 'not') { if (acc) acc = Object.assign({}, acc, { neg: !acc.neg, path: acc.path || me }); else acc = { t: 'leaf', v: 'TRUE', neg: true, path: me }; return; }
+      if (e.k === 'not') { if (acc) acc = Object.assign({}, acc, { neg: !acc.neg, np: me, path: acc.path || me }); else acc = { t: 'leaf', v: 'TRUE', neg: true, path: me }; return; }
       let n;
       if (e.k === 'no' || e.k === 'nc') n = { t: 'leaf', v: e.v, neg: e.k === 'nc', path: me };
       else if (e.k === 'p' || e.k === 'n') n = { t: 'box', label: e.k.toUpperCase(), ch: [{ t: 'leaf', v: e.v, path: me }], labels: [''], path: me };
@@ -172,65 +177,93 @@
     });
     return acc || { t: 'leaf', v: 'TRUE', neg: false, path: null };
   }
-  const F_ROW = 30, F_LEAF = 118, F_BOX = 56, F_GAP = 26;
-  const atFh = (n) => (n.t === 'leaf' ? 1 : Math.max(2, n.ch.reduce((a, c) => a + atFh(c), 0)));
-  const atFw = (n) => (n.t === 'leaf' ? F_LEAF : F_BOX + F_GAP + Math.max(...n.ch.map(atFw)));
-  // Valeur d'un nœud en visualisation (null : inconnue)
+  // F_ROW : une entrée (44 px, pour le doigt) ; F_BOX : une boîte et son fil de sortie ; F_GAP : fil entre deux boîtes ;
+  // F_STUB : fil d'une entrée ; F_CH : largeur d'un caractère ; F_HEAD, F_FOOT : boîte au-dessus de la première broche
+  // et sous la dernière ; F_OW : boîte d'une affectation
+  const F_ROW = 44, F_BW = 54, F_BOX = 64, F_GAP = 24, F_STUB = 14, F_CH = 7.4, F_HEAD = 30, F_FOOT = 16, F_OW = 56;
+  const atFname = (v) => v || '<??.?>';
+  // Mesure un nœud : w (largeur), h (hauteur de sa bande), o (hauteur de sa sortie dans la bande), hd (place du titre)
+  function atFsize(n) {
+    if (n.t === 'leaf') { n.w = F_STUB + 10 + Math.max(3, atFname(n.v).length) * F_CH; n.h = F_ROW; n.o = F_ROW / 2; return n; }
+    n.ch.forEach(atFsize);
+    const last = n.ch[n.ch.length - 1];
+    n.hd = Math.max(0, F_HEAD + 6 - n.ch[0].o); // 6 px d'air au-dessus de la boîte
+    n.h = n.hd + n.ch.reduce((a, c) => a + c.h, 0);
+    n.o = n.h - last.h + last.o;
+    n.w = F_BOX + Math.max(...n.ch.map((c) => c.w + (c.t === 'leaf' ? 0 : F_GAP)));
+    return n;
+  }
+  // Valeur d'un nœud en visualisation (null : inconnue). rv : sur son fil ; lv : après le rond d'inversion.
   function atFval(n, live, st) {
     let v;
     if (n.t === 'leaf') { v = n.v === 'TRUE' ? 1 : live.val(n.v); v = v == null ? null : !!v; }
     else if (n.t === 'box') {
-      if (n.label === 'P' || n.label === 'N') { st.edge++; v = !!live.edge(st.edge); }
+      if (n.label === 'P' || n.label === 'N') { atFval(n.ch[0], live, st); st.edge++; v = !!live.edge(st.edge); }
       else { const a = live.val(n.ch[0].v), b = live.val(n.ch[1].v), op = n.label.slice(4); v = a == null || b == null ? null : { '==': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op]; }
     } else { const vs = n.ch.map((c) => atFval(c, live, st)); v = n.t === 'and' ? vs.every((x) => x) : vs.some((x) => x); }
+    n.rv = v;
     if (v != null && n.neg) v = !v;
     n.lv = v; return v;
   }
-  // Dessine le nœud ; xr = bord droit (sortie), yt = haut. Rend l'ordonnée de la sortie.
+  // Rond d'inversion sur la broche en (x, y). S'il vient d'un NOT, le toucher choisit ce NOT (pour le supprimer).
+  function atFneg(g, x, y, n, onPick) {
+    const own = !!n.np, sel = own && atSel && atSel.net === atNetCur && atSel.path && atSamePath(atSel.path, n.np);
+    const ge = atSv('g', { class: 'fbd-not' + (sel ? ' sel' : '') }, g);
+    if (own) atSv('circle', { cx: x - 5, cy: y, r: n.t === 'leaf' ? 14 : 22, class: 'hit' }, ge); // plus petit sur une entrée, pour lui laisser sa place
+    atSv('circle', { cx: x - 5, cy: y, r: 5, class: 'neg' }, ge);
+    if (own) ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.np }); });
+    else ge.setAttribute('pointer-events', 'none');
+  }
+  // Dessine un nœud mesuré ; xr = bord droit (sa sortie), yt = haut de sa bande. Rend l'ordonnée de la sortie.
   function atFdraw(g, n, xr, yt, live, onPick) {
-    const h = atFh(n) * F_ROW, cls = (v) => 'w' + (live && v ? ' on' : '');
+    const cls = (v) => 'w' + (live && v ? ' on' : ''), cur = (p) => !!(atSel && atSel.net === atNetCur && atSel.path && p && atSamePath(atSel.path, p));
     if (n.t === 'leaf') {
-      const y = yt + F_ROW / 2 + 4, sel = atSel && atSel.net === atNetCur && atSel.path && n.path && atSamePath(atSel.path, n.path);
-      const ge = atSv('g', { class: 'fbd-leaf' + (sel ? ' sel' : '') }, g);
-      atSv('rect', { x: xr - F_LEAF, y: yt + 2, width: F_LEAF, height: F_ROW - 4, rx: 4, class: 'hit' }, ge);
-      atSv('text', { x: xr - 14, y: y - 3, class: 'opnd end' + (n.v ? '' : ' miss') }, ge, n.v || '<??.?>');
-      atSv('line', { x1: xr - 12, y1: y, x2: xr, y2: y, class: cls(n.lv) }, ge);
+      const y = yt + n.o, ge = atSv('g', { class: 'fbd-leaf' + (cur(n.path) ? ' sel' : '') }, g);
+      atSv('rect', { x: xr - n.w, y: yt, width: n.w - 2, height: F_ROW, rx: 4, class: 'hit' }, ge);
+      atSv('text', { x: xr - F_STUB - 4, y: y + 4, class: 'opnd end' + (n.v ? '' : ' miss') }, ge, atFname(n.v));
+      atSv('line', { x1: xr - F_STUB, y1: y, x2: xr, y2: y, class: cls(n.rv) }, ge);
+      if (live && n.v && n.v !== 'TRUE') { const v = live.val(n.v); if (v != null && !(v === 0 || v === 1) && String(v) !== n.v) atSv('text', { x: xr - F_STUB - 4, y: y + 17, class: 'lv end' }, ge, String(v)); }
+      atTip(ge, [n.v]);
       if (n.path) ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
       return y;
     }
-    const bx = xr - F_BOX, sel = atSel && atSel.net === atNetCur && atSel.path && n.path && n.t !== 'and' && atSamePath(atSel.path, n.path);
-    const ge = atSv('g', { class: 'fbd-box' + (sel ? ' sel' : '') }, g);
-    atSv('rect', { x: bx, y: yt + 4, width: F_BOX - 8, height: h - 8, rx: 3, class: 'box' }, ge);
-    atSv('text', { x: bx + (F_BOX - 8) / 2, y: yt + 20, class: 'op mid' + (n.label && n.label.length > 2 ? ' sm' : '') }, ge, n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.label);
-    let cy = yt;
-    n.ch.forEach((c, j) => {
-      const ch = atFh(c) * F_ROW, yo = atFdraw(g, c, bx - F_GAP, cy, live, onPick);
-      const pinY = c.t === 'leaf' ? yo : yt + 30 + j * 18;
-      atSv('polyline', { points: (bx - F_GAP) + ',' + yo + ' ' + (bx - 10) + ',' + yo + ' ' + (bx - 10) + ',' + pinY + ' ' + bx + ',' + pinY, class: cls(c.lv), fill: 'none' }, g);
-      if (c.neg) atSv('circle', { cx: bx - 4, cy: pinY, r: 4, class: 'neg' }, g);
-      if (n.labels) atSv('text', { x: bx + 3, y: pinY + 4, class: 'pin sm' }, ge, n.labels[j]);
-      cy += ch;
+    const bx = xr - F_BOX, pins = [];
+    let cy = yt + n.hd;
+    n.ch.forEach((c) => {
+      const leaf = c.t === 'leaf', yo = atFdraw(g, c, leaf ? bx : bx - F_GAP, cy, live, onPick);
+      if (!leaf) atSv('line', { x1: bx - F_GAP, y1: yo, x2: bx, y2: yo, class: cls(c.rv) }, g);
+      pins.push(yo); cy += c.h;
     });
-    const oy = yt + Math.min(h / 2, 40);
-    atSv('line', { x1: xr - 8, y1: oy, x2: xr, y2: oy, class: cls(n.lv) }, ge);
+    const top = pins[0] - F_HEAD, oy = pins[pins.length - 1], title = n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.label;
+    const ge = atSv('g', { class: 'fbd-box' + (n.t !== 'and' && cur(n.path) ? ' sel' : '') }, g);
+    atSv('rect', { x: bx, y: top, width: F_BW, height: oy + F_FOOT - top, rx: 3, class: 'box' }, ge);
+    atSv('text', { x: bx + F_BW / 2, y: top + 17, class: 'op mid' + (title.length > 3 ? ' sm' : '') }, ge, title);
+    if (n.labels) n.labels.forEach((t, j) => { if (t) atSv('text', { x: bx + 5, y: pins[j] + 4, class: 'pin sm' }, ge, t); });
+    atSv('line', { x1: bx + F_BW, y1: oy, x2: xr, y2: oy, class: cls(n.rv) }, ge);
     if (n.path && n.t !== 'and') ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
+    n.ch.forEach((c, j) => { if (c.neg) atFneg(g, bx, pins[j], c, onPick); });
     return oy;
   }
-  function atFout(g, o, x, y, live, rlo, onPick, k) {
+  // Dessine une sortie dont la broche d'entrée est en (x, py) ; neg : nœud inversé qui l'alimente (rond sur la broche).
+  // Rend la hauteur occupée sous la broche.
+  function atFout(g, o, x, py, live, rlo, neg, onPick, k) {
     const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'fbd-out' + (sel ? ' sel' : '') }, g);
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
     if (o.k !== 'box') {
-      atSv('rect', { x, y: y + 4, width: 120, height: F_ROW * 2 - 8, rx: 4, class: 'hit' }, ge);
-      atSv('text', { x: x + 34, y: y + 16, class: 'opnd mid' + (o.v ? '' : ' miss') }, ge, o.v || '<??.?>');
-      atSv('rect', { x: x + 12, y: y + 22, width: 44, height: 30, rx: 3, class: 'box' }, ge);
-      atSv('text', { x: x + 34, y: y + 42, class: 'op mid' }, ge, { coil: '=', ncoil: '=', set: 'S', reset: 'R' }[o.k]);
-      if (o.k === 'ncoil') atSv('circle', { cx: x + 8, cy: y + 37, r: 4, class: 'neg' }, ge);
-      if (live) { const v = live.val(o.v); atSv('circle', { cx: x + 68, cy: y + 37, r: 4, class: 'lamp' + (v ? ' on' : '') }, ge); }
-      return 2;
+      const name = atFname(o.v), tw = name.length * F_CH, wide = tw > F_OW + 24;
+      atSv('rect', { x: x - 10, y: py - 36, width: Math.max(F_OW + 36, tw + 8), height: 56, rx: 4, class: 'hit' }, ge);
+      atSv('text', { x: wide ? x - 6 : x + F_OW / 2, y: py - 22, class: 'opnd' + (wide ? '' : ' mid') + (o.v ? '' : ' miss') }, ge, name);
+      atSv('rect', { x, y: py - 16, width: F_OW, height: 32, rx: 3, class: 'box' }, ge);
+      atSv('text', { x: x + F_OW / 2, y: py + 5, class: 'op mid' }, ge, { coil: '=', ncoil: '/=', set: 'S', reset: 'R' }[o.k]);
+      if (live) { const v = live.val(o.v); atSv('circle', { cx: x + F_OW + 13, cy: py, r: 4, class: 'lamp' + (v ? ' on' : '') }, ge); }
+      atTip(ge, [o.v]);
+      if (neg) atFneg(g, x, py, neg, onPick);
+      return 24;
     }
     // Les boîtes (temporisations, compteurs, calculs, appels) ont le même dessin qu'en LAD
-    const r = atLout(g, o, x, y - 6, rlo, live, onPick, k);
-    return Math.ceil(r * LRH / F_ROW);
+    atLout(g, o, x, py - LWY, rlo, live, onPick, k);
+    if (neg) atFneg(g, x + 70, py, neg, onPick);
+    return atBoxH - 12;
   }
 
   // ---------- Un réseau dans la page ----------
@@ -261,22 +294,35 @@
       rows = Math.max(rows, Math.ceil(oy / LRH));
       W = xs + 2 * LCW + 180; H = rows * LRH + 8;
     } else {
-      const root = atFnode(nt.s, []);
+      const root = atFsize(atFnode(nt.s, []));
       let rlo = false;
       if (live) { rlo = atFval(root, live, st); }
-      const wr = atFw(root), xr = 12 + wr, hh = atFh(root) * F_ROW;
-      const oy = nt.s.length ? atFdraw(g, root, xr, 0, live, pick) : F_ROW / 2;
-      if (!nt.s.length) atSv('text', { x: 14, y: F_ROW / 2 + 4, class: 'hintsvg' }, g, 'Entrées : choisissez une instruction');
-      const xs = xr + 30;
-      let y = 0;
-      atSv('line', { x1: xr, y1: oy, x2: xs, y2: oy, class: 'w' + (live && rlo ? ' on' : '') }, g);
-      nt.o.forEach((o, j) => {
-        const yy = y + (o.k === 'box' ? 24 : 0), pin = o.k === 'box' ? yy - 6 + LWY : yy + 37;
-        atSv('polyline', { points: xs + ',' + oy + ' ' + xs + ',' + pin + ' ' + (xs + 12) + ',' + pin, fill: 'none', class: 'w' + (live && rlo ? ' on' : '') }, g);
-        y = yy + atFout(g, o, xs + 12, yy, live, rlo, pick, j) * F_ROW;
-      });
-      if (!nt.o.length) atSv('text', { x: xs + 8, y: oy + 5, class: 'hintsvg' }, g, '→ ajoutez une affectation ou une boîte');
-      W = xs + 2 * LCW + 200; H = Math.max(hh, y) + 12;
+      // Place au-dessus de la broche de la première sortie (son nom, ou celui de son instance)
+      const top = Math.max(4, (nt.o.length && nt.o[0].k === 'box' ? 46 : 40) - root.o), xr = 12 + root.w, xs = xr + 22, xo = xs + 16;
+      let low = top + root.h, right = nt.o.length ? xo : xs + 270;
+      if (!nt.s.length && !nt.o.length) atSv('text', { x: 14, y: top + root.o + 4, class: 'hintsvg' }, g, 'Réseau vide : choisissez une instruction');
+      else {
+        const gw = atSv('g', null, g), wc = 'w' + (live && root.rv ? ' on' : ''), pins = []; // les fils, sous les ronds d'inversion
+        const oy = atFdraw(g, root, xr, top, live, pick);
+        let py = oy, yb = 0;
+        nt.o.forEach((o, j) => {
+          if (j > 0) py = yb + (o.k === 'box' ? 46 : 40);
+          pins.push(py);
+          yb = py + atFout(g, o, xo, py, live, rlo, root.neg ? root : null, pick, j);
+          const names = o.k === 'box' ? [o.q].concat(Object.keys(o.p).map((n2) => o.p[n2])) : [o.v];
+          const len = Math.max(...names.map((v) => String(v || '').length));
+          right = Math.max(right, o.k === 'box' ? xo + 206 + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
+        });
+        atSv('line', { x1: xr, y1: oy, x2: nt.o.length ? xo : xs, y2: oy, class: wc }, gw);
+        if (pins.length > 1) atSv('line', { x1: xs, y1: oy, x2: xs, y2: pins[pins.length - 1], class: wc }, gw);
+        pins.forEach((p, j) => {
+          if (j > 0) atSv('line', { x1: xs, y1: p, x2: xo, y2: p, class: wc }, gw);
+          if (j < pins.length - 1) atSv('circle', { cx: xs, cy: p, r: 3.5, class: 'dot' + (live && root.rv ? ' on' : '') }, gw);
+        });
+        if (!nt.o.length) atSv('text', { x: xs + 8, y: oy + 4, class: 'hintsvg' }, g, '→ ajoutez une affectation ou une boîte');
+        low = Math.max(low, yb);
+      }
+      W = right + 10; H = low + 8;
     }
     svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     return svg;
@@ -304,7 +350,7 @@
     ['no', '┤ ├ Contact', '─ Entrée', 'Logique sur bits'], ['nc', '┤/├ Contact inversé', '─○ Entrée inversée', 'Logique sur bits'],
     ['p', '┤P├ Front montant', 'P Front montant', 'Logique sur bits'], ['n', '┤N├ Front descendant', 'N Front descendant', 'Logique sur bits'],
     ['not', '┤NOT├ Inverser', 'NOT Inverser', 'Logique sur bits'], ['par', '┬ Branche parallèle', '>=1 Entrée en OU', 'Logique sur bits'],
-    ['coil', '( ) Bobine', '[=] Affectation', 'Logique sur bits'], ['ncoil', '(/) Bobine inversée', '[=]○ Affectation inversée', 'Logique sur bits'],
+    ['coil', '( ) Bobine', '[=] Affectation', 'Logique sur bits'], ['ncoil', '(/) Bobine inversée', '[/=] Affectation inversée', 'Logique sur bits'],
     ['set', '(S) Mise à 1', '[S] Mise à 1', 'Logique sur bits'], ['reset', '(R) Mise à 0', '[R] Mise à 0', 'Logique sur bits'],
     ['TON', 'TON Retard à la montée', 'TON Retard à la montée', 'Temporisations'], ['TOF', 'TOF Retard à la retombée', 'TOF Retard à la retombée', 'Temporisations'], ['TP', 'TP Impulsion', 'TP Impulsion', 'Temporisations'],
     ['CTU', 'CTU Compteur', 'CTU Compteur', 'Compteurs'], ['CTD', 'CTD Décompteur', 'CTD Décompteur', 'Compteurs'],

@@ -204,7 +204,7 @@
       }, 0);
       return;
     }
-    const el = e.target && e.target.closest ? e.target.closest('.lad-el, .lad-out, .lad-par, .fbd-leaf, .fbd-box, .fbd-out, .net-svg') : null;
+    const el = e.target && e.target.closest ? e.target.closest('.lad-el, .lad-out, .lad-par, .fbd-not, .fbd-leaf, .fbd-box, .fbd-out, .net-svg') : null;
     if (!el) return;
     e.preventDefault();
     const tgt = el.classList.contains('lad-par') ? el.querySelector('.lad-node') : el;
