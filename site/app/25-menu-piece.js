@@ -119,7 +119,7 @@
   // Noms de variables d'un opérande ou d'une expression (pas les valeurs : 5, TRUE, T#2S)
   function atOpNames(v) {
     const out = [];
-    String(v || '').toUpperCase().replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)?/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
+    String(v || '').toUpperCase().replace(/(^|[^A-Z0-9_"#])(?:(?:T|TIME)#[0-9][0-9A-Z._]*|(?:16|2)#[0-9A-F_]+)/g, '$1 ').replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)?/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
     return out;
   }
   function atCtxMenu(x, y, title, ops, b, extra) {

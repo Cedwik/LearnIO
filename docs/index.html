@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.24.0"></script>
+<script src="theme.js?v=0.25.0"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -1012,13 +1012,17 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <li>Logique : <code>AND</code> <code>OR</code> <code>XOR</code> <code>NOT</code>, <code>TRUE</code> <code>FALSE</code></li>
 <li>Nombres en hexadécimal ou binaire : <code>16#047F</code>, <code>2#1010</code>. Un bit d'un nombre : <code>MOT.%X3</code></li>
 <li>Nombres : <code>+ - * / MOD</code>, comparaisons <code>= &lt;&gt; &lt; &gt; &lt;= &gt;=</code></li>
-<li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT ; <code>tempo.ET</code> donne le temps écoulé en ms.</li>
+<li>Un <b>INT</b> tient sur 16 bits, de -32768 à 32767, comme dans TIA : au-delà, il fait le tour (32767 + 1 donne -32768). Pour un grand nombre ou un temps (<code>tempo.ET</code>), déclarez un <b>DINT</b> ou un <b>TIME</b> (32 bits). Écart qui reste avec TIA : ici le calcul se fait sur 32 bits avant d'être rangé (<code>NIV * 100 / 27648</code> est juste), alors que TIA calcule sur 16 bits entre deux INT.</li>
+<li>Durées : <code>T#500ms</code>, <code>T#2s</code>, <code>T#1m30s</code>, <code>T#1.5s</code> (unités d, h, m, s, ms ; une heure au plus).</li>
+<li><code>tempo.Q</code> passe à 1 quand IN est resté à 1 pendant PT ; <code>tempo.ET</code> donne le temps écoulé en ms. Une temporisation mesure le temps réel : appelée deux fois dans le même cycle, elle n'avance pas deux fois plus vite.</li>
 <li><b>TOF</b> (temporisation à la retombée) : <code>.Q</code> passe à 1 avec IN et retombe PT après que IN est revenu à 0.</li>
 <li><b>F_TRIG</b> : front descendant, <code>.Q</code> à 1 un seul cycle quand CLK passe de 1 à 0.</li>
 <li><b>CTU</b> (compteur) : compte les fronts montants de CU ; R remet à zéro ; <code>.CV</code> est la valeur, <code>.Q</code> passe à 1 quand CV atteint PV. <b>CTD</b> (décompteur) : CD fait descendre CV, LD le recharge à PV, <code>.Q</code> à 1 quand CV arrive à 0.</li>
 <li><b>TP</b> (impulsion) : <code>.Q</code> reste à 1 pendant PT à chaque front montant de IN.</li>
 <li><b>Blocs</b> : <code>FUNCTION NOM : Void</code> … <code>END_FUNCTION</code> (FC), <code>FUNCTION_BLOCK NOM</code> … <code>END_FUNCTION_BLOCK</code> (FB, avec une instance déclarée : <code>inst : NOM;</code>), <code>ORGANIZATION_BLOCK MAIN</code> … <code>END_ORGANIZATION_BLOCK</code>. Appel : <code>NOM(entree := S1, sortie =&gt; M1);</code>, sortie d'instance : <code>inst.sortie</code>. Un bloc ne peut pas s'appeler lui-même.</li>
 <li>Onglet <b>Variables</b> : chaque variable a un <b>commentaire</b> modifiable, repris dans l'export TIA.</li>
+<li>Une variable <b>Temp</b> repart de zéro à chaque appel de son bloc. Pour garder une valeur d'un cycle à l'autre : une variable Static dans un FB, ou une variable globale.</li>
+<li>Pas de boucle (<code>FOR</code>, <code>WHILE</code>, <code>REPEAT</code>) ni de <code>CASE</code> : écrivez <code>IF … ELSIF … ELSE … END_IF</code>.</li>
 <li>Une division par zéro met l'automate en STOP, voyant ERREUR allumé.</li>
 </ul>
 <h3>Tester sans programme</h3>
@@ -1049,6 +1053,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.24.0"></script>
+<script src="app.js?v=0.25.0"></script>
 </body>
 </html>

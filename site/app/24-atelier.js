@@ -580,7 +580,7 @@
       const u = String(op || '').toUpperCase(); if (!u) return null;
       if (u === 'TRUE') return 1; if (u === 'FALSE') return 0;
       if (/^-?\d+$/.test(u)) return parseInt(u, 10);
-      const tm = /^T#(\d+)(MS|S)$/.exec(u); if (tm) return parseInt(tm[1], 10) * (tm[2] === 'S' ? 1000 : 1);
+      const tm = atDurMs(u); if (tm != null) return tm;
       if (/^16#/.test(u)) return parseInt(u.slice(3), 16);
       const k = key(u), x = k && V[k]; return x ? x.v : null;
     };

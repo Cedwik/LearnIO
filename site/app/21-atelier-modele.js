@@ -157,10 +157,25 @@
     if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!used.has(a)) return a; } }
     return '';
   }
-  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|T#[0-9]{1,7}(MS|S)|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
+  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
+  // Durée, lue comme le moteur : T#500MS, T#2S, T#1M30S, T#1S_500MS, T#1.5S (unités d, h, m, s, ms ; une heure au plus).
+  // Rend la durée en millisecondes, ou null si le texte n'est pas une durée valable.
+  function atDurMs(v) {
+    const AT_DUR_K = { MS: 1, S: 1000, M: 60000, H: 3600000, D: 86400000 };
+    const m = /^(?:T|TIME)#([0-9A-Z._]{1,40})$/.exec(String(v == null ? '' : v).toUpperCase()); if (!m) return null;
+    let rest = m[1], ms = 0, parts = 0;
+    while (rest) {
+      const q = /^([0-9]{1,9})(?:\.([0-9]{1,3}))?(MS|D|H|M|S)(?:_(?=[0-9]))?/.exec(rest); if (!q) return null;
+      const k = AT_DUR_K[q[3]];
+      ms += parseInt(q[1], 10) * k + Math.floor(parseInt(((q[2] || '') + '000').slice(0, 3), 10) * k / 1000);
+      if (ms > 3600000) return null;
+      parts++; rest = rest.slice(q[0].length);
+    }
+    return parts ? ms : null;
+  }
   // Expression de calcul (boîte CALCULATE) : noms, nombres, + - * / MOD et parenthèses, sans commentaire
   const atExpr = (v) => { const u = atTxt(v, 160).toUpperCase(); return /^[A-Z0-9_#".%+\-*\/() ]{1,160}$/.test(u) && u.indexOf('//') < 0 && u.indexOf('(*') < 0 && u.indexOf('*)') < 0 ? u : ''; };
-  const atOpnd = (v) => { const u = atTxt(v, 60).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) ? u : ''; };
+  const atOpnd = (v) => { const u = atTxt(v, 60).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) || atDurMs(u) != null ? u : ''; };
   const AT_CMP = ['==', '<>', '<', '<=', '>', '>='];
   const AT_BOX = {
     TON: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TON' }, TOF: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TOF' }, TP: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TP' },
@@ -392,7 +407,7 @@
       if (ch === '(' && body[i + 1] === '*') { const e = body.indexOf('*)', i + 2); const t = body.slice(i + 2, e < 0 ? n : e); line += (t.match(/\n/g) || []).length; i = e < 0 ? n : e + 2; continue; }
       let m;
       const rest = body.slice(i);
-      if ((m = /^(T#[0-9]+(?:MS|S)|16#[0-9A-F_]+|2#[01_]+|[0-9]+)/i.exec(rest))) { T.push({ t: 'v', v: m[1].toUpperCase().replace(/_/g, ''), line }); i += m[1].length; continue; }
+      if ((m = /^((?:T|TIME)#(?:[0-9]+(?:\.[0-9]{1,3})?(?:MS|[DHMS])(?:_(?=[0-9]))?)+|16#[0-9A-F_]+|2#[01_]+|[0-9]+)/i.exec(rest))) { T.push({ t: 'v', v: m[1].toUpperCase().replace(/_/g, ''), line }); i += m[1].length; continue; }
       if ((m = /^(%[IQMiqm](?:[Ww][0-9]+|[0-9]+\.[0-7]))/.exec(rest))) { T.push({ t: 'n', v: m[1].toUpperCase(), line }); i += m[1].length; continue; }
       if ((m = /^([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.(?:%[Xx][0-9]+|[A-Za-z_][A-Za-z0-9_]*))*)/.exec(rest))) {
         const raw = m[1].toUpperCase(), w = raw.replace(/[#"]/g, '');

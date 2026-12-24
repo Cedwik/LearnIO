@@ -30,7 +30,7 @@
     out().split('\n').forEach((l) => {
       const f = l.split('\t'); if (f.length < 3) return;
       if (f[1] === 'BOOL') V[f[0]] = { v: f[2] === '1' ? 1 : 0, b: true, io: -1, rw: 'var' };
-      else if (f[1] === 'INT') V[f[0]] = { v: parseInt(f[2], 10) || 0, b: false, io: -1, rw: 'var' };
+      else if (f[1] === 'INT' || f[1] === 'DINT') V[f[0]] = { v: parseInt(f[2], 10) || 0, b: false, w: f[1] === 'DINT', io: -1, rw: 'var' };
       else {
         const q = /Q=(\d)/.exec(f[2]), et = /ET=(-?\d+)/.exec(f[2]), cv = /CV=(-?\d+)/.exec(f[2]);
         V[f[0] + '.Q'] = { v: q && q[1] === '1' ? 1 : 0, b: true, io: -1, rw: 'ro' };
@@ -46,23 +46,27 @@
   function fmtW(x, f) {
     const v = x.v | 0, k = f === 'auto' ? (x.b ? 'bool' : x.t ? 'time' : 'dec') : f;
     if (k === 'bool') return v ? 'TRUE' : 'FALSE';
-    if (k === 'hex') return '16#' + ('0000' + (v & 0xFFFF).toString(16).toUpperCase()).slice(-4);
-    if (k === 'bin') return '2#' + ('0000000000000000' + (v & 0xFFFF).toString(2)).slice(-16).replace(/(\d{4})(?=\d)/g, '$1_');
+    if (k === 'hex') return x.w ? '16#' + ('00000000' + (v >>> 0).toString(16).toUpperCase()).slice(-8) : '16#' + ('0000' + (v & 0xFFFF).toString(16).toUpperCase()).slice(-4);
+    if (k === 'bin') { const n = x.w ? 32 : 16; return '2#' + ('0'.repeat(n) + (x.w ? v >>> 0 : v & 0xFFFF).toString(2)).slice(-n).replace(/(\d{4})(?=\d)/g, '$1_'); }
     if (k === 'time') { const ms = Math.max(0, v), sec = Math.floor(ms / 1000), r = ms % 1000; return 'T#' + (sec ? sec + 's' : '') + (r || !sec ? r + 'ms' : ''); }
     return String(v);
   }
   // Valeur tapée : TRUE/FALSE, 1/0, décimal, 16#…, 2#…
-  function parseW(t) {
+  // wide : la variable est un DINT ou un TIME (32 bits), sinon un INT (16 bits)
+  function parseW(t, wide) {
     const u = String(t || '').trim().toUpperCase().replace(/_/g, '');
     if (u === 'TRUE') return 1; if (u === 'FALSE') return 0;
     let v = NaN;
-    if (/^16#[0-9A-F]{1,4}$/.test(u)) v = parseInt(u.slice(3), 16);
-    else if (/^2#[01]{1,16}$/.test(u)) v = parseInt(u.slice(2), 2);
-    else if (/^-?\d{1,6}$/.test(u)) v = parseInt(u, 10);
-    return Number.isFinite(v) && v >= -32768 && v <= 65535 ? v : null;
+    if (wide && atDurMs(u) != null) v = atDurMs(u);
+    else if ((wide ? /^16#[0-9A-F]{1,8}$/ : /^16#[0-9A-F]{1,4}$/).test(u)) v = parseInt(u.slice(3), 16);
+    else if ((wide ? /^2#[01]{1,32}$/ : /^2#[01]{1,16}$/).test(u)) v = parseInt(u.slice(2), 2);
+    else if ((wide ? /^-?\d{1,10}$/ : /^-?\d{1,6}$/).test(u)) v = parseInt(u, 10);
+    if (!Number.isFinite(v)) return null;
+    return wide ? (v >= -2147483648 && v <= 4294967295 ? v : null) : (v >= -32768 && v <= 65535 ? v : null);
   }
-  function wWrite(name, v, hold) {
-    if (v > 32767) v -= 65536; // 16#FFFF = -1 pour un INT
+  function wWrite(name, v, hold, wide) {
+    if (wide) { if (v > 2147483647) v -= 4294967296; } // 16#FFFFFFFF = -1 pour un DINT
+    else if (v > 32767) v -= 65536; // 16#FFFF = -1 pour un INT
     if (DET) { detPost({ t: 'var', n: name, v: String(v), h: hold ? 1 : 0 }); wMsg(name + ' : demande envoyée à l\'usine.', false); return; }
     const [ok, msg] = send((n) => X.var_write(n, hold ? 1 : 0), name + '=' + v);
     wMsg(msg, !ok);
@@ -118,9 +122,10 @@
   // Boutons d'action selon ce qu'est la variable (connue seulement une fois le programme et la scène lus)
   function wActions(w, x) {
     const kind = !x ? 'none' : x.rw;
+    w.wide = !!(x && x.w);
     if (w.kind === kind) return;
     w.kind = kind; w.acts.textContent = '';
-    const val = () => { const v = parseW(w.iv.value); if (v == null) { wMsg('Valeur attendue : TRUE, FALSE, un nombre, 16#… ou 2#…', true); w.iv.focus(); } return v; };
+    const val = () => { const v = parseW(w.iv.value, w.wide); if (v == null) { wMsg(w.wide ? 'Valeur attendue : un nombre entier (DINT), une durée (T#2s), 16#… ou 2#…' : 'Valeur attendue : TRUE, FALSE, un nombre de -32768 à 32767, 16#… ou 2#…', true); w.iv.focus(); } return v; };
     const btn = (t, f, cls) => { const b = mk('button', cls || null, t); b.addEventListener('click', f); w.acts.appendChild(b); };
     if (kind === 'force') {
       btn('Forcer', () => {
@@ -131,8 +136,8 @@
       });
       btn('Arrêter', () => { const cur = watchValues(state())[w.r.v]; if (!cur) return; if (cur.b) X.set_force(cur.io, 0); else X.set_force_int(cur.io, 0, 0); wMsg('Forçage de ' + w.r.v + ' arrêté.', false); });
     } else if (kind === 'var') {
-      btn('Modifier', () => { const v = val(); if (v != null) wWrite(w.r.v, v, false); });
-      btn('Maintenir', () => { const v = val(); if (v != null) wWrite(w.r.v, v, true); });
+      btn('Modifier', () => { const v = val(); if (v != null) wWrite(w.r.v, v, false, w.wide); });
+      btn('Maintenir', () => { const v = val(); if (v != null) wWrite(w.r.v, v, true, w.wide); });
       btn('Arrêter', () => { wRelease(w.r.v); wMsg(w.r.v + ' n\'est plus maintenu.', false); });
     } else w.acts.appendChild(mk('span', 'sub', kind === 'ro' ? 'lecture seule' : 'inconnu'));
     w.iv.disabled = kind !== 'force' && kind !== 'var';
@@ -184,7 +189,7 @@
   function watchNames() {
     const names = IO.map((d) => d.name);
     X.vars_dump();
-    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3) return; if (f[1] === 'BOOL' || f[1] === 'INT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
+    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3) return; if (f[1] === 'BOOL' || f[1] === 'INT' || f[1] === 'DINT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
     return names.concat(W_SPECIAL);
   }
 

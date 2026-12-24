@@ -38,7 +38,10 @@ pub enum Kind {
     InputInt,
     OutputInt,
     MemBool,
+    /// Entier INT : 16 bits, comme dans un automate (une valeur trop grande « fait le tour » quand on la range)
     MemInt,
+    /// Entier long DINT, ou durée TIME (en millisecondes) : 32 bits
+    MemDint,
     Ton,
     Rtrig,
     /// Temporisation à la retombée
@@ -65,11 +68,13 @@ pub struct Var {
 
 /// Mémoire d'une variable. Pour un TON : `b` = Q, `i` = ET (ms).
 /// Pour un R_TRIG : `b` = Q, `prev` = état précédent de CLK.
+/// Pour une temporisation : `t` = heure (ms) de son dernier appel.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Slot {
     pub b: bool,
     pub i: i32,
     pub prev: bool,
+    pub t: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -142,6 +147,8 @@ enum Expr {
 
 #[derive(Debug)]
 enum Stmt {
+    /// Remet des variables à zéro (variables temporaires d'un bloc, au début de chaque appel)
+    Clear(Vec<usize>),
     Assign(usize, Expr),
     If(Vec<(Expr, Vec<Stmt>)>, Vec<Stmt>),
     Ton { idx: usize, inp: Expr, pt: Expr },
@@ -159,6 +166,10 @@ enum Stmt {
 
 #[derive(Debug)]
 pub struct Program {
+    /// Variables temporaires du programme principal (OB) : remises à zéro au début de chaque cycle
+    temps: Vec<usize>,
+    /// Heure de l'automate (ms) : elle avance d'un cycle à chaque exécution. Les temporisations mesurent le temps avec elle.
+    clock: std::cell::Cell<i32>,
     pub vars: Vec<Var>,
     stmts: Vec<Stmt>,
     /// Première et dernière ligne de chaque instruction de premier niveau.
@@ -168,7 +179,7 @@ pub struct Program {
 
 /// Vrai si une variable de ce genre contient un nombre.
 pub fn is_int(k: Kind) -> bool {
-    matches!(k, Kind::MemInt | Kind::InputInt | Kind::OutputInt)
+    matches!(k, Kind::MemInt | Kind::MemDint | Kind::InputInt | Kind::OutputInt)
 }
 
 fn err<T>(line: u32, msg: &str) -> Result<T, String> {
@@ -281,30 +292,62 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
                 i += 1;
             }
             let word: String = c[s..i].iter().collect::<String>().to_ascii_uppercase();
-            // Durée : T#500ms, T#2s
-            if word == "T" && i < c.len() && c[i] == '#' {
+            // Durée, comme dans TIA : T#500ms, T#2s, T#1m30s, T#1s_500ms, T#1.5s (unités d, h, m, s, ms)
+            if (word == "T" || word == "TIME") && i < c.len() && c[i] == '#' {
                 i += 1;
-                let ds = i;
-                while i < c.len() && c[i].is_ascii_digit() {
-                    i += 1;
+                let mut ms: i64 = 0;
+                let mut parts = 0;
+                loop {
+                    let ds = i;
+                    while i < c.len() && c[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    if ds == i {
+                        break;
+                    }
+                    let n: i64 = match c[ds..i].iter().collect::<String>().parse() {
+                        Ok(v) if v <= 100_000_000 => v,
+                        _ => return err(line, "durée trop grande (maximum 1 heure)"),
+                    };
+                    // partie décimale (T#1.5s) : au plus trois chiffres
+                    let mut milli: i64 = 0;
+                    if i + 1 < c.len() && c[i] == '.' && c[i + 1].is_ascii_digit() {
+                        i += 1;
+                        let fs = i;
+                        while i < c.len() && c[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                        if i - fs > 3 {
+                            return err(line, "durée invalide : trois chiffres au plus après le point, exemple : T#1.5s");
+                        }
+                        let mut f: String = c[fs..i].iter().collect();
+                        while f.len() < 3 {
+                            f.push('0');
+                        }
+                        milli = f.parse().unwrap_or(0);
+                    }
+                    let us = i;
+                    while i < c.len() && c[i].is_ascii_alphabetic() {
+                        i += 1;
+                    }
+                    let unit: String = c[us..i].iter().collect::<String>().to_ascii_lowercase();
+                    let k: i64 = match unit.as_str() {
+                        "ms" => 1,
+                        "s" => 1000,
+                        "m" => 60_000,
+                        "h" => 3_600_000,
+                        "d" => 86_400_000,
+                        _ => return err(line, "unité de durée inconnue : utilisez d, h, m, s ou ms, exemple : T#1m30s"),
+                    };
+                    ms = ms.saturating_add(n.saturating_mul(k)).saturating_add(milli.saturating_mul(k) / 1000);
+                    parts += 1;
+                    if i + 1 < c.len() && c[i] == '_' && c[i + 1].is_ascii_digit() {
+                        i += 1;
+                    }
                 }
-                if ds == i {
-                    return err(line, "durée invalide, exemple : T#500ms ou T#2s");
+                if parts == 0 {
+                    return err(line, "durée invalide, exemple : T#500ms, T#2s ou T#1m30s");
                 }
-                let n: i64 = match c[ds..i].iter().collect::<String>().parse() {
-                    Ok(v) => v,
-                    Err(_) => return err(line, "durée trop grande"),
-                };
-                let us = i;
-                while i < c.len() && c[i].is_ascii_alphabetic() {
-                    i += 1;
-                }
-                let unit: String = c[us..i].iter().collect::<String>().to_ascii_lowercase();
-                let ms = match unit.as_str() {
-                    "ms" => n,
-                    "s" => n.saturating_mul(1000),
-                    _ => return err(line, "unité de durée inconnue : utilisez ms ou s"),
-                };
                 if ms > 3_600_000 {
                     return err(line, "durée trop grande (maximum 1 heure)");
                 }
@@ -644,7 +687,8 @@ impl Parser {
     fn decl_ty(&self, ty: &str, line: u32, sec: Option<Sec>) -> Result<DTy, String> {
         let k = match ty {
             "BOOL" => Some(Kind::MemBool),
-            "INT" | "DINT" | "TIME" => Some(Kind::MemInt),
+            "INT" => Some(Kind::MemInt),
+            "DINT" | "TIME" => Some(Kind::MemDint),
             "TON" => Some(Kind::Ton),
             "TOF" => Some(Kind::Tof),
             "TP" => Some(Kind::Tp),
@@ -659,10 +703,10 @@ impl Parser {
             None => match self.block_named(ty) {
                 Some(b) if self.blocks[b].kind == BKind::Fb => DTy::Fb(b),
                 Some(_) => return err(line, &format!("« {} » n'est pas un FB : seul un FB peut servir de type (instance)", ty)),
-                None => return err(line, &format!("type inconnu « {} » : utilisez BOOL, INT, TIME, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB", ty)),
+                None => return err(line, &format!("type inconnu « {} » : utilisez BOOL, INT, DINT, TIME, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB", ty)),
             },
         };
-        let simple = matches!(d, DTy::K(Kind::MemBool) | DTy::K(Kind::MemInt));
+        let simple = matches!(d, DTy::K(Kind::MemBool) | DTy::K(Kind::MemInt) | DTy::K(Kind::MemDint));
         if let Some(sec) = sec {
             if sec != Sec::Stat && !simple {
                 let what = match sec {
@@ -671,7 +715,7 @@ impl Parser {
                     Sec::InOut => "un paramètre IN_OUT",
                     _ => "une variable temporaire",
                 };
-                return err(line, &format!("{} ne peut être que BOOL ou INT : déclarez les temporisations, compteurs et instances en statique (VAR) d'un FB", what));
+                return err(line, &format!("{} ne peut être que BOOL, INT, DINT ou TIME : déclarez les temporisations, compteurs et instances en statique (VAR) d'un FB", what));
             }
         }
         Ok(d)
@@ -788,6 +832,7 @@ impl Parser {
         self.ncall[b] += 1;
         let site = format!("{}#{}", def.name, self.ncall[b]);
         let mut scope: HashMap<String, Tgt> = HashMap::new();
+        let mut temps: Vec<usize> = Vec::new();
         for (sec, n, ty) in &def.secs {
             match (sec, &inst) {
                 (Sec::InOut, _) => {}
@@ -795,6 +840,9 @@ impl Parser {
                     if let DTy::K(k) = ty {
                         let i = self.add_var(format!("{}.{}", site, n), *k, line)?;
                         scope.insert(n.clone(), Tgt::V(i));
+                        if *sec == Sec::Temp {
+                            temps.push(i);
+                        }
                     }
                 }
                 (_, Some(pre)) => {
@@ -809,7 +857,7 @@ impl Parser {
             }
         }
         let spec = |n: &str| def.secs.iter().find(|x| x.1 == n).map(|x| (x.0, x.2));
-        let ty_of = |d: DTy| if d == DTy::K(Kind::MemInt) { Ty::Int } else { Ty::Bool };
+        let ty_of = |d: DTy| if matches!(d, DTy::K(Kind::MemInt) | DTy::K(Kind::MemDint)) { Ty::Int } else { Ty::Bool };
         let mut pre = Vec::new();
         let mut post = Vec::new();
         let mut given: Vec<String> = Vec::new();
@@ -895,7 +943,11 @@ impl Parser {
         self.pos = save;
         self.calls.pop();
         self.scopes.pop();
-        let mut all = pre;
+        let mut all = Vec::new();
+        if !temps.is_empty() {
+            all.push(Stmt::Clear(temps));
+        }
+        all.extend(pre);
         all.extend(body?);
         all.extend(post);
         Ok(Stmt::Seq(all))
@@ -992,7 +1044,15 @@ impl Parser {
             None => {
                 return err(
                     line,
-                    &format!("« {} » est inconnu : déclarez-le (table des variables API ou interface du bloc)", name0),
+                    &match name0.as_str() {
+                        "FOR" | "WHILE" | "REPEAT" => format!(
+                            "« {} » : ce langage n'a pas de boucle (FOR, WHILE, REPEAT), pour qu'un cycle se termine toujours. Faites la répétition sur plusieurs cycles, avec un compteur",
+                            name0
+                        ),
+                        "CASE" => "« CASE » n'existe pas dans ce langage : écrivez IF ... ELSIF ... ELSE ... END_IF".to_string(),
+                        "EXIT" | "CONTINUE" | "RETURN" | "GOTO" => format!("« {} » n'existe pas dans ce langage", name0),
+                        _ => format!("« {} » est inconnu : déclarez-le (table des variables API ou interface du bloc)", name0),
+                    },
                 )
             }
         };
@@ -1007,7 +1067,7 @@ impl Parser {
                         return err(line, &format!("« {} » est un bloc : appelez-le avec des parenthèses", name))
                     }
                     Kind::Output | Kind::MemBool => Ty::Bool,
-                    Kind::MemInt | Kind::OutputInt => Ty::Int,
+                    Kind::MemInt | Kind::MemDint | Kind::OutputInt => Ty::Int,
                     _ => return err(line, &format!("« {} » est un bloc : appelez-le avec des parenthèses", name)),
                 };
                 let (e, t) = self.expr()?;
@@ -1269,7 +1329,7 @@ impl Parser {
             return err(line, &format!("« {} » est une entrée de la scène : on ne peut pas y écrire", name));
         }
         let (e, t) = self.expr()?;
-        let want = if matches!(kind, Kind::MemInt | Kind::OutputInt) { Ty::Int } else { Ty::Bool };
+        let want = if matches!(kind, Kind::MemInt | Kind::MemDint | Kind::OutputInt) { Ty::Int } else { Ty::Bool };
         if t != want {
             return err(line, &format!("« {} » attend {}", name, if want == Ty::Bool { "une valeur vraie/fausse (BOOL)" } else { "un nombre (INT)" }));
         }
@@ -1283,7 +1343,7 @@ impl Parser {
             Tok::Num(n) => Ok((Expr::I(n), Ty::Int)),
             Tok::Addr(a) => {
                 let i = self.addr_of(&a, line)?;
-                let t = if matches!(self.vars[i].kind, Kind::MemInt | Kind::InputInt | Kind::OutputInt) { Ty::Int } else { Ty::Bool };
+                let t = if is_int(self.vars[i].kind) { Ty::Int } else { Ty::Bool };
                 Ok((Expr::Var(i), t))
             }
             Tok::LP => {
@@ -1310,7 +1370,7 @@ impl Parser {
                 };
                 match self.vars[idx].kind {
                     Kind::Input | Kind::Output | Kind::MemBool => Ok((Expr::Var(idx), Ty::Bool)),
-                    Kind::MemInt | Kind::InputInt | Kind::OutputInt => {
+                    Kind::MemInt | Kind::MemDint | Kind::InputInt | Kind::OutputInt => {
                         // Accès à un bit : NOM.%X3
                         let bit = *self.peek() == Tok::Dot && self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].0 == Tok::Pct;
                         if !bit {
@@ -1500,7 +1560,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             if let Some(a) = &adr {
                 let ok = match d {
                     DTy::K(Kind::MemBool) => a.starts_with("%M") && a.contains('.'),
-                    DTy::K(Kind::MemInt) => a.starts_with("%MW"),
+                    DTy::K(Kind::MemInt) | DTy::K(Kind::MemDint) => a.starts_with("%MW"),
                     _ => false,
                 };
                 if a.starts_with("%I") || a.starts_with("%Q") {
@@ -1577,6 +1637,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
     // 5. Le programme cyclique : instructions hors blocs et corps des OB, dans l'ordre du texte.
     let mut stmts = Vec::new();
     let mut lines = Vec::new();
+    let mut ob_temps: Vec<usize> = Vec::new();
     p.pos = 0;
     while *p.peek() != Tok::Eof {
         if *p.peek() == Tok::Semi {
@@ -1591,10 +1652,13 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             let def = p.blocks[b].clone();
             if def.kind == BKind::Ob {
                 let mut scope = HashMap::new();
-                for (_, n, ty) in &def.secs {
+                for (sec, n, ty) in &def.secs {
                     if let DTy::K(k) = ty {
                         let i = p.add_var(format!("{}#.{}", def.name, n), *k, p.toks[def.start].1)?;
                         scope.insert(n.clone(), Tgt::V(i));
+                        if *sec == Sec::Temp {
+                            ob_temps.push(i);
+                        }
                     }
                 }
                 p.scopes.push(scope);
@@ -1620,7 +1684,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         stmts.push(p.stmt()?);
         lines.push((l0, p.last_line));
     }
-    Ok(Program { vars: p.vars, stmts, lines, n_stmts: p.n_stmts })
+    Ok(Program { temps: ob_temps, clock: std::cell::Cell::new(0), vars: p.vars, stmts, lines, n_stmts: p.n_stmts })
 }
 
 fn eval(e: &Expr, mem: &[Slot], vars: &[Var]) -> Result<Val, String> {
@@ -1699,37 +1763,57 @@ fn as_i(v: Val) -> i32 {
     }
 }
 
-fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32) -> Result<(), String> {
+/// Temps écoulé pour une temporisation depuis son dernier appel, comme l'horloge d'un automate : un cycle si elle a été
+/// appelée au cycle précédent, rien si elle l'a déjà été dans ce cycle (deux appels ne la font pas aller deux fois plus
+/// vite), plusieurs cycles si elle n'a pas été appelée entre-temps (dans un IF, par exemple).
+fn since(m: &mut Slot, now: i32) -> i32 {
+    let d = now.wrapping_sub(m.t).max(0);
+    m.t = now;
+    d
+}
+
+fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32, now: i32) -> Result<(), String> {
     for s in stmts {
         match s {
             Stmt::Assign(i, e) => match eval(e, mem, vars)? {
                 Val::B(b) => mem[*i].b = b,
-                Val::I(v) => mem[*i].i = v,
+                // Un calcul se fait sur 32 bits ; rangé dans un INT ou un mot de sortie, le résultat tient sur 16 bits et
+                // « fait le tour » comme dans un automate : 30000 + 30000 donne -5536.
+                Val::I(v) => mem[*i].i = if matches!(vars[*i].kind, Kind::MemInt | Kind::OutputInt) { v as i16 as i32 } else { v },
             },
+            // 10. Variables temporaires d'un bloc : remises à 0 / FALSE à chaque appel (elles ne gardent rien d'un cycle à l'autre)
+            Stmt::Clear(list) => {
+                for &i in list {
+                    mem[i] = Slot::default();
+                }
+            }
             Stmt::If(branches, otherwise) => {
                 let mut done = false;
                 for (c, body) in branches {
                     if as_b(eval(c, mem, vars)?) {
-                        run(body, mem, vars, dt_ms)?;
+                        run(body, mem, vars, dt_ms, now)?;
                         done = true;
                         break;
                     }
                 }
                 if !done {
-                    run(otherwise, mem, vars, dt_ms)?;
+                    run(otherwise, mem, vars, dt_ms, now)?;
                 }
             }
             Stmt::Ton { idx, inp, pt } => {
                 let on = as_b(eval(inp, mem, vars)?);
                 let pt = as_i(eval(pt, mem, vars)?).max(0);
                 let m = &mut mem[*idx];
+                let d = since(m, now);
                 if on {
-                    m.i = m.i.saturating_add(dt_ms).min(pt);
+                    // au front montant de IN, le cycle en cours compte ; ensuite, le temps passé depuis le dernier appel
+                    m.i = if m.prev { m.i.saturating_add(d).min(pt) } else { dt_ms.min(pt) };
                     m.b = m.i >= pt;
                 } else {
                     m.i = 0;
                     m.b = false;
                 }
+                m.prev = on;
             }
             Stmt::Rtrig { idx, clk } => {
                 let c = as_b(eval(clk, mem, vars)?);
@@ -1748,12 +1832,15 @@ fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32) -> Result<(),
                 let on = as_b(eval(inp, mem, vars)?);
                 let pt = as_i(eval(pt, mem, vars)?).max(0);
                 let m = &mut mem[*idx];
+                let d = since(m, now);
                 if on {
                     m.i = 0;
                     m.b = true;
                     m.prev = true;
                 } else if m.prev {
-                    m.i = m.i.saturating_add(dt_ms).min(pt);
+                    // à l'appel qui voit IN retomber (ET encore à 0), le cycle en cours compte ; ensuite, le temps passé
+                    // depuis le dernier appel. Une pause entre deux appels ne raccourcit donc pas la retombée.
+                    m.i = if m.i == 0 { dt_ms.min(pt) } else { m.i.saturating_add(d).min(pt) };
                     m.b = m.i < pt;
                     if !m.b {
                         m.prev = false;
@@ -1781,8 +1868,9 @@ fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32) -> Result<(),
                 let on = as_b(eval(inp, mem, vars)?);
                 let pt = as_i(eval(pt, mem, vars)?).max(0);
                 let m = &mut mem[*idx];
+                let d = since(m, now);
                 if m.b {
-                    m.i = m.i.saturating_add(dt_ms).min(pt);
+                    m.i = m.i.saturating_add(d).min(pt);
                     if m.i >= pt {
                         m.b = false;
                     }
@@ -1794,7 +1882,7 @@ fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32) -> Result<(),
                 }
                 m.prev = on;
             }
-            Stmt::Seq(body) => run(body, mem, vars, dt_ms)?,
+            Stmt::Seq(body) => run(body, mem, vars, dt_ms, now)?,
             Stmt::Ctd { idx, cd, ld, pv } => {
                 let c = as_b(eval(cd, mem, vars)?);
                 let load = match ld {
@@ -1822,7 +1910,12 @@ impl Program {
         if mem.len() != self.vars.len() {
             return Err("mémoire incohérente".to_string());
         }
-        run(&self.stmts, mem, &self.vars, dt_ms)
+        let now = self.clock.get().wrapping_add(dt_ms);
+        self.clock.set(now);
+        for &i in &self.temps {
+            mem[i] = Slot::default();
+        }
+        run(&self.stmts, mem, &self.vars, dt_ms, now)
     }
 }
 

@@ -12,7 +12,7 @@ VAR
   marche : BOOL;
   remplit : BOOL;
   ecart : INT;
-  ouverture : INT;
+  ouverture : DINT;   // DINT (32 bits) : ecart * 4 peut dépasser 32767, la limite d'un INT
 END_VAR
 
 IF BP_MARCHE THEN marche := TRUE; END_IF;

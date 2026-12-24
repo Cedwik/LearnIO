@@ -101,7 +101,8 @@ pub fn export_scl(src: &str, io: &[(String, bool, bool)]) -> Result<String, Stri
     for v in &p.vars[io.len()..] {
         let line = match v.kind {
             Kind::MemBool => format!("      {} : Bool;\n", v.name),
-            Kind::MemInt => format!("      {} : DInt;\n", v.name),
+            Kind::MemInt => format!("      {} : Int;\n", v.name),
+            Kind::MemDint => format!("      {} : DInt;\n", v.name),
             Kind::Ton => format!("      {} {{InstructionName := 'TON_TIME'; LibVersion := '1.0'}} : TON_TIME;\n", v.name),
             Kind::Rtrig => format!("      {} {{InstructionName := 'R_TRIG'; LibVersion := '1.0'}} : R_TRIG;\n", v.name),
             Kind::Tof => format!("      {} {{InstructionName := 'TOF_TIME'; LibVersion := '1.0'}} : TOF_TIME;\n", v.name),
@@ -343,7 +344,8 @@ fn tia_decl(name: &str, ty: &str, blocks: &[String]) -> String {
     let lib = |t: &str| format!("{} {{InstructionName := '{}'; LibVersion := '1.0'}} : {};", name, t, t);
     match ty {
         "BOOL" => format!("{} : Bool;", name),
-        "INT" | "DINT" => format!("{} : DInt;", name),
+        "INT" => format!("{} : Int;", name),
+        "DINT" => format!("{} : DInt;", name),
         "TIME" => format!("{} : Time;", name),
         "TON" => lib("TON_TIME"),
         "TOF" => lib("TOF_TIME"),
@@ -470,7 +472,9 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
     }
     out.push_str("//\n// À contrôler après l'import (export non testé sur un automate réel) :\n");
     out.push_str("//  - adaptez les adresses à votre matériel ;\n");
-    out.push_str("//  - les variables INT sont exportées en DInt ; le temps écoulé (.ET) est de type Time dans TIA ;\n");
+    out.push_str("//  - un calcul entre des Int se fait sur 16 bits dans TIA (dans Learn I/O : sur 32 bits, puis le résultat est rangé\n");
+    out.push_str("//    sur 16 bits) : pour une mise à l'échelle comme A * 16384 / 27648, convertissez d'abord avec INT_TO_DINT(...) ;\n");
+    out.push_str("//  - le temps écoulé d'une temporisation (.ET) est de type Time dans TIA, pas un nombre de millisecondes ;\n");
     out.push_str("//  - le programme cyclique est mis dans l'OB \"Main\" (OB1).\n\n");
 
     // Repérage des zones du texte : blocs (en-tête, corps), VAR globales, instructions hors blocs.

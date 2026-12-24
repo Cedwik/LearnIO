@@ -310,7 +310,7 @@
     out().split('\n').forEach((l) => {
       const f = l.split('\t'); if (f.length < 3) return;
       if (f[1] === 'BOOL') B2[f[0]] = f[2] === '1';
-      else if (f[1] === 'INT') N2[f[0]] = parseInt(f[2], 10) || 0;
+      else if (f[1] === 'INT' || f[1] === 'DINT') N2[f[0]] = parseInt(f[2], 10) || 0;
       else { const q = /Q=(\d)/.exec(f[2]), et = /(?:ET|CV)=(-?\d+)/.exec(f[2]); B2[f[0] + '.Q'] = !!(q && q[1] === '1'); if (et) N2[f[0] + (/CV=/.test(f[2]) ? '.CV' : '.ET')] = parseInt(et[1], 10); }
     });
     const num = (v) => (/^-?[0-9]+$/.test(v) ? parseInt(v, 10) : N2[v] || 0);

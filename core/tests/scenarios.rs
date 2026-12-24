@@ -705,7 +705,7 @@ fn export_scl_pour_tia() {
     let t = w.export_scl(src).unwrap();
     assert!(t.contains("T {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;"));
     assert!(t.contains("F {InstructionName := 'R_TRIG'; LibVersion := '1.0'} : R_TRIG;"));
-    assert!(t.contains("      N : DInt;"));
+    assert!(t.contains("      N : Int;"), "un INT de Learn I/O est un Int de TIA (16 bits) : {}", t);
     assert!(t.contains("#T(IN := \"BP_MARCHE\", PT := T#500ms);"), "{}", t);
     assert!(t.contains("#F(CLK := #T.Q);"));
     assert!(t.contains("IF #F.Q THEN #N := #N + 1; END_IF; // compte"));

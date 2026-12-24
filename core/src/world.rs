@@ -936,6 +936,10 @@ impl World {
                 _ => return Err(format!("Valeur attendue pour {} : 0 ou 1 (FALSE ou TRUE).", t)),
             },
             (Kind::MemInt, None) => int(&v)?,
+            (Kind::MemDint, None) => match v.parse::<i32>() {
+                Ok(n) => n,
+                Err(_) => return Err(format!("Valeur attendue pour {} : un nombre entier (DINT).", t)),
+            },
             (Kind::Ctu, Some("CV")) | (Kind::Ctd, Some("CV")) => int(&v)?,
             (Kind::Ctu, _) | (Kind::Ctd, _) => return Err(format!("Pour un compteur, seule la valeur courante s'écrit : {}.CV.", base)),
             (Kind::Ton, _) | (Kind::Tof, _) | (Kind::Rtrig, _) | (Kind::Ftrig, _) => {
@@ -1009,9 +1013,9 @@ impl World {
         let m = self.mem.get(i)?;
         match (p.vars[i].kind, member) {
             (Kind::MemBool, None) => Some(m.b as i32),
-            (Kind::MemInt, None) => Some(m.i),
-            (Kind::Ton | Kind::Tof | Kind::Rtrig | Kind::Ftrig | Kind::Ctu | Kind::Ctd, Some("Q")) => Some(m.b as i32),
-            (Kind::Ton | Kind::Tof, Some("ET")) => Some(m.i),
+            (Kind::MemInt | Kind::MemDint, None) => Some(m.i),
+            (Kind::Ton | Kind::Tof | Kind::Tp | Kind::Rtrig | Kind::Ftrig | Kind::Ctu | Kind::Ctd, Some("Q")) => Some(m.b as i32),
+            (Kind::Ton | Kind::Tof | Kind::Tp, Some("ET")) => Some(m.i),
             (Kind::Ctu | Kind::Ctd, Some("CV")) => Some(m.i),
             _ => None,
         }
@@ -1033,7 +1037,7 @@ impl World {
         if let (Some(m), Some(p)) = (self.mem.get_mut(i), self.prog.as_ref()) {
             match p.vars.get(i).map(|x| x.kind) {
                 Some(Kind::MemBool) => m.b = v != 0,
-                Some(Kind::MemInt) => m.i = v,
+                Some(Kind::MemInt) | Some(Kind::MemDint) => m.i = v,
                 Some(Kind::Ctu) | Some(Kind::Ctd) => m.i = v,
                 _ => {}
             }
@@ -1055,6 +1059,7 @@ impl World {
                     Kind::Ctu => ("CTU", format!("Q={} CV={}", m.b as u8, m.i)),
                     Kind::Ctd => ("CTD", format!("Q={} CV={}", m.b as u8, m.i)),
                     Kind::Tp => ("TP", format!("Q={} ET={} ms", m.b as u8, m.i)),
+                    Kind::MemDint => ("DINT", m.i.to_string()),
                     k if is_int(k) => ("INT", m.i.to_string()),
                     _ => ("", String::new()),
                 };
