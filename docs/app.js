@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.22.0', BUILD = '24/12/2026 15:10'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.22.1', BUILD = '24/12/2026 15:20'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -4783,7 +4783,7 @@
     const on = (k) => (live ? (st.get(k) || {}) : {});
     list.forEach((e, i) => {
       const me = path.concat([i]), key = me.join(','), s0 = on(key);
-      const sel = atSel && atSel.path && atSamePath(atSel.path, me);
+      const sel = atSel && atSel.net === atNetCur && atSel.path && atSamePath(atSel.path, me);
       if (e.k === 'par') {
         const sizes = e.br.map(atLsize), w = Math.max(...sizes.map((z) => z.w));
         let by = y;
@@ -4835,7 +4835,7 @@
   function atLflowEnd(st, path, list, pin) { if (!list.length) return pin; const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
 
   function atLout(g, o, x, y, rlo, live, onPick, k) {
-    const sel = atSel && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
+    const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
     if (o.k !== 'box') {
       atSv('rect', { x: x + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
@@ -4913,7 +4913,7 @@
   function atFdraw(g, n, xr, yt, live, onPick) {
     const h = atFh(n) * F_ROW, cls = (v) => 'w' + (live && v ? ' on' : '');
     if (n.t === 'leaf') {
-      const y = yt + F_ROW / 2 + 4, sel = atSel && atSel.path && n.path && atSamePath(atSel.path, n.path);
+      const y = yt + F_ROW / 2 + 4, sel = atSel && atSel.net === atNetCur && atSel.path && n.path && atSamePath(atSel.path, n.path);
       const ge = atSv('g', { class: 'fbd-leaf' + (sel ? ' sel' : '') }, g);
       atSv('rect', { x: xr - F_LEAF, y: yt + 2, width: F_LEAF, height: F_ROW - 4, rx: 4, class: 'hit' }, ge);
       atSv('text', { x: xr - 14, y: y - 3, class: 'opnd end' + (n.v ? '' : ' miss') }, ge, n.v || '<??.?>');
@@ -4921,7 +4921,7 @@
       if (n.path) ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
       return y;
     }
-    const bx = xr - F_BOX, sel = atSel && atSel.path && n.path && n.t !== 'and' && atSamePath(atSel.path, n.path);
+    const bx = xr - F_BOX, sel = atSel && atSel.net === atNetCur && atSel.path && n.path && n.t !== 'and' && atSamePath(atSel.path, n.path);
     const ge = atSv('g', { class: 'fbd-box' + (sel ? ' sel' : '') }, g);
     atSv('rect', { x: bx, y: yt + 4, width: F_BOX - 8, height: h - 8, rx: 3, class: 'box' }, ge);
     atSv('text', { x: bx + (F_BOX - 8) / 2, y: yt + 20, class: 'op mid' + (n.label && n.label.length > 2 ? ' sm' : '') }, ge, n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.label);
@@ -4940,7 +4940,7 @@
     return oy;
   }
   function atFout(g, o, x, y, live, rlo, onPick, k) {
-    const sel = atSel && atSel.out === k, ge = atSv('g', { class: 'fbd-out' + (sel ? ' sel' : '') }, g);
+    const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'fbd-out' + (sel ? ' sel' : '') }, g);
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
     if (o.k !== 'box') {
       atSv('rect', { x, y: y + 4, width: 120, height: F_ROW * 2 - 8, rx: 4, class: 'hit' }, ge);
@@ -4957,7 +4957,10 @@
   }
 
   // ---------- Un réseau dans la page ----------
+  // Réseau en cours de dessin : l'élément choisi n'est mis en avant que dans son propre réseau
+  let atNetCur = -1;
   function atNetSvg(b, nt, k, live, st) {
+    atNetCur = k;
     const lad = b.lang === 'LAD', svg = atSv('svg', { class: 'net-svg', role: 'img', 'aria-label': 'Réseau ' + (k + 1) });
     const g = atSv('g', null, svg);
     const pick = (what) => { atSel = Object.assign({ net: k }, what); atRender(); };
@@ -5608,7 +5611,7 @@
       const cm = mk('input', 'net-c'); cm.value = nt.c; cm.maxLength = 300; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire du réseau ' + (k + 1));
       cm.addEventListener('change', () => { atSnap(); nt.c = atTxt(cm.value, 300); atCommit(); });
       card.appendChild(cm);
-      const wrap = mk('div', 'net-w'); wrap.appendChild(atNetSvg(b, nt, k, live || null, st)); card.appendChild(wrap);
+      const wrap = mk('div', 'net-w'), svg0 = atNetSvg(b, nt, k, live || null, st); wrap.atSig = atSvgSig(svg0); wrap.appendChild(svg0); card.appendChild(wrap);
       card.addEventListener('click', (ev) => { if (ev.target === card || ev.target === hd) { atSel = { net: k }; atRender(); } });
       B.appendChild(card);
     });
@@ -5616,6 +5619,28 @@
     add.addEventListener('click', () => { atSnap(); const j = atSel && atSel.net != null ? atSel.net + 1 : b.nets.length; b.nets.splice(j, 0, atNewNet()); atSel = { net: j }; atCommit(); atRender(true); });
     B.appendChild(add);
     B.scrollTop = keepY;
+  }
+  // Visualisation : ce que montre le dessin d'un réseau (classes et textes). Sert à ne redessiner que ce qui change.
+  function atSvgSig(svg) {
+    let s = '';
+    svg.querySelectorAll('*').forEach((e) => { s += (e.getAttribute('class') || '') + '|' + (e.childElementCount ? '' : e.textContent) + ';'; });
+    return s;
+  }
+  // Visualisation en direct : les réseaux restent en place, seul le dessin d'un réseau dont une valeur a changé est remplacé
+  // (avant, tout était reconstruit quatre fois par seconde : un clic pouvait tomber sur un élément déjà remplacé).
+  let atPress = false;
+  $('atBody').addEventListener('pointerdown', () => { atPress = true; }, true);
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { atPress = false; }, true);
+  function atBodyLive(b, live) {
+    const B = $('atBody'), wraps = B.querySelectorAll('.net > .net-w');
+    if (wraps.length !== b.nets.length) { atBodyRender(b, live); return; }
+    if (atPress || (B.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return; // un geste est en cours
+    const st = new Map(); st.edge = 0;
+    b.nets.forEach((nt, k) => {
+      const svg = atNetSvg(b, nt, k, live, st), sig = atSvgSig(svg), w = wraps[k];
+      if (w.atSig === sig) return;
+      w.atSig = sig; w.replaceChildren(svg);
+    });
   }
   // Instructions (à droite) : LAD/FBD → instructions ; SCL → modèles de code à insérer
   function atInstrRender(R, b) {
@@ -5775,7 +5800,7 @@
     const b = atProj.blocks[atCur];
     if (atView === 'block' && b) {
       const live = atLive(b);
-      if (b.lang === 'SCL') { if (atScl) atScl.paint(live); } else atBodyRender(b, live);
+      if (b.lang === 'SCL') { if (atScl) atScl.paint(live); } else atBodyLive(b, live);
     }
     atStatus();
   }

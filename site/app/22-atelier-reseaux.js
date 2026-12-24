@@ -60,7 +60,7 @@
     const on = (k) => (live ? (st.get(k) || {}) : {});
     list.forEach((e, i) => {
       const me = path.concat([i]), key = me.join(','), s0 = on(key);
-      const sel = atSel && atSel.path && atSamePath(atSel.path, me);
+      const sel = atSel && atSel.net === atNetCur && atSel.path && atSamePath(atSel.path, me);
       if (e.k === 'par') {
         const sizes = e.br.map(atLsize), w = Math.max(...sizes.map((z) => z.w));
         let by = y;
@@ -112,7 +112,7 @@
   function atLflowEnd(st, path, list, pin) { if (!list.length) return pin; const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
 
   function atLout(g, o, x, y, rlo, live, onPick, k) {
-    const sel = atSel && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
+    const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
     if (o.k !== 'box') {
       atSv('rect', { x: x + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
@@ -190,7 +190,7 @@
   function atFdraw(g, n, xr, yt, live, onPick) {
     const h = atFh(n) * F_ROW, cls = (v) => 'w' + (live && v ? ' on' : '');
     if (n.t === 'leaf') {
-      const y = yt + F_ROW / 2 + 4, sel = atSel && atSel.path && n.path && atSamePath(atSel.path, n.path);
+      const y = yt + F_ROW / 2 + 4, sel = atSel && atSel.net === atNetCur && atSel.path && n.path && atSamePath(atSel.path, n.path);
       const ge = atSv('g', { class: 'fbd-leaf' + (sel ? ' sel' : '') }, g);
       atSv('rect', { x: xr - F_LEAF, y: yt + 2, width: F_LEAF, height: F_ROW - 4, rx: 4, class: 'hit' }, ge);
       atSv('text', { x: xr - 14, y: y - 3, class: 'opnd end' + (n.v ? '' : ' miss') }, ge, n.v || '<??.?>');
@@ -198,7 +198,7 @@
       if (n.path) ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
       return y;
     }
-    const bx = xr - F_BOX, sel = atSel && atSel.path && n.path && n.t !== 'and' && atSamePath(atSel.path, n.path);
+    const bx = xr - F_BOX, sel = atSel && atSel.net === atNetCur && atSel.path && n.path && n.t !== 'and' && atSamePath(atSel.path, n.path);
     const ge = atSv('g', { class: 'fbd-box' + (sel ? ' sel' : '') }, g);
     atSv('rect', { x: bx, y: yt + 4, width: F_BOX - 8, height: h - 8, rx: 3, class: 'box' }, ge);
     atSv('text', { x: bx + (F_BOX - 8) / 2, y: yt + 20, class: 'op mid' + (n.label && n.label.length > 2 ? ' sm' : '') }, ge, n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.label);
@@ -217,7 +217,7 @@
     return oy;
   }
   function atFout(g, o, x, y, live, rlo, onPick, k) {
-    const sel = atSel && atSel.out === k, ge = atSv('g', { class: 'fbd-out' + (sel ? ' sel' : '') }, g);
+    const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'fbd-out' + (sel ? ' sel' : '') }, g);
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
     if (o.k !== 'box') {
       atSv('rect', { x, y: y + 4, width: 120, height: F_ROW * 2 - 8, rx: 4, class: 'hit' }, ge);
@@ -234,7 +234,10 @@
   }
 
   // ---------- Un réseau dans la page ----------
+  // Réseau en cours de dessin : l'élément choisi n'est mis en avant que dans son propre réseau
+  let atNetCur = -1;
   function atNetSvg(b, nt, k, live, st) {
+    atNetCur = k;
     const lad = b.lang === 'LAD', svg = atSv('svg', { class: 'net-svg', role: 'img', 'aria-label': 'Réseau ' + (k + 1) });
     const g = atSv('g', null, svg);
     const pick = (what) => { atSel = Object.assign({ net: k }, what); atRender(); };

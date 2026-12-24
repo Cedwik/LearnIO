@@ -336,7 +336,7 @@
       const cm = mk('input', 'net-c'); cm.value = nt.c; cm.maxLength = 300; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire du réseau ' + (k + 1));
       cm.addEventListener('change', () => { atSnap(); nt.c = atTxt(cm.value, 300); atCommit(); });
       card.appendChild(cm);
-      const wrap = mk('div', 'net-w'); wrap.appendChild(atNetSvg(b, nt, k, live || null, st)); card.appendChild(wrap);
+      const wrap = mk('div', 'net-w'), svg0 = atNetSvg(b, nt, k, live || null, st); wrap.atSig = atSvgSig(svg0); wrap.appendChild(svg0); card.appendChild(wrap);
       card.addEventListener('click', (ev) => { if (ev.target === card || ev.target === hd) { atSel = { net: k }; atRender(); } });
       B.appendChild(card);
     });
@@ -344,6 +344,28 @@
     add.addEventListener('click', () => { atSnap(); const j = atSel && atSel.net != null ? atSel.net + 1 : b.nets.length; b.nets.splice(j, 0, atNewNet()); atSel = { net: j }; atCommit(); atRender(true); });
     B.appendChild(add);
     B.scrollTop = keepY;
+  }
+  // Visualisation : ce que montre le dessin d'un réseau (classes et textes). Sert à ne redessiner que ce qui change.
+  function atSvgSig(svg) {
+    let s = '';
+    svg.querySelectorAll('*').forEach((e) => { s += (e.getAttribute('class') || '') + '|' + (e.childElementCount ? '' : e.textContent) + ';'; });
+    return s;
+  }
+  // Visualisation en direct : les réseaux restent en place, seul le dessin d'un réseau dont une valeur a changé est remplacé
+  // (avant, tout était reconstruit quatre fois par seconde : un clic pouvait tomber sur un élément déjà remplacé).
+  let atPress = false;
+  $('atBody').addEventListener('pointerdown', () => { atPress = true; }, true);
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { atPress = false; }, true);
+  function atBodyLive(b, live) {
+    const B = $('atBody'), wraps = B.querySelectorAll('.net > .net-w');
+    if (wraps.length !== b.nets.length) { atBodyRender(b, live); return; }
+    if (atPress || (B.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return; // un geste est en cours
+    const st = new Map(); st.edge = 0;
+    b.nets.forEach((nt, k) => {
+      const svg = atNetSvg(b, nt, k, live, st), sig = atSvgSig(svg), w = wraps[k];
+      if (w.atSig === sig) return;
+      w.atSig = sig; w.replaceChildren(svg);
+    });
   }
   // Instructions (à droite) : LAD/FBD → instructions ; SCL → modèles de code à insérer
   function atInstrRender(R, b) {
@@ -503,7 +525,7 @@
     const b = atProj.blocks[atCur];
     if (atView === 'block' && b) {
       const live = atLive(b);
-      if (b.lang === 'SCL') { if (atScl) atScl.paint(live); } else atBodyRender(b, live);
+      if (b.lang === 'SCL') { if (atScl) atScl.paint(live); } else atBodyLive(b, live);
     }
     atStatus();
   }
