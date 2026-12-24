@@ -579,12 +579,12 @@ function build() {
       const head = (n, s, own2) => { const h = copie(node(models.capteurs, n), own2); h.rotation.y = s > 0 ? 0 : Math.PI; add(h, 0, y, off * s); const e = piece('Équerre'); e.rotation.y = h.rotation.y; add(e, 0, y, off * s); return h; };
       const look = api.sensLook ? api.sensLook(p) : p.kind === 'ind' ? 'inductif' : p.kind === 'las' ? 'las' : 'travers';
       if (look === 'visee') {
-        // Détection directe : une tête sur un poteau à côté de la bande, qui vise vers l'amont sur sa portée
-        post(1, y + 0.06); head('Tête laser', 1);
+        // Détection directe : une tête sur un poteau au bord de la bande, sans réflecteur en face. Le faisceau part du
+        // bord de la bande (30 cm de l'axe, comme dans le cœur) et la traverse sur la portée réglée.
+        post(1, y + 0.08); head('Tête optique', 1);
         const bm = new THREE.MeshBasicMaterial({ color: 0x3fc1b0, transparent: true, opacity: 0.6 });
-        const beam = new THREE.Mesh(geoBox(1, 0.012, 0.012), bm); beam.geometry = beam.geometry.clone(); beam.geometry.translate(-0.5, 0, 0);
-        beam.scale.x = Math.max(0.1, Math.min(5, (p.reach || 60) / 100));
-        const g = new THREE.Group(); g.position.set(cx, y + 0.005, cz); g.add(beam); tgt.add(g);
+        const len = Math.max(0.1, Math.min(5, (p.reach || 60) / 100));
+        tgt.add(mesh(geoBox(0.012, 0.012, len), bm, cx, y, cz + 0.30 - len / 2));
         live.push({ t: 'opt', io, bm, nf: !!p.nf, tg: tag(p.name, cx, y + 0.16, off, LV[p.lvl] || 0) });
       } else if (look === 'travers' && p.kind !== 'las') {
         for (const s of [-1, 1]) post(s, y + 0.08);

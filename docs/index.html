@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.23.0"></script>
+<script src="theme.js?v=0.23.1"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -29,7 +29,9 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
 .sub{color:var(--mut)}
 .saves{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:6px}
-.saves li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.saves li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 6px;border-radius:8px}
+.saves li:nth-child(even),#deskList .row:nth-child(even),#ins .io:nth-child(even),#outs .io:nth-child(even),#mems .io:nth-child(even){background-image:linear-gradient(var(--zebra),var(--zebra))}
+#deskList .row{padding:4px 6px;border-radius:8px}
 .saves .sn{flex:1;min-width:120px;display:flex;flex-direction:column;overflow-wrap:anywhere}
 #saveName{flex:1;min-width:140px}
 .sp{flex:1 1 10px}
@@ -356,7 +358,7 @@ body.at-open{overflow:hidden}
 .at-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
 .at-bar .sp{flex:1}
 .at-title{font-size:15px}
-.at-state{font-size:13px;font-weight:600}.at-state.ok{color:var(--green)}.at-state.todo{color:var(--amber)}
+.at-state{font-size:13px;font-weight:600}.at-state.ok{color:var(--green)}.at-state.todo{color:var(--amber)}.at-state.bad{color:var(--red)}
 .at-bar #atRun[aria-pressed=true]{background:var(--green)}
 .at-bar #atStop[aria-pressed=true]{background:var(--red)}
 #atMon[aria-pressed=true]{border-color:var(--green);color:var(--green);background:var(--okbg)}
@@ -371,7 +373,7 @@ body.at-open{overflow:hidden}
 .at-tree .tb .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .at-tree .tb.add{color:var(--amber);background:transparent}
 .ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:20px;border-radius:4px;font-size:10px;font-weight:700;color:#0c0f12;background:#9aa4b2}
-.ico.ob{background:#8fb3ff}.ico.fc{background:#7fdc9f}.ico.fb{background:#f2b53a}.ico.tag{background:#3a434f;color:var(--txt);font-size:12px}
+.ico.ob{background:#8fb3ff}.ico.fc{background:#7fdc9f}.ico.fb{background:#f2b53a}.ico.tag{background:#3a434f;color:#e8eaed;font-size:12px}
 .at-ed{flex:1;min-width:0;display:flex;flex-direction:column;overflow:auto;padding:10px 14px 30px}
 .at-bhead h2{margin:0 0 2px;font-size:18px;text-transform:none;letter-spacing:0;color:var(--txt)}
 .atelier input,.atelier select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:14px}
@@ -652,6 +654,7 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <label for="sceneText" class="sub">Texte de la scène</label>
 <textarea id="sceneText" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="8000"></textarea>
 <div class="row"><button id="applyText">Appliquer ce texte</button><button id="clearAll" class="danger">Tout effacer</button></div>
+<p class="msg" id="textMsg" role="status"></p>
 </div>
 </div>
 <div class="under" id="under" aria-label="Panneaux sous l'usine">
@@ -891,7 +894,7 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <li>Séquence : <code>16#047E</code> (prêt), puis <code>16#047F</code> (marche). Après un défaut : <code>16#04FE</code> pour acquitter, puis de nouveau prêt et marche.</li>
 <li>Bits utiles du mot d'état : <code>.%X2</code> en fonctionnement, <code>.%X3</code> défaut, <code>.%X6</code> enclenchement bloqué.</li>
 <li>Une <b>cellule</b> ou un <b>capteur inductif</b> détecte à l'endroit exact où il est posé : 1 quand l'avant de la caisse l'atteint, 0 quand l'arrière le quitte. Pour arrêter une caisse bien centrée devant un vérin, posez donc la cellule <b>une demi-caisse après l'axe du vérin</b> (25 cm pour une caisse moyenne). Des caisses de longueurs différentes s'arrêtent un peu décalées, comme sur une vraie ligne : une petite temporisation ou une butée les recentre. Les anciennes usines sont converties toutes seules : leurs capteurs avancent un peu, les caisses sont vues au même moment qu'avant.</li>
-<li>La <b>détection directe</b> est une cellule sans réflecteur, posée à côté de la bande, qui regarde vers l'amont : 1 quand une caisse arrive à moins de sa <b>portée</b> (réglable de 10 à 500 cm). Idéale au bout d'un convoyeur, sans rien mettre sur le passage. Les cellules peuvent aussi ne voir que le <b>métal</b> ou le <b>carton</b>, et qu'une <b>couleur</b> (fiche de la pièce).</li>
+<li>La <b>détection directe</b> est une cellule sans réflecteur, fixée au bord de la bande, qui vise en travers : 1 quand une caisse passe devant elle à moins de sa <b>portée</b> (réglable de 10 à 500 cm). 60 cm couvrent toute la largeur de la bande ; avec une portée plus courte, elle ne voit que les caisses assez larges. Rien à poser en face. Les cellules peuvent aussi ne voir que le <b>métal</b> ou le <b>carton</b>, et qu'une <b>couleur</b> (fiche de la pièce).</li>
 <li>Le <b>capteur laser</b> et le <b>potentiomètre</b> donnent un nombre de 0 à 27648, comme une entrée analogique d'automate Siemens.</li>
 <li>Ce variateur est simplifié : il s'inspire du télégramme standard 1 du profil PROFIdrive, sans le reproduire entièrement.</li>
 </ul>
@@ -936,7 +939,7 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <li><b>Table tournante</b> : <code>_TOURNE</code> à 1 la met en position B (un quart de tour dans le sens des aiguilles d'une montre), à 0 en position A ; <code>_M</code> fait tourner sa bande ; <code>_A</code> et <code>_B</code> disent où elle est.</li>
 <li><b>Palettiseur</b> : reçoit 4 caisses ; <code>_PLEINE</code> et <code>_N</code> en entrée, <code>_EVAC</code> évacue la palette (2 s). Palette pleine : les caisses attendent.</li>
 <li><b>Balance</b> : donne le poids de la caisse posée sur elle, en grammes. <b>Lecteur de code</b> : donne le code de la caisse (1, 2 ou 3, écrit sur la caisse), 0 sans caisse.</li>
-<li><b>Arrivées de caisses</b> : cadence, part au hasard et nombre maximal se règlent en Édition, et aussi en pleine simulation sous le pupitre, avec un bouton « Une caisse ». Cochez « Commandée par l'automate » pour qu'une sortie (<code>ARR1</code>…) décide quand les caisses viennent.</li>
+<li><b>Arrivées de caisses</b> : cadence, part au hasard et nombre maximal se règlent en Édition, et aussi en pleine simulation sous le pupitre, avec un bouton « Une caisse ». La cadence est le temps entre deux caisses quand la bande tourne ; si la place est prise, la caisse arrive dès qu'elle se libère. L'usine garde au plus 24 caisses à la fois : au-delà, les arrivées attendent et la ligne d'état le dit. Cochez « Commandée par l'automate » pour qu'une sortie (<code>ARR1</code>…) décide quand les caisses viennent.</li>
 <li>Onglet Ladder, « Modifier en ladder » : quand le schéma est celui qui tourne, contacts passants et bobines à 1 s'allument en vert. En plein écran du programme, le pupitre reste à portée de main.</li>
 </ul>
 <h3>Sécurité et signalisation</h3>
@@ -1040,6 +1043,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.23.0"></script>
+<script src="app.js?v=0.23.1"></script>
 </body>
 </html>

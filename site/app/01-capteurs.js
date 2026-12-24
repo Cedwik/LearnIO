@@ -1,6 +1,6 @@
   // ---------- Genres de capteurs, en données ----------
   // Les capteurs tout ou rien du moteur (cellule « opt », inductif « ind ») acceptent des réglages en données :
-  // portee=… (cm, visée le long de la bande vers l'amont), metal / carton, rouge / vert / bleu, et modele=… (le nom du
+  // portee=… (cm, visée en travers de la bande, depuis son bord), metal / carton, rouge / vert / bleu, et modele=… (le nom du
   // genre ci-dessous, que le moteur garde sans s'en servir). Ajouter un genre de capteur = ajouter une entrée ici :
   // pas besoin de recompiler le moteur.
   //   base : genre du moteur (opt ou ind) ; portee : portée par défaut en cm (absente = faisceau en travers) ;
@@ -8,14 +8,14 @@
   //   nom, court (dans les choix), couleur (catalogue), pref (début du nom), aide (fiche).
   const SENS_TYPES = {
     diffus: { base: 'opt', portee: 60, vue: 'visee', nom: 'Détection directe', court: 'Détection directe', couleur: '#3fc1b0', pref: 'S',
-      aide: 'Cellule sans réflecteur, posée à côté de la bande et qui regarde vers l\'amont : 1 quand une caisse arrive à moins de sa portée. Pratique au bout d\'un convoyeur, sans rien mettre sur le passage.' },
+      aide: 'Cellule sans réflecteur, fixée au bord de la bande : elle vise en travers et passe à 1 quand une caisse passe devant elle, à moins de sa portée. 60 cm couvrent toute la largeur de la bande ; avec une portée courte, elle ne voit que les caisses assez larges.' },
   };
   const SENS_BASE_TXT = { opt: 'optique', ind: 'inductif' };
   // Genre du moteur d'un capteur (opt, ind, las, bal, code, col)
   const sensBase = (k) => (SENS_TYPES[k] ? SENS_TYPES[k].base : k);
   // Capteur tout ou rien (cellule, inductif, et tous les genres en données)
   const sensTor = (k) => sensBase(k) === 'opt' || sensBase(k) === 'ind';
-  // Dessin : travers (cellule et réflecteur), inductif, visee (le long de la bande)
+  // Dessin : travers (cellule et réflecteur), inductif, visee (détection directe : en travers, depuis le bord, sur sa portée)
   const sensLook = (p) => (p.reach ? 'visee' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].vue : sensBase(p.kind) === 'ind' ? 'inductif' : 'travers');
   // Lecture des options d'une ligne « sens » (après le genre et le nom). Tout ce qui n'est pas reconnu est ignoré ici :
   // le moteur, lui, refuse la ligne entière et l'explique.

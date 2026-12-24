@@ -35,7 +35,16 @@
       reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
       setInterval(() => { reg.update().catch(() => {}); }, 30 * 60 * 1000);
     }).catch(() => { /* navigateur sans service worker : le site marche comme avant */ });
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (wantReload) { wantReload = false; location.reload(); } });
+    // Première visite : le gardien hors connexion arrive quand la page est déjà chargée. On lui redemande les fichiers
+    // qu'elle a chargés (ils sont encore dans la mémoire du navigateur) pour qu'il les garde : Learn I/O s'ouvre alors
+    // sans internet dès la fois suivante. Une seconde passe prend ce qui était encore en chargement.
+    const keepLoaded = () => performance.getEntriesByType('resource').forEach((r) => {
+      if (r.name.indexOf(location.origin + '/') === 0) fetch(r.name).catch(() => { /* tant pis pour ce fichier */ });
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (wantReload) { wantReload = false; location.reload(); return; }
+      keepLoaded(); setTimeout(keepLoaded, 10000);
+    });
     $('upLater').addEventListener('click', () => { $('upBar').hidden = true; });
   }
   // Installer le site comme une application (Chrome, Edge, Android) : le bouton n'apparaît que si le navigateur le propose.

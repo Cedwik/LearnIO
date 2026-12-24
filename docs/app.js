@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.23.0', BUILD = '24/12/2026 16:26'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.23.1', BUILD = '24/12/2026 18:35'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -184,7 +184,7 @@
   window.addEventListener('storage', (e) => { if (e.key === K_THEME && okTheme(e.newValue) === e.newValue && e.newValue !== theme) setTheme(e.newValue); });
   // ---------- Genres de capteurs, en données ----------
   // Les capteurs tout ou rien du moteur (cellule « opt », inductif « ind ») acceptent des réglages en données :
-  // portee=… (cm, visée le long de la bande vers l'amont), metal / carton, rouge / vert / bleu, et modele=… (le nom du
+  // portee=… (cm, visée en travers de la bande, depuis son bord), metal / carton, rouge / vert / bleu, et modele=… (le nom du
   // genre ci-dessous, que le moteur garde sans s'en servir). Ajouter un genre de capteur = ajouter une entrée ici :
   // pas besoin de recompiler le moteur.
   //   base : genre du moteur (opt ou ind) ; portee : portée par défaut en cm (absente = faisceau en travers) ;
@@ -192,14 +192,14 @@
   //   nom, court (dans les choix), couleur (catalogue), pref (début du nom), aide (fiche).
   const SENS_TYPES = {
     diffus: { base: 'opt', portee: 60, vue: 'visee', nom: 'Détection directe', court: 'Détection directe', couleur: '#3fc1b0', pref: 'S',
-      aide: 'Cellule sans réflecteur, posée à côté de la bande et qui regarde vers l\'amont : 1 quand une caisse arrive à moins de sa portée. Pratique au bout d\'un convoyeur, sans rien mettre sur le passage.' },
+      aide: 'Cellule sans réflecteur, fixée au bord de la bande : elle vise en travers et passe à 1 quand une caisse passe devant elle, à moins de sa portée. 60 cm couvrent toute la largeur de la bande ; avec une portée courte, elle ne voit que les caisses assez larges.' },
   };
   const SENS_BASE_TXT = { opt: 'optique', ind: 'inductif' };
   // Genre du moteur d'un capteur (opt, ind, las, bal, code, col)
   const sensBase = (k) => (SENS_TYPES[k] ? SENS_TYPES[k].base : k);
   // Capteur tout ou rien (cellule, inductif, et tous les genres en données)
   const sensTor = (k) => sensBase(k) === 'opt' || sensBase(k) === 'ind';
-  // Dessin : travers (cellule et réflecteur), inductif, visee (le long de la bande)
+  // Dessin : travers (cellule et réflecteur), inductif, visee (détection directe : en travers, depuis le bord, sur sa portée)
   const sensLook = (p) => (p.reach ? 'visee' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].vue : sensBase(p.kind) === 'ind' ? 'inductif' : 'travers');
   // Lecture des options d'une ligne « sens » (après le genre et le nom). Tout ce qui n'est pas reconnu est ignoré ici :
   // le moteur, lui, refuse la ligne entière et l'explique.
@@ -279,7 +279,7 @@
     return DIM_DEF.map((df, k) => { const [a, b = a] = q[k] || [], [lo, hi] = DIM_LIM[k]; return a >= lo && b <= hi && a <= b ? [a, b] : df.slice(); });
   }
   function toText(sc) {
-    const L = ['learnio-scene 4', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
+    const L = ['learnio-scene 5', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
     for (const p of sc.parts) {
       const at = POSED(p) ? p.t + ' ' + pose(p) : '';
       if (p.t === 'conv') L.push(at + ' ' + p.name + ' long ' + fnum(p.len || 1) + (p.rol ? ' rouleaux' : ''));
@@ -298,13 +298,14 @@
     }
     return L.join('\n') + '\n';
   }
-  // Une scène au format 1 (cases) 2 ou 3 (caisses toutes de 84 cm) est traduite au format 4 par le cœur. Renvoie [ok, texte ou message].
+  // Une scène d'un ancien format (1 : cases ; 2 et 3 : caisses toutes de 84 cm ; 4 : cadence comptée une fois la place libre)
+  // est traduite au format 5 par le cœur. Renvoie [ok, texte ou message].
   function upgradeScene(text) {
     const first = String(text || '').split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#') || '';
-    if (!/^learnio-scene\s+[123]$/.test(first)) return [true, text];
+    if (!/^learnio-scene\s+[1234]$/.test(first)) return [true, text];
     return send(X.scene_v2, text);
   }
-  // Lit un texte au format 4 déjà vérifié par le cœur.
+  // Lit un texte au format 5 déjà vérifié par le cœur.
   function fromText(text) {
     const sc = { w: 12, h: 8, parts: [] };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
@@ -953,12 +954,12 @@
         labels.push({ t: p.name + ' ' + Math.round(v), p: P(ex, ey + 0.5, 2.0), on: v < 27648 });
         return;
       }
-      if (p.t === 'sens' && sensLook(p) === 'visee') { // détection directe : à côté de la bande, elle vise vers l'amont sur sa portée
-        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv, len = (p.reach || 60) / 100, sees = on !== !!p.nf;
+      if (p.t === 'sens' && sensLook(p) === 'visee') { // détection directe : tête au bord de la bande, elle vise en travers sur sa portée
+        // Sur le plan, la bande est dessinée large de 1 m pour 60 cm réels : la portée suit la même échelle (60 cm = toute la largeur)
+        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv, len = Math.min(500, p.reach || 60) / 60, sees = on !== !!p.nf;
         B.push({ k: dk(ex, ey) + 0.3, f: () => {
           seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], '#9aa4b2', 3);
-          seg([ex, ey + 0.5, zb], [ex, ey, zb], '#9aa4b2', 3);
-          ctx.globalAlpha = sees ? 0.95 : 0.5; seg([ex, ey, zb - 0.05], [ex - len, ey, zb - 0.05], sees ? '#4ccb7f' : '#3fc1b0', 2); ctx.globalAlpha = 1;
+          ctx.globalAlpha = sees ? 0.95 : 0.5; seg([ex, ey + 0.5, zb - 0.05], [ex, ey + 0.5 - len, zb - 0.05], sees ? '#4ccb7f' : '#3fc1b0', 2); ctx.globalAlpha = 1;
         } });
         labels.push({ t: p.name, p: P(ex, ey + 0.5, 2.25), on, up: lv });
         return;
@@ -1088,7 +1089,7 @@
       else if (t === 'code' || t === 'col') box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835']));
       else {
         const ex = 0.5, ey = 0.5, zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(sp.lvl || 'bas'));
-        if (SENS_TYPES[t] && SENS_TYPES[t].vue === 'visee') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, zb - 0.05], [ex - (SENS_TYPES[t].portee || 60) / 100, ey, zb - 0.05], bad ? '#ff6b5e' : '#3fc1b0', 2); }
+        if (SENS_TYPES[t] && SENS_TYPES[t].vue === 'visee') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey + 0.5, zb - 0.05], [ex, ey + 0.5 - (SENS_TYPES[t].portee || 60) / 60, zb - 0.05], bad ? '#ff6b5e' : '#3fc1b0', 2); }
         else if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex, ey + s2, 1], [ex, ey + s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey - 0.5, zb], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
         else if (t === 'ind') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey + 0.5, zb], [ex, ey + 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
         else if (t === 'las') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - 2, ey, 1.4], '#ff6b5e', 1.5); }
@@ -1926,7 +1927,9 @@
         if (X.set_source(k, nv.every, nv.rand, nv.max)) { pushUndo(before); p[key] = n; const t = toText(scene); store.set(K_SCENE, t); $('sceneText').value = t; buildSrcPanel(); }
       });
     };
-    row('Cadence', EVERY, String(p.every || 1000), 'every');
+    // Une cadence hors de la liste (scène écrite à la main, ancienne scène traduite) a aussi son bouton
+    const ev = String(p.every || 1000);
+    row('Cadence', EVERY.some((x) => x[0] === ev) ? EVERY : EVERY.concat([[ev, String(Number(ev) / 1000).replace('.', ',') + ' s']]).sort((a, b) => a[0] - b[0]), ev, 'every');
     row('Hasard', RAND, String(p.rand || 0), 'rand');
     row('Maximum', MAXS, String(p.max || 0), 'max');
     if (inEdit) {
@@ -2046,7 +2049,7 @@
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : BELTS.has(p.t) && runIo[p.name] && runIo[p.name].drive ? 'Ce moteur est piloté par un variateur.'
       : BELTS.has(p.t) ? 'Les bandes qui portent le même nom de moteur tournent ensemble. Changez le nom pour leur donner un moteur à part.'
-      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + (p.reach ? '' : 'À 1 quand l\'avant de la caisse l\'atteint, à 0 quand l\'arrière le quitte. Devant un vérin : une demi-caisse après son axe (25 cm pour une moyenne), la caisse est centrée. ') + 'Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
+      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + 'À 1 quand l\'avant de la caisse l\'atteint, à 0 quand l\'arrière le quitte. Devant un vérin : une demi-caisse après son axe (25 cm pour une moyenne), la caisse est centrée. Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;
@@ -2123,8 +2126,12 @@
     edit(() => { scene.parts = scene.parts.filter((p) => !POSED(p)); sel = -1; });
   });
   $('applyText').addEventListener('click', () => {
-    const e = replaceScene($('sceneText').value);
-    edMsg(e || 'Scène chargée depuis le texte.', !!e);
+    // Texte refusé : il reste dans le champ pour être corrigé, et le message s'affiche juste dessous
+    const typed = $('sceneText').value, e = replaceScene(typed), m = $('textMsg');
+    if (e) $('sceneText').value = typed;
+    m.textContent = e ? e + (/[.!?]$/.test(e) ? '' : '.') + ' Rien n\'a changé : corrigez le texte, puis appliquez-le de nouveau.' : 'Scène chargée depuis le texte.';
+    m.className = 'msg' + (e ? ' err' : '');
+    m.scrollIntoView({ block: 'nearest' });
   });
   const mSel = $('model');
   MODELS.forEach(([id, label]) => { const o = mk('option', null, label); o.value = id; mSel.appendChild(o); });
@@ -2148,7 +2155,7 @@
     if (!o || typeof o !== 'object') return null;
     const n = okName(o.nom), s = o.scene, p = o.programme;
     if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > 64000) return null;
-    if (!/^\s*learnio-scene [1234]\b/.test(s)) return null; // format 1 (cases, anciennes créations) ou 2 à 4 (placement libre)
+    if (!/^\s*learnio-scene [12345]\b/.test(s)) return null; // format 1 (cases, anciennes créations) ou 2 à 5 (placement libre)
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
     return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables && typeof o.tables === 'object' && Array.isArray(o.tables.tables) ? cleanWatch(o.tables) : null };
   }
@@ -3395,6 +3402,7 @@
     exoKey = d;
     const items = $('exoGoals').children; let all = d.length > 1;
     for (let k = 0; k < items.length; k++) { const ok = d[k + 1] === '1'; all = all && ok; items[k].className = ok ? 'done' : ''; }
+    exo.ok = all && d[0] !== 'F'; // lu par la ligne d'état et par l'atelier : la réussite s'annonce même onglet fermé
     const m = $('exoMsg');
     if (all) exo.won = true;
     if (d[0] === 'F') { m.textContent = "Un forçage a été utilisé : touchez « Remise à zéro » pour que l'exercice compte."; m.className = 'err'; }
@@ -3841,7 +3849,16 @@
       reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
       setInterval(() => { reg.update().catch(() => {}); }, 30 * 60 * 1000);
     }).catch(() => { /* navigateur sans service worker : le site marche comme avant */ });
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (wantReload) { wantReload = false; location.reload(); } });
+    // Première visite : le gardien hors connexion arrive quand la page est déjà chargée. On lui redemande les fichiers
+    // qu'elle a chargés (ils sont encore dans la mémoire du navigateur) pour qu'il les garde : Learn I/O s'ouvre alors
+    // sans internet dès la fois suivante. Une seconde passe prend ce qui était encore en chargement.
+    const keepLoaded = () => performance.getEntriesByType('resource').forEach((r) => {
+      if (r.name.indexOf(location.origin + '/') === 0) fetch(r.name).catch(() => { /* tant pis pour ce fichier */ });
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (wantReload) { wantReload = false; location.reload(); return; }
+      keepLoaded(); setTimeout(keepLoaded, 10000);
+    });
     $('upLater').addEventListener('click', () => { $('upBar').hidden = true; });
   }
   // Installer le site comme une application (Chrome, Edge, Android) : le bouton n'apparaît que si le navigateur le propose.
@@ -4203,6 +4220,7 @@
 
   // ---------- Boucle d'affichage ----------
   let last = performance.now(), slow = 0, fast = 0, lastErr = null;
+  const MAX_BOXES = (ST.TANKS - ST.BOXES) / ST.BF; // le plus de caisses que le cœur garde à la fois
   // Une erreur pendant une image ne doit jamais arrêter l'affichage : l'image suivante est toujours demandée.
   function frame(now) {
     try { frameBody(now); } catch (e) { /* image suivante */ }
@@ -4227,7 +4245,7 @@
       fast = now;
       if (!$('tab-lad').hidden) { if (!$('ladEdit').hidden) ladLive(st); else renderLadder(); }
       grafLive(); // aussi pour le pupitre, même onglet fermé
-      if (!$('tab-exo').hidden) exoLive();
+      exoLive(); // même onglet fermé : la réussite d'un exercice s'annonce dans la ligne d'état
       if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();
       if (!DET && detChan && now - detSeen < 2500) detSend(st);
@@ -4282,6 +4300,8 @@
       else if (!progOk) { s = "Le programme contient une erreur : voir l'onglet Programme."; c = '#ff6b5e'; }
       else if (paused && run) { s = 'Simulation en pause. « +1 cycle » avance d\'un seul cycle de 10 ms.'; c = '#f2b53a'; }
       else if (!run) { s = forced ? 'Automate en STOP : vous pilotez à la main avec les forçages.' : 'Automate en STOP : toutes les sorties sont à 0. Touchez RUN.'; c = '#f2b53a'; }
+      else if (exo && exo.ok) { s = 'Exercice réussi : tous les objectifs sont atteints.'; c = '#4ccb7f'; }
+      else if (Math.round(st[5]) >= MAX_BOXES) { s = MAX_BOXES + " caisses dans l'usine, c'est le maximum : les arrivées attendent qu'il y ait de la place."; c = '#f2b53a'; }
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
       else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";
       if (DET && performance.now() - detRemote.at > 2000) { s = "Pas de nouvelles de la fenêtre principale de Learn I/O : est-elle fermée ou réduite ?"; c = '#f2b53a'; }
@@ -5441,12 +5461,23 @@
     if (atLoadedKey !== loadedSrc) { atLoadedKey = loadedSrc; atLoadedBuilt = loadedSrc ? atBuild(atParse(loadedSrc)).text : ''; }
     return atLoadedBuilt;
   }
+  // Barre d'erreur : l'erreur de vérification d'abord, sinon l'arrêt de l'automate pendant la marche
+  let atRunErr = '';
+  function atErrPaint() {
+    const e = $('atErrBar'); if (!e) return;
+    e.textContent = atErr ? '✕ ' + atErrText(atErr.msg, atErr.where) : atRunErr ? '✕ Arrêt pendant la marche : ' + atRunErr : '✓ Aucune erreur';
+    e.className = 'at-errbar ' + (atErr || atRunErr ? 'bad' : 'ok');
+  }
   function atStatus() {
     const s = $('atState'); if (!s) return;
+    // L'état vient de l'automate lui-même : après une erreur pendant la marche (division par zéro...), il est en STOP
+    const st = state(), error = st[1] > 0.5;
+    let em = ''; if (error) { X.error_dump(); em = out(); }
+    if (em !== atRunErr) { atRunErr = em; atErrPaint(); if (em) atInfo('L\'automate s\'est arrêté pendant la marche : ' + em, 'err', atErrWhere(em)); }
     const same = progOk && atText === atLoadedText();
-    s.textContent = same ? '● Chargé dans l\'automate' : '● Modifié : à charger';
-    s.className = 'at-state ' + (same ? 'ok' : 'todo');
-    const run = mode === 'sim' && wantRun && progOk;
+    s.textContent = error ? '● Arrêté sur une erreur' : same ? '● Chargé dans l\'automate' : '● Modifié : à charger';
+    s.className = 'at-state ' + (error ? 'bad' : same ? 'ok' : 'todo');
+    const run = mode === 'sim' && st[0] > 0.5;
     $('atRun').setAttribute('aria-pressed', String(run)); $('atStop').setAttribute('aria-pressed', String(!run));
   }
 
@@ -5496,8 +5527,7 @@
     const [ok, msg] = send(X.export_scl, atText);
     atErr = ok ? null : { msg, where: atErrWhere(msg) };
     sclErrLine = atErr && atErr.where && atErr.where.block === atCur && atErr.where.line && atProj.blocks[atCur].lang === 'SCL' ? atErr.where.line : 0;
-    const e = $('atErrBar');
-    if (e) { e.textContent = atErr ? '✕ ' + atErrText(msg, atErr.where) : '✓ Aucune erreur'; e.className = 'at-errbar ' + (atErr ? 'bad' : 'ok'); }
+    atErrPaint();
     if (atScl) atScl.paint(null);
     document.querySelectorAll('#atBody .net').forEach((c, k) => c.classList.toggle('bad', !!(atErr && atErr.where && atErr.where.block === atCur && atErr.where.net === k)));
     document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && String(atErr.where.block) === t.dataset.b)));
@@ -5896,6 +5926,7 @@
     if (src.value !== atSeen && !(ae && $('atelier').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) {
       atSync(false); atRender(true); atInfo('Le programme a changé en dehors de l\'atelier : il a été relu.', 'sub');
     }
+    if (exo && exo.ok && !exo.told) { exo.told = true; atInfo('Exercice réussi : tous les objectifs sont atteints.', 'ok'); }
     if (!atMon) { atStatus(); return; }
     const b = atProj.blocks[atCur];
     if (atView === 'block' && b) {
@@ -5920,13 +5951,13 @@
   }
   $('atOpen').addEventListener('click', atOpenUI);
   $('atOpen2').addEventListener('click', atOpenUI);
-  // Depuis l'onglet Ladder : Main s'ouvre directement en LAD (converti s'il est en SCL)
+  // Depuis l'onglet Ladder : Main s'ouvre toujours en LAD (converti s'il est en SCL, basculé s'il est en FBD)
   $('atOpen3').addEventListener('click', () => {
     atOpenUI();
     const k = atProj.blocks.findIndex((x) => x.kind === 'OB');
     if (k < 0) return;
     atView = 'block'; atCur = k; atSel = null;
-    if (atProj.blocks[k].lang === 'SCL') atSetLang(atProj.blocks[k], 'LAD', null);
+    if (atProj.blocks[k].lang !== 'LAD') atSetLang(atProj.blocks[k], 'LAD', null);
     atRender(true);
   });
   $('atClose').addEventListener('click', atClose);

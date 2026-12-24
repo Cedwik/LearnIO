@@ -99,6 +99,7 @@
 
   // ---------- Boucle d'affichage ----------
   let last = performance.now(), slow = 0, fast = 0, lastErr = null;
+  const MAX_BOXES = (ST.TANKS - ST.BOXES) / ST.BF; // le plus de caisses que le cœur garde à la fois
   // Une erreur pendant une image ne doit jamais arrêter l'affichage : l'image suivante est toujours demandée.
   function frame(now) {
     try { frameBody(now); } catch (e) { /* image suivante */ }
@@ -123,7 +124,7 @@
       fast = now;
       if (!$('tab-lad').hidden) { if (!$('ladEdit').hidden) ladLive(st); else renderLadder(); }
       grafLive(); // aussi pour le pupitre, même onglet fermé
-      if (!$('tab-exo').hidden) exoLive();
+      exoLive(); // même onglet fermé : la réussite d'un exercice s'annonce dans la ligne d'état
       if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();
       if (!DET && detChan && now - detSeen < 2500) detSend(st);
@@ -178,6 +179,8 @@
       else if (!progOk) { s = "Le programme contient une erreur : voir l'onglet Programme."; c = '#ff6b5e'; }
       else if (paused && run) { s = 'Simulation en pause. « +1 cycle » avance d\'un seul cycle de 10 ms.'; c = '#f2b53a'; }
       else if (!run) { s = forced ? 'Automate en STOP : vous pilotez à la main avec les forçages.' : 'Automate en STOP : toutes les sorties sont à 0. Touchez RUN.'; c = '#f2b53a'; }
+      else if (exo && exo.ok) { s = 'Exercice réussi : tous les objectifs sont atteints.'; c = '#4ccb7f'; }
+      else if (Math.round(st[5]) >= MAX_BOXES) { s = MAX_BOXES + " caisses dans l'usine, c'est le maximum : les arrivées attendent qu'il y ait de la place."; c = '#f2b53a'; }
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
       else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";
       if (DET && performance.now() - detRemote.at > 2000) { s = "Pas de nouvelles de la fenêtre principale de Learn I/O : est-elle fermée ou réduite ?"; c = '#f2b53a'; }

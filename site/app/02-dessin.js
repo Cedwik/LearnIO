@@ -415,12 +415,12 @@
         labels.push({ t: p.name + ' ' + Math.round(v), p: P(ex, ey + 0.5, 2.0), on: v < 27648 });
         return;
       }
-      if (p.t === 'sens' && sensLook(p) === 'visee') { // détection directe : à côté de la bande, elle vise vers l'amont sur sa portée
-        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv, len = (p.reach || 60) / 100, sees = on !== !!p.nf;
+      if (p.t === 'sens' && sensLook(p) === 'visee') { // détection directe : tête au bord de la bande, elle vise en travers sur sa portée
+        // Sur le plan, la bande est dessinée large de 1 m pour 60 cm réels : la portée suit la même échelle (60 cm = toute la largeur)
+        const lv = Math.max(0, LEVELS.indexOf(p.lvl || 'bas')), zb = 1.2 + 0.35 * lv, len = Math.min(500, p.reach || 60) / 60, sees = on !== !!p.nf;
         B.push({ k: dk(ex, ey) + 0.3, f: () => {
           seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], '#9aa4b2', 3);
-          seg([ex, ey + 0.5, zb], [ex, ey, zb], '#9aa4b2', 3);
-          ctx.globalAlpha = sees ? 0.95 : 0.5; seg([ex, ey, zb - 0.05], [ex - len, ey, zb - 0.05], sees ? '#4ccb7f' : '#3fc1b0', 2); ctx.globalAlpha = 1;
+          ctx.globalAlpha = sees ? 0.95 : 0.5; seg([ex, ey + 0.5, zb - 0.05], [ex, ey + 0.5 - len, zb - 0.05], sees ? '#4ccb7f' : '#3fc1b0', 2); ctx.globalAlpha = 1;
         } });
         labels.push({ t: p.name, p: P(ex, ey + 0.5, 2.25), on, up: lv });
         return;
@@ -550,7 +550,7 @@
       else if (t === 'code' || t === 'col') box3(cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12, 1.95, 2.15, col(['#2b3a48', '#223040', '#1c2835']));
       else {
         const ex = 0.5, ey = 0.5, zb = 1.2 + 0.35 * Math.max(0, LEVELS.indexOf(sp.lvl || 'bas'));
-        if (SENS_TYPES[t] && SENS_TYPES[t].vue === 'visee') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, zb - 0.05], [ex - (SENS_TYPES[t].portee || 60) / 100, ey, zb - 0.05], bad ? '#ff6b5e' : '#3fc1b0', 2); }
+        if (SENS_TYPES[t] && SENS_TYPES[t].vue === 'visee') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb + 0.1], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey + 0.5, zb - 0.05], [ex, ey + 0.5 - (SENS_TYPES[t].portee || 60) / 60, zb - 0.05], bad ? '#ff6b5e' : '#3fc1b0', 2); }
         else if (t === 'opt') { for (const s2 of [-0.5, 0.5]) seg([ex, ey + s2, 1], [ex, ey + s2, zb + 0.15], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey - 0.5, zb], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#4ccb7f', 2); }
         else if (t === 'ind') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, zb], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey + 0.5, zb], [ex, ey + 0.05, zb], bad ? '#ff6b5e' : '#5aa9ff', 6); }
         else if (t === 'las') { seg([ex, ey + 0.5, 1], [ex, ey + 0.5, 1.5], bad ? '#ff6b5e' : '#9aa4b2', 3); seg([ex, ey, 1.4], [ex - 2, ey, 1.4], '#ff6b5e', 1.5); }

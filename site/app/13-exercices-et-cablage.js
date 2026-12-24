@@ -44,6 +44,7 @@
     exoKey = d;
     const items = $('exoGoals').children; let all = d.length > 1;
     for (let k = 0; k < items.length; k++) { const ok = d[k + 1] === '1'; all = all && ok; items[k].className = ok ? 'done' : ''; }
+    exo.ok = all && d[0] !== 'F'; // lu par la ligne d'état et par l'atelier : la réussite s'annonce même onglet fermé
     const m = $('exoMsg');
     if (all) exo.won = true;
     if (d[0] === 'F') { m.textContent = "Un forçage a été utilisé : touchez « Remise à zéro » pour que l'exercice compte."; m.className = 'err'; }

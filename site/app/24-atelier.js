@@ -66,12 +66,23 @@
     if (atLoadedKey !== loadedSrc) { atLoadedKey = loadedSrc; atLoadedBuilt = loadedSrc ? atBuild(atParse(loadedSrc)).text : ''; }
     return atLoadedBuilt;
   }
+  // Barre d'erreur : l'erreur de vérification d'abord, sinon l'arrêt de l'automate pendant la marche
+  let atRunErr = '';
+  function atErrPaint() {
+    const e = $('atErrBar'); if (!e) return;
+    e.textContent = atErr ? '✕ ' + atErrText(atErr.msg, atErr.where) : atRunErr ? '✕ Arrêt pendant la marche : ' + atRunErr : '✓ Aucune erreur';
+    e.className = 'at-errbar ' + (atErr || atRunErr ? 'bad' : 'ok');
+  }
   function atStatus() {
     const s = $('atState'); if (!s) return;
+    // L'état vient de l'automate lui-même : après une erreur pendant la marche (division par zéro...), il est en STOP
+    const st = state(), error = st[1] > 0.5;
+    let em = ''; if (error) { X.error_dump(); em = out(); }
+    if (em !== atRunErr) { atRunErr = em; atErrPaint(); if (em) atInfo('L\'automate s\'est arrêté pendant la marche : ' + em, 'err', atErrWhere(em)); }
     const same = progOk && atText === atLoadedText();
-    s.textContent = same ? '● Chargé dans l\'automate' : '● Modifié : à charger';
-    s.className = 'at-state ' + (same ? 'ok' : 'todo');
-    const run = mode === 'sim' && wantRun && progOk;
+    s.textContent = error ? '● Arrêté sur une erreur' : same ? '● Chargé dans l\'automate' : '● Modifié : à charger';
+    s.className = 'at-state ' + (error ? 'bad' : same ? 'ok' : 'todo');
+    const run = mode === 'sim' && st[0] > 0.5;
     $('atRun').setAttribute('aria-pressed', String(run)); $('atStop').setAttribute('aria-pressed', String(!run));
   }
 
@@ -121,8 +132,7 @@
     const [ok, msg] = send(X.export_scl, atText);
     atErr = ok ? null : { msg, where: atErrWhere(msg) };
     sclErrLine = atErr && atErr.where && atErr.where.block === atCur && atErr.where.line && atProj.blocks[atCur].lang === 'SCL' ? atErr.where.line : 0;
-    const e = $('atErrBar');
-    if (e) { e.textContent = atErr ? '✕ ' + atErrText(msg, atErr.where) : '✓ Aucune erreur'; e.className = 'at-errbar ' + (atErr ? 'bad' : 'ok'); }
+    atErrPaint();
     if (atScl) atScl.paint(null);
     document.querySelectorAll('#atBody .net').forEach((c, k) => c.classList.toggle('bad', !!(atErr && atErr.where && atErr.where.block === atCur && atErr.where.net === k)));
     document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && String(atErr.where.block) === t.dataset.b)));
@@ -521,6 +531,7 @@
     if (src.value !== atSeen && !(ae && $('atelier').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) {
       atSync(false); atRender(true); atInfo('Le programme a changé en dehors de l\'atelier : il a été relu.', 'sub');
     }
+    if (exo && exo.ok && !exo.told) { exo.told = true; atInfo('Exercice réussi : tous les objectifs sont atteints.', 'ok'); }
     if (!atMon) { atStatus(); return; }
     const b = atProj.blocks[atCur];
     if (atView === 'block' && b) {
@@ -545,13 +556,13 @@
   }
   $('atOpen').addEventListener('click', atOpenUI);
   $('atOpen2').addEventListener('click', atOpenUI);
-  // Depuis l'onglet Ladder : Main s'ouvre directement en LAD (converti s'il est en SCL)
+  // Depuis l'onglet Ladder : Main s'ouvre toujours en LAD (converti s'il est en SCL, basculé s'il est en FBD)
   $('atOpen3').addEventListener('click', () => {
     atOpenUI();
     const k = atProj.blocks.findIndex((x) => x.kind === 'OB');
     if (k < 0) return;
     atView = 'block'; atCur = k; atSel = null;
-    if (atProj.blocks[k].lang === 'SCL') atSetLang(atProj.blocks[k], 'LAD', null);
+    if (atProj.blocks[k].lang !== 'LAD') atSetLang(atProj.blocks[k], 'LAD', null);
     atRender(true);
   });
   $('atClose').addEventListener('click', atClose);

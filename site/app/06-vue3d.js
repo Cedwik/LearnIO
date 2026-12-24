@@ -231,7 +231,9 @@
         if (X.set_source(k, nv.every, nv.rand, nv.max)) { pushUndo(before); p[key] = n; const t = toText(scene); store.set(K_SCENE, t); $('sceneText').value = t; buildSrcPanel(); }
       });
     };
-    row('Cadence', EVERY, String(p.every || 1000), 'every');
+    // Une cadence hors de la liste (scène écrite à la main, ancienne scène traduite) a aussi son bouton
+    const ev = String(p.every || 1000);
+    row('Cadence', EVERY.some((x) => x[0] === ev) ? EVERY : EVERY.concat([[ev, String(Number(ev) / 1000).replace('.', ',') + ' s']]).sort((a, b) => a[0] - b[0]), ev, 'every');
     row('Hasard', RAND, String(p.rand || 0), 'rand');
     row('Maximum', MAXS, String(p.max || 0), 'max');
     if (inEdit) {
@@ -351,7 +353,7 @@
       : p.t === 'vfd' ? 'Piloté par ' + p.name + '_CMD et ' + p.name + '_CONS ; renvoie ' + p.name + '_ETAT et ' + p.name + '_VIT.'
       : BELTS.has(p.t) && runIo[p.name] && runIo[p.name].drive ? 'Ce moteur est piloté par un variateur.'
       : BELTS.has(p.t) ? 'Les bandes qui portent le même nom de moteur tournent ensemble. Changez le nom pour leur donner un moteur à part.'
-      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + (p.reach ? '' : 'À 1 quand l\'avant de la caisse l\'atteint, à 0 quand l\'arrière le quitte. Devant un vérin : une demi-caisse après son axe (25 cm pour une moyenne), la caisse est centrée. ') + 'Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
+      : p.t === 'sens' && p.kind !== 'las' ? (SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].aide + ' ' : '') + 'À 1 quand l\'avant de la caisse l\'atteint, à 0 quand l\'arrière le quitte. Devant un vérin : une demi-caisse après son axe (25 cm pour une moyenne), la caisse est centrée. Hauteur basse : voit toutes les caisses. Moyenne : moyennes et grandes. Haute : grandes seulement.' + (p.mat || p.col ? ' Il ne voit que les caisses de la matière et de la couleur choisies.' : '') : '';
   }
   $('inspName').addEventListener('change', () => {
     const p = scene.parts[sel]; if (!p) return;
@@ -428,8 +430,12 @@
     edit(() => { scene.parts = scene.parts.filter((p) => !POSED(p)); sel = -1; });
   });
   $('applyText').addEventListener('click', () => {
-    const e = replaceScene($('sceneText').value);
-    edMsg(e || 'Scène chargée depuis le texte.', !!e);
+    // Texte refusé : il reste dans le champ pour être corrigé, et le message s'affiche juste dessous
+    const typed = $('sceneText').value, e = replaceScene(typed), m = $('textMsg');
+    if (e) $('sceneText').value = typed;
+    m.textContent = e ? e + (/[.!?]$/.test(e) ? '' : '.') + ' Rien n\'a changé : corrigez le texte, puis appliquez-le de nouveau.' : 'Scène chargée depuis le texte.';
+    m.className = 'msg' + (e ? ' err' : '');
+    m.scrollIntoView({ block: 'nearest' });
   });
   const mSel = $('model');
   MODELS.forEach(([id, label]) => { const o = mk('option', null, label); o.value = id; mSel.appendChild(o); });

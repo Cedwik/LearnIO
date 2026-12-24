@@ -9,8 +9,14 @@
 //!   ils sont posés (avant, ils voyaient les caisses 40 à 50 cm trop tard) ;
 //! - format 4 (`learnio-scene 4`) : les caisses ont leurs vraies dimensions (avant : 84 cm de long pour toutes), et une
 //!   butée arrête l'avant de la caisse (avant : son centre).
+//! - format 5 (`learnio-scene 5`) : la cadence d'une arrivée est le temps réel entre deux caisses (avant : comptée une
+//!   fois la place libre devant l'arrivée, soit 1 s de plus à pleine vitesse), et la détection directe (`portee=`) vise
+//!   en travers de la bande depuis son bord (avant : le long de la bande, vers l'amont).
 //! En lisant une scène 1, 2 ou 3, on déplace les capteurs et les butées (voir `convert_old`) pour que le centre de la
-//! caisse soit au même endroit qu'avant quand elle est vue ou arrêtée.
+//! caisse soit au même endroit qu'avant quand elle est vue ou arrêtée ; en lisant une scène 1 à 4, on ajoute 1 s à la
+//! cadence des arrivées : même rythme qu'avant tant que la bande tourne (sur une ligne qui s'arrête souvent, les
+//! caisses arrivent plus régulièrement qu'avant, donc un peu plus nombreuses), et on recule chaque détection directe
+//! de son ancienne portée, pour qu'elle voie l'avant de la caisse au même endroit.
 //! Le format 1 est traduit en positions : centre de la case, virages et tronçons retrouvés automatiquement.
 //! Tout est vérifié ici avant usage. Le mouvement des caisses est dans `motion.rs`.
 
@@ -611,16 +617,17 @@ impl Layout {
                 continue;
             }
             if version == 0 {
-                if t.len() == 2 && t[0] == "learnio-scene" && matches!(t[1], "1" | "2" | "3" | "4") {
+                if t.len() == 2 && t[0] == "learnio-scene" && matches!(t[1], "1" | "2" | "3" | "4" | "5") {
                     version = match t[1] {
                         "1" => 1,
                         "2" => 2,
                         "3" => 3,
-                        _ => 4,
+                        "4" => 4,
+                        _ => 5,
                     };
                     continue;
                 }
-                return err(line, "la première ligne doit être « learnio-scene 4 » (ou 1, 2, 3 : anciens formats)");
+                return err(line, "la première ligne doit être « learnio-scene 5 » (ou 1 à 4 : anciens formats)");
             }
             let v1 = version == 1;
             if (v1 && t[0] == "grid") || (!v1 && t[0] == "sol") {
@@ -1066,7 +1073,7 @@ impl Layout {
             parts.push((p, line));
         }
         if version == 0 {
-            return Err("Scène vide : la première ligne doit être « learnio-scene 4 » (ou 1, 2, 3 : anciens formats).".to_string());
+            return Err("Scène vide : la première ligne doit être « learnio-scene 5 » (ou 1 à 4 : anciens formats).".to_string());
         }
         let (w, h) = match floor {
             Some(g) => g,
@@ -1598,7 +1605,7 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
         return Err(format!("Trop d'entrées/sorties dans la scène (maximum {}).", MAX_IO));
     }
     lay.v2 = if v1 { to_v2(&lay, &parts, &run_motor, src) } else { src.to_string() };
-    if version < 4 {
+    if version < 5 {
         convert_old(&mut lay, version);
     }
     Ok(lay)
@@ -1621,10 +1628,14 @@ fn parse_dims(v: &str) -> Option<[[u8; 2]; 3]> {
     if n == 3 { Some(d) } else { None }
 }
 
-/// Scène d'un ancien format (1, 2 ou 3) : on déplace les capteurs et les butées le long de la bande, dans les positions
-/// comme dans le texte au format 4, pour que le centre de la caisse soit au même endroit qu'avant quand elle est vue ou
-/// arrêtée. Une pièce trop près d'un bout de bande se déplace moins.
+/// Scène d'un ancien format. Formats 1 à 3 : on déplace les capteurs et les butées le long de la bande, dans les
+/// positions comme dans le texte, pour que le centre de la caisse soit au même endroit qu'avant quand elle est vue ou
+/// arrêtée (une pièce trop près d'un bout de bande se déplace moins). Formats 1 à 4 : 1 s de plus à la cadence des
+/// arrivées, le temps que la caisse précédente mettait à libérer la place. Le texte est réécrit au format 5.
 fn convert_old(lay: &mut Layout, version: u8) {
+    for s in lay.srcs.iter_mut() {
+        s.every = (s.every + 1000).min(60_000);
+    }
     // Demi-longueur des caisses de cette usine (moyenne si elles sont mélangées)
     let first = lay.srcs.first().map(|s| s.size).unwrap_or(1);
     let class = if first <= 2 && lay.srcs.iter().all(|s| s.size == first) { first as usize } else { 1 };
@@ -1632,7 +1643,10 @@ fn convert_old(lay: &mut Layout, version: u8) {
     let (before, before_stops) = (lay.sensors.clone(), lay.stops.clone());
     let shift = |s: &SensDef| -> f32 {
         match s.kind {
-            SensKind::Opt | SensKind::Ind if s.on_mach || s.reach > 0.0 => 0.0,
+            // Détection directe : elle voyait la caisse arriver à moins de sa portée, le long de la bande. Elle vise
+            // maintenant en travers : reculée de cette portée, elle voit l'avant de la caisse au même endroit.
+            SensKind::Opt | SensKind::Ind if s.reach > 0.0 => -s.reach,
+            SensKind::Opt | SensKind::Ind | SensKind::Las if s.on_mach || version >= 4 => 0.0,
             // Format 3 : l'avant d'une caisse de 84 cm ; avant : vue quand son centre arrivait au capteur
             SensKind::Opt | SensKind::Ind => if version == 3 { half - 0.42 } else { half - 0.02 },
             SensKind::Las => if version == 3 { half - 0.42 } else { half + 0.08 },
@@ -1640,6 +1654,7 @@ fn convert_old(lay: &mut Layout, version: u8) {
         }
     };
     let near = |a: &Pose, b: &Pose| (a.x - b.x).abs() < 0.3 && (a.y - b.y).abs() < 0.3 && (a.z - b.z).abs() < 0.3;
+    let moved = version < 4;
     for k in 0..before.len() {
         let s = before[k];
         let mut d = shift(&s);
@@ -1658,7 +1673,7 @@ fn convert_old(lay: &mut Layout, version: u8) {
             d -= 0.02 * d.signum();
         }
     }
-    for k in 0..before_stops.len() {
+    for k in 0..if moved { before_stops.len() } else { 0 } {
         let g = before_stops[k];
         let (x, y) = lay.supports[g.host].p.at(g.at, 0.0);
         let q = Pose { x, y, ..lay.supports[g.host].p };
@@ -1672,14 +1687,18 @@ fn convert_old(lay: &mut Layout, version: u8) {
             d -= 0.02;
         }
     }
+    // En travers, 60 cm couvrent toute la largeur de la bande : la détection directe voit toutes les caisses, comme avant.
+    for s in lay.sensors.iter_mut().filter(|s| s.reach > 0.0) {
+        s.reach = 0.6;
+    }
     let rank: Vec<usize> = lay.io.iter().filter(|d| d.input && matches!(d.kind, "sens" | "las" | "bal" | "code" | "col")).map(|d| d.part).collect();
     let ranks: Vec<usize> = lay.io.iter().filter(|d| d.kind == "stop").map(|d| d.part).collect();
-    lay.v2 = v4_text(lay, &rank, &ranks);
-    // Dernier contrôle : si le nouveau texte était refusé, on garde la scène telle qu'elle était.
+    lay.v2 = v5_text(lay, &rank, &ranks, moved);
+    // Dernier contrôle : si le nouveau texte était refusé, on garde les capteurs et les butées où ils étaient.
     if Layout::parse(&lay.v2).is_err() {
         lay.sensors = before;
         lay.stops = before_stops;
-        lay.v2 = v4_text(lay, &rank, &ranks);
+        lay.v2 = v5_text(lay, &rank, &ranks, moved);
     }
 }
 
@@ -1709,10 +1728,12 @@ fn along(lay: &Layout, from: usize, q: &Pose, d: f32) -> Option<(usize, Pose)> {
     Some((host, Pose { x, y, z: q.z, a: o.ty.atan2(o.tx) }))
 }
 
-/// Réécrit `lay.v2` au format 4, avec la position actuelle des capteurs et des butées
+/// Réécrit `lay.v2` au format 5 : la cadence actuelle de chaque arrivée, la position et la portée actuelles des
+/// détections directes et, si `moved`, la position actuelle des autres capteurs et des butées
 /// (`rank`, `stops` : numéro de pièce de chaque capteur et de chaque butée).
-fn v4_text(lay: &Layout, rank: &[usize], stops: &[usize]) -> String {
+fn v5_text(lay: &Layout, rank: &[usize], stops: &[usize], moved: bool) -> String {
     let mut pi = 0usize;
+    let mut si = 0usize;
     let mut head = false;
     let mut out = String::with_capacity(lay.v2.len() + 64);
     for raw in lay.v2.lines() {
@@ -1721,16 +1742,32 @@ fn v4_text(lay: &Layout, rank: &[usize], stops: &[usize]) -> String {
             out.push_str(raw);
         } else if !head {
             head = true;
-            out.push_str("learnio-scene 4");
+            out.push_str("learnio-scene 5");
         } else if t[0] == "sol" {
             out.push_str(raw);
+        } else if t[0] == "src" {
+            // Les arrivées sont dans l'ordre du texte. « cadence » après « nom » serait un nom, pas le réglage.
+            let mut w: Vec<String> = t.iter().map(|x| x.to_string()).collect();
+            if let Some(d) = lay.srcs.get(si) {
+                match (6..w.len().saturating_sub(1)).find(|&i| w[i] == "cadence" && w[i - 1] != "nom") {
+                    Some(i) => w[i + 1] = d.every.to_string(),
+                    None => {
+                        w.push("cadence".to_string());
+                        w.push(d.every.to_string());
+                    }
+                }
+            }
+            out.push_str(&w.join(" "));
+            si += 1;
+            pi += 1;
         } else {
             match rank.iter().position(|&p| p == pi).and_then(|k| lay.sensors.get(k)) {
-                Some(s) if t[0] == "sens" && t.len() > 5 => {
-                    out.push_str(&format!("sens {} {} {} {} {}", fnum(s.p.x), fnum(s.p.y), t[3], fnum(wrap(s.p.a).to_degrees()), t[5..].join(" ")))
+                Some(s) if t[0] == "sens" && t.len() > 5 && (moved || s.reach > 0.0) => {
+                    let opts: Vec<String> = t[5..].iter().map(|w| if w.starts_with("portee=") { format!("portee={}", (s.reach * 100.0).round()) } else { w.to_string() }).collect();
+                    out.push_str(&format!("sens {} {} {} {} {}", fnum(s.p.x), fnum(s.p.y), t[3], fnum(wrap(s.p.a).to_degrees()), opts.join(" ")))
                 }
                 _ => match stops.iter().position(|&p| p == pi).and_then(|k| lay.stops.get(k)) {
-                    Some(g) if t[0] == "stop" && t.len() > 5 => {
+                    Some(g) if moved && t[0] == "stop" && t.len() > 5 => {
                         let (x, y) = lay.supports[g.host].p.at(g.at, 0.0);
                         out.push_str(&format!("stop {} {} {}", fnum(x), fnum(y), t[3..].join(" ")))
                     }
@@ -1744,7 +1781,7 @@ fn v4_text(lay: &Layout, rank: &[usize], stops: &[usize]) -> String {
     out
 }
 
-/// Réécrit une scène du format 1 au format 2 (puis `convert_old` la passe au format 4) : mêmes pièces, à leur position en mètres.
+/// Réécrit une scène du format 1 au format 2 (puis `convert_old` la passe au format 5) : mêmes pièces, à leur position en mètres.
 fn to_v2(lay: &Layout, parts: &[(P, usize)], run_motor: &[String], src: &str) -> String {
     let lines: Vec<&str> = src.lines().collect();
     let pos = |q: &Pose| format!("{} {} {} {}", fnum(q.x), fnum(q.y), fnum(q.z), fnum(wrap(q.a).to_degrees().round()));

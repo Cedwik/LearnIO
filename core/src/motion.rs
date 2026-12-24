@@ -17,6 +17,8 @@ pub enum BoxState {
 
 /// Place gardée entre deux caisses qui attendent l'une derrière l'autre, en mètres
 const QUEUE_GAP: f32 = 0.16;
+/// Demi-largeur de la bande (m) : la tête d'une cellule à détection directe est à ce bord.
+const BELT_HALF: f32 = 0.30;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Crate {
@@ -228,19 +230,19 @@ impl Sim {
     /// Mesure du capteur laser n° `k` : distance jusqu'à la caisse la plus proche en amont,
     /// de 0 (au contact) à 27648 (rien à moins de 5 mètres).
     pub fn laser(&self, lay: &Layout, k: usize) -> i32 {
-        (self.beam(lay, k, false) / LASER_RANGE * ANALOG_MAX as f32).round() as i32
+        (self.beam(lay, k) / LASER_RANGE * ANALOG_MAX as f32).round() as i32
     }
 
-    /// Distance en mètres de la première caisse sur le faisceau du capteur `k`, qui vise le long de sa bande
-    /// vers l'amont (LASER_RANGE si rien). Avec `filtered`, seules comptent les caisses que ce capteur sait voir.
-    fn beam(&self, lay: &Layout, k: usize, filtered: bool) -> f32 {
+    /// Distance en mètres de la première caisse sur le faisceau du laser `k`, qui vise le long de sa bande
+    /// vers l'amont (LASER_RANGE si rien).
+    fn beam(&self, lay: &Layout, k: usize) -> f32 {
         let s = lay.sensors[k];
         let (dx, dy) = s.p.u();
         let mut best = LASER_RANGE;
         let h = self.deck_of(lay, s.host).0;
         for b in self.boxes.iter() {
             // Le faisceau passe à la hauteur de sa bande : les caisses d'un autre étage ne le coupent pas.
-            if b.state != BoxState::On || (b.z - h).abs() > 0.5 || (filtered && !Self::sees(&s, b)) {
+            if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
                 continue;
             }
             let (rx, ry) = (s.p.x - b.x, s.p.y - b.y);
@@ -293,11 +295,21 @@ impl Sim {
     /// État du capteur tout ou rien n° `k` (avant inversion éventuelle).
     pub fn sensor(&self, lay: &Layout, k: usize) -> bool {
         let s = lay.sensors[k];
-        // Visée le long de la bande (réglage « portée ») : une caisse vue à moins de cette distance
-        if s.reach > 0.0 {
-            return self.beam(lay, k, true) < s.reach;
-        }
         let h = self.deck_of(lay, s.host).0;
+        // Détection directe (réglage « portée ») : la tête est au bord de la bande, à droite, et vise en travers.
+        // Elle voit la caisse qui passe devant elle si sa face est à moins de la portée : 60 cm couvrent toute la
+        // largeur de la bande, une portée courte ne voit que les caisses assez larges.
+        if s.reach > 0.0 {
+            let (dx, dy) = s.p.u();
+            return self.boxes.iter().any(|b| {
+                if b.state != BoxState::On || !Self::sees(&s, b) || (b.z - h).abs() > 0.5 {
+                    return false;
+                }
+                let (a, l) = s.p.local(b.x, b.y);
+                let hl = b.half(-dy, dx);
+                a.abs() < b.half(dx, dy) && l - hl < BELT_HALF && BELT_HALF - (l + hl) <= s.reach + 1e-4
+            });
+        }
         self.boxes.iter().any(|b| {
             // Un capteur monté plus haut ne voit que les caisses assez grandes pour l'atteindre.
             if b.state != BoxState::On || !Self::sees(&s, b) {
@@ -353,7 +365,11 @@ impl Sim {
     /// Avance la scène de `dt` secondes.
     /// `motors` : la vitesse de chaque tronçon (de 0 à 1), `push` : par vérin, `stops` : par butée.
     pub fn step(&mut self, lay: &Layout, dt: f32, motors: &[f32], push: &[bool], stops: &[bool]) {
-        // Vérins
+        // Vérins (position d'avant gardée : une tige arrêtée par un obstacle n'avance pas)
+        let mut rods_was = [0.0f32; MAX_PUSH];
+        for (w, r) in rods_was.iter_mut().zip(self.rods.iter()) {
+            *w = *r;
+        }
         for (k, r) in self.rods.iter_mut().enumerate() {
             let dir = if push.get(k).copied().unwrap_or(false) { 1.0 } else { -1.0 };
             *r = (*r + dir * dt / ROD_TIME).clamp(0.0, 1.0);
@@ -633,24 +649,50 @@ impl Sim {
         }
         // Les vérins poussent les caisses devant eux.
         for (k, c) in lay.pushers.iter().enumerate() {
-            let p = self.rods[k] * ROD_STROKE;
+            let mut p = self.rods[k] * ROD_STROKE;
             if p <= 0.02 {
                 continue;
             }
             let (dx, dy) = c.u();
             let front = c.at(0.5, 0.0);
             let h = c.deck();
-            for b in self.boxes.iter_mut() {
-                // Un vérin ne touche que les caisses à sa hauteur.
-                if b.state != BoxState::On || (b.z - h).abs() > 0.5 {
+            // Vue du vérin : le long de la tige, en travers, demi-longueur, demi-largeur
+            let geo = |b: &Crate| {
+                let (rx, ry) = (b.x - front.0, b.y - front.1);
+                (rx * dx + ry * dy, -rx * dy + ry * dx, b.half(dx, dy), b.half(-dy, dx))
+            };
+            // Un vérin ne touche que les caisses à sa hauteur.
+            let level = |b: &Crate| b.state == BoxState::On && (b.z - h).abs() <= 0.5;
+            // Une caisse poussée ne passe pas à travers une autre : `room` est la place libre devant chacune.
+            let mut room = [f32::MAX; MAX_BOXES];
+            let mut lim = p;
+            for (i, b) in self.boxes.iter().enumerate().take(MAX_BOXES) {
+                let (a, l, ha, hl) = geo(b);
+                if !level(b) || l.abs() >= 0.33 + hl || a <= -0.1 || a >= p + 0.03 + ha {
                     continue;
                 }
-                let (rx, ry) = (b.x - front.0, b.y - front.1);
-                let a = rx * dx + ry * dy;
-                let l = -rx * dy + ry * dx;
-                let reach = p + 0.03 + b.half(dx, dy);
-                if l.abs() < 0.33 + b.half(-dy, dx) && a > -0.1 && a < reach {
-                    let m = reach - a;
+                for (j, o) in self.boxes.iter().enumerate() {
+                    let (oa, ol, oha, ohl) = geo(o);
+                    // Devant elle, sur son passage, et pas déjà mêlée à elle
+                    if j != i && level(o) && (ol - l).abs() < hl + ohl - 0.02 && oa - oha >= a + ha - 0.02 {
+                        room[i] = room[i].min((oa - oha - a - ha).max(0.0));
+                    }
+                }
+                if room[i] < p + 0.03 + ha - a {
+                    lim = lim.min(a + room[i] - ha - 0.03);
+                }
+            }
+            // La tige s'arrête contre l'obstacle (le capteur « sorti » ne vient pas) et repart quand la place se libère.
+            let was = rods_was.get(k).copied().unwrap_or(0.0) * ROD_STROKE;
+            if lim < p && p > was {
+                p = lim.max(was);
+                self.rods[k] = p / ROD_STROKE;
+            }
+            for (i, b) in self.boxes.iter_mut().enumerate() {
+                let (a, l, ha, hl) = geo(b);
+                let reach = p + 0.03 + ha;
+                if level(b) && l.abs() < 0.33 + hl && a > -0.1 && a < reach {
+                    let m = (reach - a).min(room.get(i).copied().unwrap_or(f32::MAX));
                     b.x += dx * m;
                     b.y += dy * m;
                 }
@@ -692,66 +734,77 @@ impl Sim {
                 Some((si, o)) => (self.deck_of(lay, si).1, o.ty.atan2(o.tx)),
                 None => (false, 0.0),
             };
+            // Place libre : la plus grande caisse que cette arrivée peut donner ne doit en toucher aucune autre
+            // (jour de file compris). Une ligne voisine ne gêne pas.
+            let (ml, mw) = match def.size {
+                0..=2 => (BOX_DIMS[def.size as usize][0], BOX_DIMS[def.size as usize][1]),
+                3 => (BOX_DIMS[2][0], BOX_DIMS[2][1]),
+                _ => (def.dims[0][1] as f32 / 100.0, def.dims[1][1] as f32 / 100.0),
+            };
+            let (ux, uy) = def.p.u();
             let free = !self.boxes.iter().any(|b| {
                 let (a, l) = def.p.local(b.x, b.y);
-                b.state == BoxState::On && (b.z - h).abs() < 0.5 && (a - 1.0).abs() < 1.2 && l.abs() < 1.2
+                b.state == BoxState::On
+                    && (b.z - h).abs() < 0.5
+                    && (a - 1.0).abs() < ml / 2.0 + b.half(ux, uy) + QUEUE_GAP
+                    && l.abs() < mw / 2.0 + b.half(-uy, ux) + 0.02
             });
             let manual = self.drop_req[k] && !halt;
             let allowed = !halt && (!def.named || self.src_on.get(k).copied().unwrap_or(false)) && (def.max == 0 || self.src_count[k] < def.max);
-            if ok && free && self.boxes.len() < MAX_BOXES && (allowed || manual) {
+            // La minuterie court depuis la caisse précédente : la cadence réglée est la cadence réelle.
+            // Si la place est prise à l'échéance, la caisse arrive dès qu'elle se libère.
+            if allowed && self.src_timers[k] < self.src_next[k] {
                 self.src_timers[k] += dt;
-                if self.src_timers[k] >= self.src_next[k] || manual {
-                    self.src_timers[k] = 0.0;
-                    self.drop_req[k] = false;
-                    if !manual {
-                        self.src_count[k] = self.src_count[k].saturating_add(1);
-                    }
-                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    let r01 = ((self.rng >> 8) & 0xffff) as f32 / 65_535.0;
-                    self.src_next[k] = (def.every as f32 + def.rand as f32 * r01) / 1000.0;
-                    let mat = match def.kind {
-                        SrcKind::Carton => Mat::Carton,
-                        SrcKind::Metal => Mat::Metal,
-                        SrcKind::Mix => {
-                            self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                            if (self.rng >> 16) & 1 == 1 { Mat::Metal } else { Mat::Carton }
-                        }
-                    };
-                    let size = if def.size == 3 {
-                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                        ((self.rng >> 20) % 3) as u8
-                    } else {
-                        def.size
-                    };
-                    // Dimensions : une des trois tailles, ou sur mesure (chaque cote au hasard entre deux limites, au cm près)
-                    let dims = if size <= 2 {
-                        BOX_DIMS[size as usize]
-                    } else {
-                        let mut d = [0.0f32; 3];
-                        for (j, v) in d.iter_mut().enumerate() {
-                            let (lo, hi) = (def.dims[j][0] as u32, def.dims[j][1] as u32);
-                            let mut cm = lo;
-                            if hi > lo {
-                                self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                                cm += (self.rng >> 12) % (hi - lo + 1);
-                            }
-                            *v = cm as f32 / 100.0;
-                        }
-                        d
-                    };
-                    let size = (dims[2] > CELL_H[1]) as u8 + (dims[2] > CELL_H[2]) as u8;
-                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    let code = 1 + ((self.rng >> 18) % 3) as u8;
-                    let col = if def.colors {
-                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                        1 + ((self.rng >> 17) % 3) as u8
-                    } else {
-                        0
-                    };
-                    self.boxes.push(Crate { x: fx, y: fy, z: h, mat, size, len: dims[0], wid: dims[1], hgt: dims[2], ang, state: BoxState::On, t: 0.0, code, col, vx: 0.0, vy: 0.0 });
-                }
-            } else if !(ok && free) {
+            }
+            if ok && free && self.boxes.len() < MAX_BOXES && (manual || (allowed && self.src_timers[k] >= self.src_next[k])) {
                 self.src_timers[k] = 0.0;
+                self.drop_req[k] = false;
+                if !manual {
+                    self.src_count[k] = self.src_count[k].saturating_add(1);
+                }
+                self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let r01 = ((self.rng >> 8) & 0xffff) as f32 / 65_535.0;
+                self.src_next[k] = (def.every as f32 + def.rand as f32 * r01) / 1000.0;
+                let mat = match def.kind {
+                    SrcKind::Carton => Mat::Carton,
+                    SrcKind::Metal => Mat::Metal,
+                    SrcKind::Mix => {
+                        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        if (self.rng >> 16) & 1 == 1 { Mat::Metal } else { Mat::Carton }
+                    }
+                };
+                let size = if def.size == 3 {
+                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    ((self.rng >> 20) % 3) as u8
+                } else {
+                    def.size
+                };
+                // Dimensions : une des trois tailles, ou sur mesure (chaque cote au hasard entre deux limites, au cm près)
+                let dims = if size <= 2 {
+                    BOX_DIMS[size as usize]
+                } else {
+                    let mut d = [0.0f32; 3];
+                    for (j, v) in d.iter_mut().enumerate() {
+                        let (lo, hi) = (def.dims[j][0] as u32, def.dims[j][1] as u32);
+                        let mut cm = lo;
+                        if hi > lo {
+                            self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                            cm += (self.rng >> 12) % (hi - lo + 1);
+                        }
+                        *v = cm as f32 / 100.0;
+                    }
+                    d
+                };
+                let size = (dims[2] > CELL_H[1]) as u8 + (dims[2] > CELL_H[2]) as u8;
+                self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let code = 1 + ((self.rng >> 18) % 3) as u8;
+                let col = if def.colors {
+                    self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    1 + ((self.rng >> 17) % 3) as u8
+                } else {
+                    0
+                };
+                self.boxes.push(Crate { x: fx, y: fy, z: h, mat, size, len: dims[0], wid: dims[1], hgt: dims[2], ang, state: BoxState::On, t: 0.0, code, col, vx: 0.0, vy: 0.0 });
             }
         }
     }

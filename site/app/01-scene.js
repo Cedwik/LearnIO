@@ -37,7 +37,7 @@
     return DIM_DEF.map((df, k) => { const [a, b = a] = q[k] || [], [lo, hi] = DIM_LIM[k]; return a >= lo && b <= hi && a <= b ? [a, b] : df.slice(); });
   }
   function toText(sc) {
-    const L = ['learnio-scene 4', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
+    const L = ['learnio-scene 5', 'sol ' + fnum(sc.w) + ' ' + fnum(sc.h)];
     for (const p of sc.parts) {
       const at = POSED(p) ? p.t + ' ' + pose(p) : '';
       if (p.t === 'conv') L.push(at + ' ' + p.name + ' long ' + fnum(p.len || 1) + (p.rol ? ' rouleaux' : ''));
@@ -56,13 +56,14 @@
     }
     return L.join('\n') + '\n';
   }
-  // Une scène au format 1 (cases) 2 ou 3 (caisses toutes de 84 cm) est traduite au format 4 par le cœur. Renvoie [ok, texte ou message].
+  // Une scène d'un ancien format (1 : cases ; 2 et 3 : caisses toutes de 84 cm ; 4 : cadence comptée une fois la place libre)
+  // est traduite au format 5 par le cœur. Renvoie [ok, texte ou message].
   function upgradeScene(text) {
     const first = String(text || '').split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#') || '';
-    if (!/^learnio-scene\s+[123]$/.test(first)) return [true, text];
+    if (!/^learnio-scene\s+[1234]$/.test(first)) return [true, text];
     return send(X.scene_v2, text);
   }
-  // Lit un texte au format 4 déjà vérifié par le cœur.
+  // Lit un texte au format 5 déjà vérifié par le cœur.
   function fromText(text) {
     const sc = { w: 12, h: 8, parts: [] };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };

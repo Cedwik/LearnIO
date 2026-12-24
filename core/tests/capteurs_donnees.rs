@@ -38,10 +38,10 @@ fn fronts(w: &mut World, n: &str, s: f32) -> u32 {
 
 const BASE: &str = "learnio-scene 1\ngrid 8 4\nsrc 0 1 E carton max 1\nconv 1 1 E M1\nconv 2 1 E\nconv 3 1 E\nconv 4 1 E\nbin 5 1\n";
 
-/// Usine au format 4 : une bande de 8 m, un capteur D à x = 5 m, des caisses `src`. Renvoie l'avant puis l'arrière
-/// de la caisse au front montant et au front descendant.
-fn fronts_reels(src: &str, opt: &str) -> (f32, f32) {
-    let sc = format!("learnio-scene 4\nsol 12 4\nsrc 0.5 1.5 0 0 {} max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 5 1.5 0 0 {}\n", src, opt);
+/// Usine au format `v` : une bande de 8 m, un capteur D à x = 5 m, des caisses `src`. Renvoie l'avant puis l'arrière
+/// de la caisse au front montant et au front descendant (None si le capteur ne la voit pas).
+fn fronts_vus(v: u8, src: &str, opt: &str) -> (Option<f32>, Option<f32>) {
+    let sc = format!("learnio-scene {}\nsol 12 4\nsrc 0.5 1.5 0 0 {} max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 5 1.5 0 {}\n", v, src, opt);
     let mut w = monde(&sc);
     let (mut av, mut ar, mut p) = (None, None, false);
     for _ in 0..3000 {
@@ -57,6 +57,11 @@ fn fronts_reels(src: &str, opt: &str) -> (f32, f32) {
         }
         p = v;
     }
+    (av, ar)
+}
+
+fn fronts_reels(v: u8, src: &str, opt: &str) -> (f32, f32) {
+    let (av, ar) = fronts_vus(v, src, opt);
     (av.expect("jamais vue"), ar.expect("jamais relâchée"))
 }
 
@@ -64,17 +69,37 @@ fn fronts_reels(src: &str, opt: &str) -> (f32, f32) {
 fn distances_reelles_de_detection() {
     // Cellule : à 1 quand l'avant atteint le faisceau, à 0 quand l'arrière le quitte (3 cm près : un cycle avance de 1,2 cm)
     for src in ["carton petit", "carton", "carton grand", "carton mesure 20x20x15", "metal mesure 80x55x60"] {
-        let (av, ar) = fronts_reels(src, "opt D");
+        let (av, ar) = fronts_reels(5, src, "0 opt D");
         assert!((av - 5.0).abs() < 0.03 && (ar - 5.0).abs() < 0.03, "{} : {} {}", src, av, ar);
-        // Détection directe : l'avant est à la portée réglée
+        // Détection directe, portée de 60 cm (toute la largeur de la bande) : comme la cellule, sans réflecteur en face
+        let (av, ar) = fronts_reels(5, src, "0 opt D portee=60 modele=diffus");
+        assert!((av - 5.0).abs() < 0.03 && (ar - 5.0).abs() < 0.03, "détection directe, {} : {} {}", src, av, ar);
+        // Formats 1 à 4 : elle visait le long de la bande et voyait l'avant arriver à moins de sa portée. Reculée
+        // d'autant, elle voit l'avant au même endroit.
         for cm in [10, 60, 250] {
-            let (av, ar) = fronts_reels(src, &format!("opt D portee={} modele=diffus", cm));
-            assert!((5.0 - av - cm as f32 / 100.0).abs() < 0.03, "{}, portée {} cm : avant vu à {} m", src, cm, 5.0 - av);
-            assert!((ar - 5.0).abs() < 0.03, "portée {} cm : relâchée à {}", cm, ar);
+            let (av, ar) = fronts_reels(4, src, &format!("0 opt D portee={} modele=diffus", cm));
+            assert!((5.0 - av - cm as f32 / 100.0).abs() < 0.03, "{}, ancienne portée {} cm : avant vu à {} m", src, cm, 5.0 - av);
+            assert!((5.0 - ar - cm as f32 / 100.0).abs() < 0.03, "ancienne portée {} cm : relâchée à {}", cm, ar);
         }
     }
+    // La tête est au bord de la bande (30 cm de l'axe) et vise en travers : une portée courte ne voit que les caisses
+    // assez larges. Largeurs : petite 25 cm (face à 17,5 cm de la tête), moyenne 40 (10 cm), grande 50 (5 cm).
+    for (cm, vues) in [(10, [false, true, true]), (15, [false, true, true]), (20, [true, true, true]), (60, [true, true, true])] {
+        for (k, src) in ["carton petit", "carton", "carton grand"].iter().enumerate() {
+            for angle in ["0", "180"] {
+                let vu = fronts_vus(5, src, &format!("{} opt D portee={}", angle, cm)).0.is_some();
+                assert_eq!(vu, vues[k], "portée {} cm, {}, tête tournée de {}°", cm, src, angle);
+            }
+        }
+    }
+    // Elle ne voit pas la caisse d'une ligne voisine, ni devant elle (trop loin) ni dans son dos
+    for y in ["0.5", "2.5"] {
+        let sc = format!("learnio-scene 5\nsol 12 4\nsrc 0.5 1.5 0 0 carton max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nconv 5 {} 0 0 M2 long 8\nsens 5 {} 0 0 opt D portee=60\n", y, y);
+        let mut w = monde(&sc);
+        assert_eq!(fronts(&mut w, "D", 12.0), 0, "ligne voisine à y = {}", y);
+    }
     // Laser : la valeur lue est la distance entre la tête et l'avant de la caisse
-    let sc = "learnio-scene 4\nsol 12 4\nsrc 0.5 1.5 0 0 carton petit max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 7 1.5 0 0 las L\n";
+    let sc = "learnio-scene 5\nsol 12 4\nsrc 0.5 1.5 0 0 carton petit max 1\nconv 5 1.5 0 0 M1 long 8\nbin 9.5 1.5 0 0\nsens 7 1.5 0 0 las L\n";
     let mut w = monde(sc);
     let mut n = 0;
     for _ in 0..600 {
@@ -101,12 +126,16 @@ fn anciennes_scenes_gardent_le_centre_des_caisses() {
         assert!((x(3, src) - 4.58).abs() < 0.04, "{} : {}", src, x(3, src));
     }
     let corps = |v: u8| format!("learnio-scene {}\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens 3 1.5 0 0 opt A nf haut\nsens 4 1.5 0 0 ind B\nstop 5 1.5 0 0 BT\nsens 6 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 8 1.5 0 0 opt R portee=60\n", v);
-    let attendu = |a: &str, b: &str, l: &str| format!("learnio-scene 4\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens {} 1.5 0 0 opt A nf haut\nsens {} 1.5 0 0 ind B\nstop 5.25 1.5 0 0 BT\nsens {} 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 8 1.5 0 0 opt R portee=60\n", a, b, l);
+    let attendu = |a: &str, b: &str, l: &str| format!("learnio-scene 5\n# note\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens {} 1.5 0 0 opt A nf haut\nsens {} 1.5 0 0 ind B\nstop 5.25 1.5 0 0 BT\nsens {} 1.5 0 0 las L\nsens 7 1.5 0 0 bal P\nsens 7.4 1.5 0 0 opt R portee=60\n", a, b, l);
     assert_eq!(Layout::parse(&corps(2)).unwrap().v2, attendu("3.23", "4.23", "6.33"));
     assert_eq!(Layout::parse(&corps(3)).unwrap().v2, attendu("2.83", "3.83", "5.83"));
-    // Le format 4 n'est plus déplacé
-    let v4 = Layout::parse(&corps(2)).unwrap().v2;
-    assert_eq!(Layout::parse(&v4).unwrap().v2, v4);
+    // Format 4 : seule la détection directe recule, de son ancienne portée (elle visait le long de la bande)
+    assert_eq!(Layout::parse(&corps(4)).unwrap().v2, corps(5).replace("sens 8 1.5 0 0 opt R portee=60", "sens 7.4 1.5 0 0 opt R portee=60"));
+    // Le format 5 n'est plus touché
+    assert_eq!(Layout::parse(&corps(5)).unwrap().v2, corps(5));
+    // Une ancienne portée de 2,5 m : reculée de 2,5 m, et 60 cm en travers (toute la largeur de la bande)
+    let l = Layout::parse("learnio-scene 4\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens 8 1.5 0 0 opt R nf portee=250 metal modele=diffus\n").unwrap();
+    assert_eq!(l.v2, "learnio-scene 5\nsol 12 4\nconv 5 1.5 0 0 M1 long 8\nsens 5.5 1.5 0 0 opt R nf portee=60 metal modele=diffus\n");
     // Dans une courbe : il avance le long de l'arc
     let l = Layout::parse("learnio-scene 2\nsol 12 8\ncourbe 2 2 0 0 M1 rayon 2 angle 90\nsens 2 2 0 0 opt A\n").unwrap();
     let s = l.sensors[0].p;

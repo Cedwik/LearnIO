@@ -29,7 +29,7 @@ with sync_playwright() as pw:
         ok(len(set(seen.values()))==3, f"{W}: trois fonds de page différents {sorted(seen.values())}")
         ok(len(set(floor.values()))==3 and sum(floor["folio"])>700 and sum(floor["pupitre"])<200, f"{W}: le sol du plan 2D suit le thème {floor}")
         pg.select_option("#themeSel","folio"); pg.wait_for_timeout(200)
-        ct=pg.inner_text("#cartouche"); ok("12 × 8 m" in ct and "0.23.0" in ct and "Learn I/O" in ct, f"{W}: cartouche rempli")
+        ct=pg.inner_text("#cartouche"); ver=pg.evaluate("document.querySelector('script[src^=\"app.js\"]').src.split('?v=')[1]"); ok("12 × 8 m" in ct and ver in ct and "Learn I/O" in ct, f"{W}: cartouche rempli")
         # mémoire : le thème est là avant même que l'application démarre
         pg.goto(U); early=th(); pg.wait_for_selector("#deskBtns .push"); ok(early=="folio" and pg.input_value("#themeSel")=="folio", f"{W}: thème gardé au rechargement, mis avant le démarrage")
         # autre fenêtre du site : elle suit

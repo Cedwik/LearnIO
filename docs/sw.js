@@ -1,9 +1,9 @@
 // Learn I/O hors connexion : garde une copie des fichiers du site dans ce navigateur.
 // Seuls les fichiers du site lui-même sont gardés ; rien d'autre n'est demandé à internet.
 // Le numéro change à chaque version : l'ancienne copie est alors effacée.
-const VERSION = '0.23.0';
+const VERSION = '0.23.1';
 const CACHE = 'learnio-' + VERSION;
-const BASE = ['./', 'index.html', 'app.js?v=' + VERSION, 'theme.js?v=' + VERSION, 'learnio_core.wasm', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
+const BASE = ['./', 'index.html', 'app.js?v=' + VERSION, 'theme.js?v=' + VERSION, 'learnio_core.wasm?v=' + VERSION, 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)));
