@@ -100,7 +100,7 @@ with sync_playwright() as pw:
         cx,pg=page(); op3(pg); pg.click("#atLoad"); pg.wait_for_timeout(400); pg.click("#atMon"); pg.wait_for_timeout(200); pg.click("#atRun"); pg.wait_for_timeout(900)
         n6=lambda: pg.locator("#atBody .net").nth(6)
         n6().scroll_into_view_if_needed(); n6().locator(".lad-el").first.click(); pg.wait_for_timeout(300)
-        pg.locator("#atProps select").first.select_option("nc"); pg.wait_for_timeout(1400)
+        pg.click("#atProps .at-seg button[data-k=nc]"); pg.wait_for_timeout(1400)
         ok("Modifié" in state(pg) and "Visualisation en pause" in infos(pg) and pg.locator("#atBody .net-svg .on").count()==0 and pg.locator("#atBody circle.lamp").count()==0, T+"5a. modifié sans recharger : plus aucune couleur en direct, et c'est dit")
         pg.click("#atLoad"); pg.wait_for_timeout(1400)
         ok("Chargé" in state(pg) and "Visualisation reprise" in infos(pg) and "on" in (n6().locator(".lad-out").first.get_attribute("class") or "") and n6().locator("circle.lamp.on").count()==1, T+"5b. après « Charger » : la visualisation reprend, sortie et voyant d'accord")

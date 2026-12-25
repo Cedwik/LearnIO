@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.26.0', BUILD = '25/12/2026 14:29'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.27.0', BUILD = '25/12/2026 15:12'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -5527,17 +5527,75 @@
     atSnap(); nt.s = r.s; atSel = Object.assign({ net: atSel.net }, r.sel);
     atCommit(); atRender(true);
   }
-  // Boutons de la porte choisie : celle en cours est enfoncée, toucher une autre la change
-  function atGateBar(bar, cur) {
-    const w = mk('div', 'atf'), seg = mk('div', 'seg at-gates');
-    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Type de porte');
-    AT_GATES.forEach(([k, sym, name]) => {
-      const bt = mk('button', null, sym + ' ' + name); bt.type = 'button'; bt.dataset.gate = k;
-      bt.setAttribute('aria-pressed', String(k === cur)); bt.title = k === cur ? 'Porte actuelle' : 'Changer la porte en ' + sym + ' (' + name + ')';
-      bt.addEventListener('click', () => atGateSet(k)); seg.appendChild(bt);
+  // ---------- Changer directement ce qui est choisi : un toucher, sans supprimer ni refaire ----------
+  // Boutons de choix : celui en cours est enfoncé, toucher un autre change tout de suite. items : [clé, texte, nom complet]
+  function atSegBar(bar, label, items, cur, on) {
+    const w = mk('div', 'atf'), seg = mk('div', 'seg at-seg');
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', label);
+    items.forEach(([k, text, name]) => {
+      const bt = mk('button', null, text); bt.type = 'button'; bt.dataset.k = k;
+      bt.setAttribute('aria-pressed', String(k === cur)); bt.setAttribute('aria-label', name || text);
+      bt.title = (k === cur ? 'Choix actuel : ' : 'Changer en : ') + (name || text);
+      bt.addEventListener('click', () => { if (k !== cur) on(k); }); seg.appendChild(bt);
     });
-    w.appendChild(mk('span', 'sub', 'Porte')); w.appendChild(seg); bar.appendChild(w);
+    w.appendChild(mk('span', 'sub', label)); w.appendChild(seg); bar.appendChild(w);
   }
+  const atGateBar = (bar, cur) => atSegBar(bar, 'Porte', AT_GATES.map(([k, sym, name]) => [k, sym + ' ' + name, 'porte ' + sym + ' (' + name + ')']), cur, atGateSet);
+  // Types d'un contact (ou d'une entrée du logigramme), d'une sortie, d'une comparaison : [clé, texte du bouton, nom complet]
+  const atElemKinds = (lang) => (lang === 'LAD'
+    ? [['no', '┤ ├', 'contact (NO)'], ['nc', '┤/├', 'contact inversé (NF)'], ['p', '┤P├', 'front montant'], ['n', '┤N├', 'front descendant'], ['cmp', 'CMP', 'comparaison'], ['not', 'NOT', 'NOT (inverse ce qui précède)']]
+    : [['no', 'Entrée', 'entrée'], ['nc', 'Inversée', 'entrée inversée'], ['p', 'P', 'front montant'], ['n', 'N', 'front descendant'], ['cmp', 'CMP', 'comparaison'], ['not', 'NOT', 'NOT (inverse ce qui précède)']]);
+  const atOutKinds = (lang) => (lang === 'LAD'
+    ? [['coil', '( )', 'bobine'], ['ncoil', '(/)', 'bobine inversée'], ['set', '(S)', 'mise à 1'], ['reset', '(R)', 'mise à 0']]
+    : [['coil', '=', 'affectation'], ['ncoil', '/=', 'affectation inversée'], ['set', 'S', 'mise à 1'], ['reset', 'R', 'mise à 0']]);
+  const AT_CMP_TXT = { '==': 'égal', '<>': 'différent', '<': 'plus petit', '<=': 'plus petit ou égal', '>': 'plus grand', '>=': 'plus grand ou égal' };
+  // Familles de boîtes qui se changent l'une en l'autre en gardant leurs réglages
+  const AT_FAMS = [['TON', 'TOF', 'TP'], ['CTU', 'CTD'], ['R_TRIG', 'F_TRIG'], ['ADD', 'SUB', 'MUL', 'DIV', 'MOD']];
+  const AT_BOX_TXT = { TON: 'retard à la montée', TOF: 'retard à la retombée', TP: 'impulsion', CTU: 'compteur', CTD: 'décompteur', R_TRIG: 'front montant', F_TRIG: 'front descendant',
+    ADD: 'addition', SUB: 'soustraction', MUL: 'multiplication', DIV: 'division', MOD: 'reste de la division' };
+  const AT_BOX_SYM = { ADD: 'ADD +', SUB: 'SUB -', MUL: 'MUL ×', DIV: 'DIV ÷' };
+  const atFamOf = (f) => AT_FAMS.find((fam) => fam.indexOf(f) >= 0) || null;
+  // Applique un changement à ce qui est choisi dans le bloc ouvert (avec Annuler)
+  function atChange(fn) {
+    const b = atProj.blocks[atCur];
+    if (!b || b.lang === 'SCL' || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
+    atSnap(); fn(b, b.nets[atSel.net]); atCommit(); atRender(true);
+  }
+  function atElemKind(v) {
+    atChange((b, nt) => {
+      const r = atSel.path && atListOf(nt, atSel.path), e = r && r.list[r.idx];
+      if (!e || e.k === 'par' || e.k === v) return;
+      r.list[r.idx] = v === 'cmp' ? { k: 'cmp', op: '==', a: e.v || '', b: '' } : v === 'not' ? { k: 'not' } : { k: v, v: e.v || e.a || '' };
+    });
+  }
+  function atOutKind(v) { atChange((b, nt) => { const o = nt.o[atSel.out]; if (o && o.k !== 'box' && ['coil', 'ncoil', 'set', 'reset'].indexOf(v) >= 0) o.k = v; }); }
+  // L'instance d'une boîte est-elle appelée ailleurs (autre boîte d'un schéma, ou appel écrit en SCL) ?
+  function atInstElsewhere(o, name) {
+    const bare = (x) => String(x || '').replace(/[#"]/g, '').toUpperCase(), N = bare(name);
+    const call = new RegExp('(^|[^A-Z0-9_.])[#"]?' + N.replace(/[^A-Z0-9_]/g, '') + '"?\\s*\\(', 'i');
+    return atProj.blocks.some((x) => (x.lang === 'SCL'
+      ? call.test((x.body || '').replace(/\/\/.*$/gm, ''))
+      : x.nets.some((nt) => nt.o.some((o2) => o2 !== o && o2.k === 'box' && bare(o2.i) === N))));
+  }
+  // Change une boîte en une autre de sa famille. Les réglages restent ; l'instance change de type avec la boîte si elle
+  // n'est appelée nulle part ailleurs, sinon la boîte reçoit une nouvelle instance (l'ancienne reste pour les autres).
+  function atBoxSet(b, o, f) {
+    const fam = o && o.k === 'box' ? atFamOf(o.f) : null;
+    if (!fam || fam.indexOf(f) < 0 || o.f === f) return;
+    const to = AT_BOX[f], name = String(o.i || '').replace(/[#"]/g, '');
+    if (to.inst && name) {
+      const d = (b.kind === 'FB' && b.iface.find((x) => x.s === 'STAT' && x.n.toUpperCase() === name.toUpperCase())) || atProj.tags.find((x) => x.n.toUpperCase() === name.toUpperCase());
+      if (d && d.t !== to.inst) {
+        if (d.t === AT_BOX[o.f].inst && !atInstElsewhere(o, name)) { atInfo('Instance ' + d.n + ' : ' + d.t + ' changée en ' + to.inst + ', comme sa boîte.', 'ok'); d.t = to.inst; }
+        else o.i = atNewInstance(b, to.inst === 'CTU' || to.inst === 'CTD' ? 'C' : to.inst === 'R_TRIG' || to.inst === 'F_TRIG' ? 'FR' : 'T', to.inst);
+      }
+    }
+    // Compteur : l'opérande de remise à zéro (R) et celui de chargement (LD) se remplacent l'un l'autre
+    if (o.f === 'CTU' && f === 'CTD') { if (o.p.R) o.p.LD = o.p.R; delete o.p.R; }
+    else if (o.f === 'CTD' && f === 'CTU') { if (o.p.LD) o.p.R = o.p.LD; delete o.p.LD; }
+    o.f = f;
+  }
+  function atBoxKind(f) { atChange((b, nt) => atBoxSet(b, nt.o[atSel.out], f)); }
 
   // ---------- Barre de propriétés de l'élément choisi ----------
   function atField(label, value, on, opts) {
@@ -5571,22 +5629,23 @@
         else bar.appendChild(mk('span', null, 'Branche parallèle (' + e.br.length + ' branches) · « Branche parallèle » en ajoute une'));
         bar.appendChild(del); return;
       }
-      if (e.k !== 'not') bar.appendChild(atField('Type', e.k, set((v) => { const r = atListOf(nt, atSel.path); r.list[r.idx] = v === 'cmp' ? { k: 'cmp', op: '==', a: e.v || '', b: '' } : v === 'not' ? { k: 'not' } : { k: v, v: e.v || e.a || '' }; }),
-        { choices: [['no', 'Contact (NO)'], ['nc', 'Contact inversé (NF)'], ['p', 'Front montant P'], ['n', 'Front descendant N'], ['cmp', 'Comparaison'], ['not', 'NOT']] }));
+      if (e.k !== 'not') atSegBar(bar, 'Type', atElemKinds(b.lang), e.k, atElemKind);
       if (e.k === 'cmp') {
         bar.appendChild(atField('IN1', e.a, set((v) => { e.a = v; }), { ph: 'MOT1 ou 5' }));
-        bar.appendChild(atField('Comparaison', e.op, set((v) => { e.op = v; }), { choices: AT_CMP.map((c) => [c, c === '==' ? '= (égal)' : c]) }));
+        atSegBar(bar, 'Comparaison', AT_CMP.map((c) => [c, c === '==' ? '=' : c, AT_CMP_TXT[c]]), e.op, set((v) => { e.op = v; }));
         bar.appendChild(atField('IN2', e.b, set((v) => { e.b = v; }), { ph: 'MOT2 ou 5' }));
       } else if (e.k !== 'not') bar.appendChild(atField('Opérande', e.v, set((v) => { e.v = v; }), { ph: 'S1, MARCHE...' }));
       else bar.appendChild(mk('span', null, 'NOT : inverse le résultat logique de ce qui est à sa gauche.'));
     } else if (atSel.out != null) {
       const o = nt.o[atSel.out]; if (!o) return;
       if (o.k !== 'box') {
-        bar.appendChild(atField('Type', o.k, set((v) => { o.k = v; }), { choices: [['coil', b.lang === 'LAD' ? 'Bobine ( )' : 'Affectation ='], ['ncoil', b.lang === 'LAD' ? 'Bobine inversée (/)' : 'Affectation inversée'], ['set', 'Mise à 1 (S)'], ['reset', 'Mise à 0 (R)']] }));
+        atSegBar(bar, 'Type', atOutKinds(b.lang), o.k, atOutKind);
         bar.appendChild(atField('Opérande', o.v, set((v) => { o.v = v; }), { ph: 'M1, MARCHE...' }));
       } else {
         const spec = AT_BOX[o.f];
-        bar.appendChild(mk('strong', null, o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : o.f));
+        const fam = atFamOf(o.f);
+        if (fam) atSegBar(bar, 'Boîte', fam.map((f) => [f, AT_BOX_SYM[f] || f, f + ' (' + AT_BOX_TXT[f] + ')']), o.f, atBoxKind);
+        else bar.appendChild(mk('strong', null, o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : o.f));
         if (spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB')) bar.appendChild(atField('Instance', o.i, set((v) => { o.i = v; }), { ph: 'T1' }));
         const params = o.f === 'CALL' ? atCallParams(o).map((d) => d.n) : spec.ins.concat(spec.outs);
         params.forEach((n2) => bar.appendChild(atField(n2 === 'EXPR' ? 'Calcul' : n2, o.p[n2], set((v) => { if (v) o.p[n2] = v; else delete o.p[n2]; }), { ph: n2 === 'PT' ? 'T#2S' : n2 === 'EXPR' ? '(A + B) * 100 / C' : '', expr: n2 === 'EXPR' })));
@@ -6617,14 +6676,22 @@
       const e = atElemAt(nt, atSel.path); if (!e) return;
       if (e.k === 'par' && b.lang === 'FBD') { atCtxMenu(x, y, 'Porte ' + (e.x ? 'X (OU exclusif)' : '>=1 (OU)') + ' — réseau ' + (k + 1), [], b, gates(e.x ? 'xor' : 'or').concat([del])); return; }
       const ops = e.k === 'cmp' ? atOpNames(e.a).concat(atOpNames(e.b)) : atOpNames(e.v);
-      atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : [['✎ Modifier', focusProps], del]);
+      // Changer directement : un contact en son inverse, un front en l'autre front
+      const other = { no: 'nc', nc: 'no', p: 'n', n: 'p' }[e.k], kn = other ? atElemKinds(b.lang).find((q) => q[0] === other) : null;
+      const chg = kn ? [['⇄ Changer en ' + kn[2], () => atElemKind(other)]] : [];
+      atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : chg.concat([['✎ Modifier', focusProps], del]));
     } else if (atSel.out != null) {
       const o = nt.o[atSel.out]; if (!o) return;
       let ops = [];
       if (o.k === 'box') { if (o.i) ops.push(o.i); Object.keys(o.p || {}).forEach((pk) => atOpNames(o.p[pk]).forEach((n) => { if (ops.indexOf(n) < 0) ops.push(n); })); if (o.q) atOpNames(o.q).forEach((n) => ops.push(n)); }
       else ops = atOpNames(o.v);
       const title = o.k === 'box' ? (o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : 'Boîte ' + o.f) + (o.i ? ' · ' + o.i : '') : (AT_KIND_TXT[o.k] || 'Sortie') + (o.v ? ' · ' + o.v : '');
-      atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, [['✎ Modifier', focusProps], del]);
+      // Changer directement : une sortie en une autre, une boîte en une autre de sa famille (ses réglages restent)
+      const fam = o.k === 'box' ? atFamOf(o.f) : null;
+      const chg = o.k === 'box'
+        ? (fam || []).filter((f) => f !== o.f).map((f) => ['⇄ Changer en ' + f + ' (' + AT_BOX_TXT[f] + ')', () => atBoxKind(f)])
+        : atOutKinds(b.lang).filter((q) => q[0] !== o.k).map((q) => ['⇄ Changer en ' + q[2], () => atOutKind(q[0])]);
+      atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, chg.concat([['✎ Modifier', focusProps], del]));
     } else {
       atCtxMenu(x, y, 'Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : ''), [], b, [
         ['＋ Ajouter un réseau après', () => { if (atNetsFull(b)) return; atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],

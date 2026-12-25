@@ -117,6 +117,7 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 ### Interface
 - Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.
 - Tout changement d'un format enregistré (scène, ladder, GRAFCET) doit relire les anciennes données sans perte.
+- **Le moins de gestes possible** : programmer et modifier doit rester le plus simple possible. Ce qui est choisi se change directement, d'un toucher, sans le supprimer pour le refaire et en gardant ses réglages (contact, sortie, comparaison, boîte d'une même famille, porte du logigramme). Un choix entre quelques valeurs est une rangée de boutons (`atSegBar`), pas une liste déroulante. Avant d'ajouter une fonction à l'atelier ou au GRAFCET, compter les gestes qu'elle demande et chercher à en retirer.
 - **Le schéma est le programme** : ce qui est dessiné (LAD, FBD, GRAFCET, onglet Ladder) doit être ce que l'automate exécute, et rien n'est jamais coupé ou converti sans le dire. Le texte produit par un schéma porte un numéro (`// @learnio LAD v2`, constante `AT_GEN` de `site/app/21-atelier-modele.js`) : l'augmenter à chaque changement de ce texte, sinon les programmes enregistrés avant seraient pris pour des textes retouchés à la main.
 
 ### À chaque nouvelle version

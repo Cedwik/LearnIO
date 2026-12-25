@@ -73,7 +73,7 @@ with sync_playwright() as pw:
         pg.click("#atUndo"); pg.wait_for_timeout(300); ok(pg.evaluate(GEO,6)["neg"]==3, f"{W}: Annuler remet le NOT")
         # une entrée et une sortie se choisissent toujours
         net.locator(".fbd-leaf").nth(1).click(); pg.wait_for_timeout(150); ok(pg.locator("#atProps input").first.input_value()=="S2", f"{W}: une entrée se choisit")
-        net.locator(".fbd-out").first.click(); pg.wait_for_timeout(150); ok(pg.locator("#atProps select").first.input_value()=="ncoil", f"{W}: une sortie se choisit")
+        net.locator(".fbd-out").first.click(); pg.wait_for_timeout(150); ok(pg.locator("#atProps .at-seg button[aria-pressed=true]").first.get_attribute("data-k")=="ncoil", f"{W}: une sortie se choisit")
         # le CONT n'a pas bougé
         pg.locator(".at-bhead select").first.select_option("LAD"); pg.wait_for_timeout(600)
         ok(pg.locator("#atBody .lad-el").count()>0 and pg.locator("#atBody .fbd-box").count()==0, f"{W}: le même bloc repasse en CONT")

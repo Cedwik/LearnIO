@@ -175,14 +175,22 @@
       const e = atElemAt(nt, atSel.path); if (!e) return;
       if (e.k === 'par' && b.lang === 'FBD') { atCtxMenu(x, y, 'Porte ' + (e.x ? 'X (OU exclusif)' : '>=1 (OU)') + ' — réseau ' + (k + 1), [], b, gates(e.x ? 'xor' : 'or').concat([del])); return; }
       const ops = e.k === 'cmp' ? atOpNames(e.a).concat(atOpNames(e.b)) : atOpNames(e.v);
-      atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : [['✎ Modifier', focusProps], del]);
+      // Changer directement : un contact en son inverse, un front en l'autre front
+      const other = { no: 'nc', nc: 'no', p: 'n', n: 'p' }[e.k], kn = other ? atElemKinds(b.lang).find((q) => q[0] === other) : null;
+      const chg = kn ? [['⇄ Changer en ' + kn[2], () => atElemKind(other)]] : [];
+      atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : chg.concat([['✎ Modifier', focusProps], del]));
     } else if (atSel.out != null) {
       const o = nt.o[atSel.out]; if (!o) return;
       let ops = [];
       if (o.k === 'box') { if (o.i) ops.push(o.i); Object.keys(o.p || {}).forEach((pk) => atOpNames(o.p[pk]).forEach((n) => { if (ops.indexOf(n) < 0) ops.push(n); })); if (o.q) atOpNames(o.q).forEach((n) => ops.push(n)); }
       else ops = atOpNames(o.v);
       const title = o.k === 'box' ? (o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : 'Boîte ' + o.f) + (o.i ? ' · ' + o.i : '') : (AT_KIND_TXT[o.k] || 'Sortie') + (o.v ? ' · ' + o.v : '');
-      atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, [['✎ Modifier', focusProps], del]);
+      // Changer directement : une sortie en une autre, une boîte en une autre de sa famille (ses réglages restent)
+      const fam = o.k === 'box' ? atFamOf(o.f) : null;
+      const chg = o.k === 'box'
+        ? (fam || []).filter((f) => f !== o.f).map((f) => ['⇄ Changer en ' + f + ' (' + AT_BOX_TXT[f] + ')', () => atBoxKind(f)])
+        : atOutKinds(b.lang).filter((q) => q[0] !== o.k).map((q) => ['⇄ Changer en ' + q[2], () => atOutKind(q[0])]);
+      atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, chg.concat([['✎ Modifier', focusProps], del]));
     } else {
       atCtxMenu(x, y, 'Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : ''), [], b, [
         ['＋ Ajouter un réseau après', () => { if (atNetsFull(b)) return; atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],

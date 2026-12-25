@@ -36,16 +36,16 @@ with sync_playwright() as pw:
         titles=lambda k=0: pg.evaluate("(k)=>[...document.querySelectorAll('#atBody .net')[k].querySelectorAll('.fbd-box')].map(g=>[+g.querySelector('rect.box').getAttribute('x'),g.querySelector('text.op').textContent]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])", k)
         def box(title, k=0, n=0, ev="click"):
             pg.evaluate("([k,t,n,ev])=>{const g=[...document.querySelectorAll('#atBody .net')[k].querySelectorAll('.fbd-box')].filter(g=>g.querySelector('text.op').textContent===t)[n]; g.dispatchEvent(new MouseEvent(ev,{bubbles:true,cancelable:true,clientX:200,clientY:300}));}", [k,title,n,ev]); pg.wait_for_timeout(250)
-        pressed=lambda: pg.evaluate("(()=>{const b=document.querySelector('#atProps .at-gates button[aria-pressed=true]'); return b?b.dataset.gate:null})()")
+        pressed=lambda: pg.evaluate("(()=>{const b=document.querySelector('#atProps .at-seg button[aria-pressed=true]'); return b?b.dataset.k:null})()")
         def gate(kind):
-            pg.click(f"#atProps .at-gates button[data-gate={kind}]"); pg.wait_for_timeout(300)
+            pg.click(f"#atProps .at-seg button[data-k={kind}]"); pg.wait_for_timeout(300)
         selbox=lambda k=0: pg.evaluate("(k)=>[...document.querySelectorAll('#atBody .net')[k].querySelectorAll('.fbd-box.sel')].map(g=>g.querySelector('text.op').textContent)", k)
 
         # ---- 1. une porte & à trois entrées : la choisir, la changer en >=1 puis en X
         setsrc(blk([net([c("A"),c("B"),c("C")])])); op2()
         ok(lang()=="FBD" and titles()==["&"], T+f"1a. départ : une porte & ({titles()})")
         box("&")
-        sz=pg.evaluate("[...document.querySelectorAll('#atProps .at-gates button')].map(b=>{const r=b.getBoundingClientRect(); return [Math.round(r.width),Math.round(r.height),b.textContent]})")
+        sz=pg.evaluate("[...document.querySelectorAll('#atProps .at-seg button')].map(b=>{const r=b.getBoundingClientRect(); return [Math.round(r.width),Math.round(r.height),b.textContent]})")
         ok(pressed()=="and" and selbox()==["&"] and len(sz)==3, T+f"1b. toucher la porte & la choisit : trois boutons, & enfoncé ({sz})")
         ok(all(w>=44 and h>=44 for w,h,_ in sz), T+f"1c. boutons d'au moins 44 px ({[(w,h) for w,h,_ in sz]})")
         gate("or")
@@ -111,7 +111,7 @@ with sync_playwright() as pw:
         before=code()[1:]; t5=titles(1); box(">=1",1); gate("and")
         ok(code()[1:]==before and titles(1)==t5 and "n'a pas été changée" in info1() and "NOT" in info1(), T+"5b. changement refusé, rien n'est modifié : "+info1()[:150])
         box("&",1)
-        ok("ne se change pas directement" in pg.inner_text("#atProps") and pg.locator("#atProps .at-gates").count()==0, T+"5c. porte alimentée par le courant d'avant le groupe : dit, sans boutons")
+        ok("ne se change pas directement" in pg.inner_text("#atProps") and pg.locator("#atProps .at-seg").count()==0, T+"5c. porte alimentée par le courant d'avant le groupe : dit, sans boutons")
         close()
 
         # ---- 6. Suppr sur une porte & enlève la porte et ses entrées, pas le réseau
@@ -144,7 +144,7 @@ with sync_playwright() as pw:
         ok(l8=="FBD" and t8==["X"] and code()==["Y := (A XOR B);"] and "// @learnio FBD v2" in src(), T+f"8c. bloc « LAD » avec une porte X : ouvert en LOG ({l8}, {t8}, {code()})")
         close()
         tab("help"); h=pg.inner_text("#tab-help")
-        ok("OU exclusif" in h and "porte" in h.lower(), T+"aide : le changement de porte et la porte X sont expliqués")
+        ok("OU exclusif" in h and "porte" in h.lower() and "Changer directement" in h, T+"aide : le changement de porte et la porte X sont expliqués")
         vv=[int(x) for x in pg.inner_text("#ver")[1:].split(" ")[0].split(".")]
         ok(vv>=[0,26,0], T+"version affichée (0.26.0 ou plus) : "+pg.inner_text("#ver"))
         ok(not errs, T+f"aucune erreur JavaScript {errs[:2]}"); cx.close()
