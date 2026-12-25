@@ -79,7 +79,7 @@ rustup target add wasm32-unknown-unknown   # une seule fois
 ./build-web.sh                             # lance les tests, compile le cœur, copie le .wasm dans docs/
 ./assemble-site.sh                         # rassemble site/app/*.js dans docs/app.js (suffit si le cœur n'a pas changé)
 python3 -m http.server --directory docs    # puis ouvrir http://localhost:8000
-tests-site/banc/banc.sh                    # banc des systèmes de programmation : dessin, texte produit et exécution comparés
+tests-site/banc/banc.sh                    # banc des systèmes de programmation : dessin, texte produit et exécution comparés (réseaux, portes, conversions, GRAFCET)
 ```
 Une version n'est livrable que si `cargo test` passe entièrement. Tout changement dans l'atelier, le GRAFCET ou le langage : relancer aussi `tests-site/banc/banc.sh` (Python, Playwright et Chrome ; il travaille sur une copie de `docs/`, rien n'est publié).
 

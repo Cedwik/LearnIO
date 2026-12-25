@@ -21,6 +21,7 @@
       return opt.allowTrue && r() < 0.5 ? 'TRUE' : pick(r, opt.bools);
     }
     if (x < 0.60) return genBool(r, d + 1, opt) + ' AND ' + genBool(r, d + 1, opt);
+    if (opt.xor && x < 0.70) return genBool(r, d + 1, opt) + ' XOR ' + genBool(r, d + 1, opt); // seulement pour la conversion en logigramme
     if (x < 0.78) return genBool(r, d + 1, opt) + ' OR ' + genBool(r, d + 1, opt);
     if (x < 0.90) return '(' + genBool(r, d + 1, opt) + ')';
     return 'NOT (' + genBool(r, d + 1, opt) + ')';
@@ -55,9 +56,9 @@
     }
     return L;
   }
-  A.genScl = (seed) => {
+  A.genScl = (seed, xor) => {
     const r = A.rng(seed);
-    const opt = { bools: BI.concat(MEM, LO, ['T1.Q', 'T2.Q', 'T3.Q', 'T4.Q', 'C1.Q', 'C2.Q', 'E1.Q', 'E2.Q']), outs: LO.concat(MEM), allowTrue: true };
+    const opt = { bools: BI.concat(MEM, LO, ['T1.Q', 'T2.Q', 'T3.Q', 'T4.Q', 'C1.Q', 'C2.Q', 'E1.Q', 'E2.Q']), outs: LO.concat(MEM), allowTrue: true, xor: !!xor };
     const used = ['T1', 'T2', 'T3', 'T4', 'C1', 'C2', 'E1', 'E2'].sort(() => r() - 0.5);
     return DECL + genStmts(r, 0, opt, used, 3 + Math.floor(r() * 6)).join('\n') + '\n';
   };
@@ -76,8 +77,8 @@
     return T;
   }
   A.trace = trace;
-  // Convertit le corps SCL du bloc Main en réseaux. Rend { bad } ou { text } (le programme réécrit en LAD)
-  A.convert = (text) => {
+  // Convertit le corps SCL du bloc Main en réseaux. Rend { bad } ou { text } (le programme réécrit en LAD, ou en FBD si lang le dit)
+  A.convert = (text, lang) => {
     const L = window.__L, proj = L.atParse(text), b = proj.blocks.find((x) => x.kind === 'OB');
     if (!b) return { bad: [{ line: 0, why: 'pas de bloc Main' }] };
     if (b.lang !== 'SCL') return { bad: [{ line: 0, why: 'déjà en ' + b.lang }] };
@@ -86,19 +87,21 @@
     proj.tags.forEach((d) => { types[d.n] = d.t; });
     b.iface.forEach((d) => { types[d.n] = d.t; });
     L.proj(proj);
-    const r = L.atSclToNets(b.body, types, proj);
+    const r = L.atSclToNets(b.body, types, proj, { lad: lang !== 'FBD' });
     if (r.bad) return { bad: r.bad };
-    b.lang = 'LAD'; b.nets = r.nets; b.body = '';
+    if (lang !== 'FBD' && r.nets.some((nt) => L.atHasX(nt.s))) return { bad: [{ line: 0, why: 'DÉFAUT : un OU exclusif est passé dans un schéma à contacts' }] };
+    b.lang = lang === 'FBD' ? 'FBD' : 'LAD'; b.nets = r.nets; b.body = '';
     return { text: L.atBuild(proj).text, nets: r.nets };
   };
-  A.caseScl = (seed, cycles, given) => {
+  A.caseScl = (seed, cycles, given, lang) => {
     const out = { seed, findings: [] };
-    const p1 = given || A.genScl(seed); out.p1 = p1;
+    const p1 = given || A.genScl(seed, lang === 'FBD'); out.p1 = p1;
     const l1 = A.load(p1);
     if (!l1.ok) { out.skip = 'origine refusée : ' + l1.msg; return out; }
     const t1 = trace(seed, cycles, NAMES);
-    const cv = A.convert(p1);
+    const cv = A.convert(p1, lang);
     if (cv.bad) { out.bad = cv.bad.map((x) => x.why); return out; }
+    out.xors = (JSON.stringify(cv.nets).match(/"x":1/g) || []).length;
     out.p2 = cv.text;
     const l2 = A.load(cv.text);
     if (!l2.ok) { out.findings.push({ t: 'texte converti refusé', d: l2.msg }); return out; }

@@ -87,7 +87,7 @@
         if (blk.lang !== 'SCL') {
           const rm = /^[ \t]*\/\/\s*@reseaux\s+(.*)$/m.exec(body);
           let nets = null; try { nets = rm ? atCleanNets(JSON.parse(rm[1])) : null; } catch (x) { nets = null; }
-          if (nets) { blk.nets = nets; blk.kept = { body, autoI, ver }; } else blk.lang = 'SCL';
+          if (nets) { blk.nets = nets; blk.kept = { body, autoI, ver }; if (blk.lang === 'LAD' && nets.some((nt) => atHasX(nt.s))) blk.lang = 'FBD'; } else blk.lang = 'SCL';
         }
         if (blk.lang === 'SCL') blk.body = body;
         proj.blocks.push(blk); if (blk.kind === 'OB' && !ob) ob = blk;
@@ -138,6 +138,7 @@
   // ---------- Réseaux (LAD et FBD partagent le même modèle) ----------
   // Réseau : { t: titre, c: commentaire, s: [éléments en série], o: [sorties] }
   // Élément : { k: 'no'|'nc'|'p'|'n'|'not', v } | { k: 'cmp', op, a, b } | { k: 'par', br: [[...], [...]] }
+  // Un groupe 'par' est un OU ; avec x: 1 c'est un OU exclusif (porte X du logigramme, absente du schéma à contacts).
   // Sortie : { k: 'coil'|'ncoil'|'set'|'reset', v } | { k: 'box', f, i (instance), p: { paramètre: valeur }, q (bobine sur Q) }
   const AT_OPND = /^([#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*|%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7]))$/;
   const AT_ADDR = /^%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7])$/;
@@ -215,7 +216,7 @@
     if (!Array.isArray(a) || depth > AT_MAX.depth) return [];
     return a.slice(0, AT_MAX.elems).map((e) => {
       if (!e || typeof e !== 'object') return null;
-      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, AT_MAX.br).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? { k: 'par', br } : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
+      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, AT_MAX.br).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? (e.x ? { k: 'par', x: 1, br } : { k: 'par', br }) : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
       if (e.k === 'cmp') return { k: 'cmp', op: AT_CMP.indexOf(e.op) >= 0 ? e.op : '==', a: atOpnd(e.a), b: atOpnd(e.b) };
       if (['no', 'nc', 'p', 'n'].indexOf(e.k) >= 0) return { k: e.k, v: atOpnd(e.v) };
       if (e.k === 'not') return { k: 'not' };
@@ -246,6 +247,8 @@
   // Règle du LAD de TIA : un NOT inverse le courant qui lui arrive. Dans une branche parallèle, ce courant est celui
   // d'avant le groupe (pin) : les branches d'un groupe qui contient un NOT partent donc toutes de lui.
   const atHasNot = (list) => list.some((e) => e.k === 'not' || (e.k === 'par' && e.br.some(atHasNot)));
+  // Le réseau contient-il un OU exclusif ? (un tel réseau ne se dessine qu'en logigramme)
+  const atHasX = (list) => list.some((e) => e.k === 'par' && (!!e.x || e.br.some(atHasX)));
   const atEdges = (list) => list.reduce((a, e) => a + (e.k === 'p' || e.k === 'n' ? 1 : e.k === 'par' ? e.br.reduce((x, b) => x + atEdges(b), 0) : 0), 0);
   const AT_ONE = /^[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_%][A-Z0-9_]*)?$/;
   function atExprOf(list, ctx, pre, pin) {
@@ -264,10 +267,10 @@
           let p = acc;
           if (!AT_ONE.test(p)) { ctx.tmp = (ctx.tmp || 0) + 1; ctx.tmpMax = Math.max(ctx.tmpMax || 0, ctx.tmp); p = '_P' + ctx.tmp; pre.push(p + ' := ' + acc + ';'); }
           const parts = e.br.map((b) => atExprOf(b, ctx, pre, p));
-          acc = '(' + parts.map((q) => (/ AND /.test(q) ? '(' + q + ')' : q)).join(' OR ') + ')';
+          acc = '(' + parts.map((q) => (/ AND /.test(q) ? '(' + q + ')' : q)).join(e.x ? ' XOR ' : ' OR ') + ')';
           continue;
         }
-        const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(' OR ') + ')';
+        const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(e.x ? ' XOR ' : ' OR ') + ')';
       }
       acc = acc ? acc + ' AND ' + x : x;
     }
@@ -397,7 +400,8 @@
   // ---------- SCL → réseaux (pour passer un bloc SCL en LAD ou FBD) ----------
   // Une instruction devient un réseau. Ce qui n'a pas d'équivalent simple en schéma est refusé, avec la ligne et la raison.
   // types : nom → 'BOOL' | 'INT' | type d'instance (TON, CTU, nom de FB...) ; blocks : FC/FB du projet
-  function atSclToNets(body, types, proj) {
+  // opt.lad : la conversion vise le schéma à contacts, qui n'a pas de OU exclusif
+  function atSclToNets(body, types, proj, opt) {
     const T = [], cmts = []; let i = 0, line = 1; const n = body.length;
     while (i < n) {
       const ch = body[i];
@@ -437,6 +441,7 @@
         if (e.k === 'no') return [{ k: 'nc', v: e.v }];
         if (e.k === 'nc') return [{ k: 'no', v: e.v }];
         if (e.k === 'cmp') return [{ k: 'cmp', op: { '==': '<>', '<>': '==', '<': '>=', '<=': '>', '>': '<=', '>=': '<' }[e.op], a: e.a, b: e.b }];
+        if (e.k === 'par' && e.x) return [{ k: 'par', x: 1, br: [neg(e.br[0])].concat(e.br.slice(1)) }]; // NOT (a XOR b) = (NOT a) XOR b
         if (e.k === 'par') return e.br.map(neg).reduce((a2, b2) => a2.concat(b2), []);
         throw new Fail('front ou NOT impossible à inverser');
       }
@@ -462,10 +467,20 @@
     }
     function una() { if (is('k', 'NOT')) { p++; return neg(una()); } return prim(); }
     function andx() { let s2 = una(); while (is('k', 'AND')) { p++; s2 = s2.concat(una()); } return s2; }
-    function orx() {
+    // Priorités du langage : OR, puis XOR, puis AND
+    function xorx() {
       const br = [andx()];
-      while (is('k', 'OR')) { p++; br.push(andx()); }
-      if (is('k', 'XOR')) throw new Fail('XOR n\'a pas d\'équivalent simple en schéma');
+      while (is('k', 'XOR')) {
+        if (opt && opt.lad) throw new Fail('XOR (OU exclusif) n\'existe pas en schéma à contacts : convertissez ce bloc en FBD (LOG)');
+        p++; br.push(andx());
+      }
+      if (br.length === 1) return br[0];
+      if (br.some((b2) => !b2.length)) throw new Fail('XOR avec TRUE n\'a pas d\'équivalent en schéma');
+      return [{ k: 'par', x: 1, br }];
+    }
+    function orx() {
+      const br = [xorx()];
+      while (is('k', 'OR')) { p++; br.push(xorx()); }
       if (br.length === 1) return br[0];
       if (br.some((b2) => !b2.length)) return [];
       return [{ k: 'par', br }];

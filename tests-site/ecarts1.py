@@ -139,7 +139,8 @@ with sync_playwright() as pw:
         s=pg.evaluate("document.getElementById('src').value"); ok("ouverture : DINT" in s, T+"9i. modèle Citernes : ouverture est un DINT")
         tab("help"); h=pg.inner_text("#tab-help")
         ok("16 bits" in h and "T#1m30s" in h and "repart de zéro" in h and "Pas de boucle" in h, T+"aide : INT 16 bits, durées, Temp et boucles expliqués")
-        ok(pg.inner_text("#ver").startswith("v0.25.0"), T+"version affichée : "+pg.inner_text("#ver"))
+        vv=[int(x) for x in pg.inner_text("#ver")[1:].split(" ")[0].split(".")]
+        ok(vv>=[0,25,0], T+"version affichée (0.25.0 ou plus) : "+pg.inner_text("#ver"))
         ok(not errs, T+f"aucune erreur JavaScript {errs[:2]}"); cx.close()
     b.close()
 print("\nECHECS :",len(fails)); [print(" -",f) for f in fails]

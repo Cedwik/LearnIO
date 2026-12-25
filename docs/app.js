@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.25.0', BUILD = '24/12/2026 23:58'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.26.0', BUILD = '25/12/2026 14:29'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -4420,7 +4420,7 @@
         if (blk.lang !== 'SCL') {
           const rm = /^[ \t]*\/\/\s*@reseaux\s+(.*)$/m.exec(body);
           let nets = null; try { nets = rm ? atCleanNets(JSON.parse(rm[1])) : null; } catch (x) { nets = null; }
-          if (nets) { blk.nets = nets; blk.kept = { body, autoI, ver }; } else blk.lang = 'SCL';
+          if (nets) { blk.nets = nets; blk.kept = { body, autoI, ver }; if (blk.lang === 'LAD' && nets.some((nt) => atHasX(nt.s))) blk.lang = 'FBD'; } else blk.lang = 'SCL';
         }
         if (blk.lang === 'SCL') blk.body = body;
         proj.blocks.push(blk); if (blk.kind === 'OB' && !ob) ob = blk;
@@ -4471,6 +4471,7 @@
   // ---------- Réseaux (LAD et FBD partagent le même modèle) ----------
   // Réseau : { t: titre, c: commentaire, s: [éléments en série], o: [sorties] }
   // Élément : { k: 'no'|'nc'|'p'|'n'|'not', v } | { k: 'cmp', op, a, b } | { k: 'par', br: [[...], [...]] }
+  // Un groupe 'par' est un OU ; avec x: 1 c'est un OU exclusif (porte X du logigramme, absente du schéma à contacts).
   // Sortie : { k: 'coil'|'ncoil'|'set'|'reset', v } | { k: 'box', f, i (instance), p: { paramètre: valeur }, q (bobine sur Q) }
   const AT_OPND = /^([#"]?[A-Z_][A-Z0-9_]{0,31}"?(\.(%X([0-9]|[12][0-9]|3[01])|[A-Z_][A-Z0-9_]{0,31}))*|%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7]))$/;
   const AT_ADDR = /^%[IQM](W[0-9]{1,5}|[0-9]{1,5}\.[0-7])$/;
@@ -4548,7 +4549,7 @@
     if (!Array.isArray(a) || depth > AT_MAX.depth) return [];
     return a.slice(0, AT_MAX.elems).map((e) => {
       if (!e || typeof e !== 'object') return null;
-      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, AT_MAX.br).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? { k: 'par', br } : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
+      if (e.k === 'par') { const br = (Array.isArray(e.br) ? e.br : []).slice(0, AT_MAX.br).map((b) => atCleanElems(b, depth + 1)).filter((b) => b.length); return br.length > 1 ? (e.x ? { k: 'par', x: 1, br } : { k: 'par', br }) : br.length === 1 ? { k: 'grp', s: br[0] } : null; }
       if (e.k === 'cmp') return { k: 'cmp', op: AT_CMP.indexOf(e.op) >= 0 ? e.op : '==', a: atOpnd(e.a), b: atOpnd(e.b) };
       if (['no', 'nc', 'p', 'n'].indexOf(e.k) >= 0) return { k: e.k, v: atOpnd(e.v) };
       if (e.k === 'not') return { k: 'not' };
@@ -4579,6 +4580,8 @@
   // Règle du LAD de TIA : un NOT inverse le courant qui lui arrive. Dans une branche parallèle, ce courant est celui
   // d'avant le groupe (pin) : les branches d'un groupe qui contient un NOT partent donc toutes de lui.
   const atHasNot = (list) => list.some((e) => e.k === 'not' || (e.k === 'par' && e.br.some(atHasNot)));
+  // Le réseau contient-il un OU exclusif ? (un tel réseau ne se dessine qu'en logigramme)
+  const atHasX = (list) => list.some((e) => e.k === 'par' && (!!e.x || e.br.some(atHasX)));
   const atEdges = (list) => list.reduce((a, e) => a + (e.k === 'p' || e.k === 'n' ? 1 : e.k === 'par' ? e.br.reduce((x, b) => x + atEdges(b), 0) : 0), 0);
   const AT_ONE = /^[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_%][A-Z0-9_]*)?$/;
   function atExprOf(list, ctx, pre, pin) {
@@ -4597,10 +4600,10 @@
           let p = acc;
           if (!AT_ONE.test(p)) { ctx.tmp = (ctx.tmp || 0) + 1; ctx.tmpMax = Math.max(ctx.tmpMax || 0, ctx.tmp); p = '_P' + ctx.tmp; pre.push(p + ' := ' + acc + ';'); }
           const parts = e.br.map((b) => atExprOf(b, ctx, pre, p));
-          acc = '(' + parts.map((q) => (/ AND /.test(q) ? '(' + q + ')' : q)).join(' OR ') + ')';
+          acc = '(' + parts.map((q) => (/ AND /.test(q) ? '(' + q + ')' : q)).join(e.x ? ' XOR ' : ' OR ') + ')';
           continue;
         }
-        const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(' OR ') + ')';
+        const parts = e.br.map((b) => atExprOf(b, ctx, pre)); x = '(' + parts.map((p) => (/ AND /.test(p) ? '(' + p + ')' : p)).join(e.x ? ' XOR ' : ' OR ') + ')';
       }
       acc = acc ? acc + ' AND ' + x : x;
     }
@@ -4730,7 +4733,8 @@
   // ---------- SCL → réseaux (pour passer un bloc SCL en LAD ou FBD) ----------
   // Une instruction devient un réseau. Ce qui n'a pas d'équivalent simple en schéma est refusé, avec la ligne et la raison.
   // types : nom → 'BOOL' | 'INT' | type d'instance (TON, CTU, nom de FB...) ; blocks : FC/FB du projet
-  function atSclToNets(body, types, proj) {
+  // opt.lad : la conversion vise le schéma à contacts, qui n'a pas de OU exclusif
+  function atSclToNets(body, types, proj, opt) {
     const T = [], cmts = []; let i = 0, line = 1; const n = body.length;
     while (i < n) {
       const ch = body[i];
@@ -4770,6 +4774,7 @@
         if (e.k === 'no') return [{ k: 'nc', v: e.v }];
         if (e.k === 'nc') return [{ k: 'no', v: e.v }];
         if (e.k === 'cmp') return [{ k: 'cmp', op: { '==': '<>', '<>': '==', '<': '>=', '<=': '>', '>': '<=', '>=': '<' }[e.op], a: e.a, b: e.b }];
+        if (e.k === 'par' && e.x) return [{ k: 'par', x: 1, br: [neg(e.br[0])].concat(e.br.slice(1)) }]; // NOT (a XOR b) = (NOT a) XOR b
         if (e.k === 'par') return e.br.map(neg).reduce((a2, b2) => a2.concat(b2), []);
         throw new Fail('front ou NOT impossible à inverser');
       }
@@ -4795,10 +4800,20 @@
     }
     function una() { if (is('k', 'NOT')) { p++; return neg(una()); } return prim(); }
     function andx() { let s2 = una(); while (is('k', 'AND')) { p++; s2 = s2.concat(una()); } return s2; }
-    function orx() {
+    // Priorités du langage : OR, puis XOR, puis AND
+    function xorx() {
       const br = [andx()];
-      while (is('k', 'OR')) { p++; br.push(andx()); }
-      if (is('k', 'XOR')) throw new Fail('XOR n\'a pas d\'équivalent simple en schéma');
+      while (is('k', 'XOR')) {
+        if (opt && opt.lad) throw new Fail('XOR (OU exclusif) n\'existe pas en schéma à contacts : convertissez ce bloc en FBD (LOG)');
+        p++; br.push(andx());
+      }
+      if (br.length === 1) return br[0];
+      if (br.some((b2) => !b2.length)) throw new Fail('XOR avec TRUE n\'a pas d\'équivalent en schéma');
+      return [{ k: 'par', x: 1, br }];
+    }
+    function orx() {
+      const br = [xorx()];
+      while (is('k', 'OR')) { p++; br.push(xorx()); }
       if (br.length === 1) return br[0];
       if (br.some((b2) => !b2.length)) return [];
       return [{ k: 'par', br }];
@@ -4968,7 +4983,9 @@
     return e;
   }
   const LCW = 104, LRH = 76, LWY = 40; // largeur d'un élément, hauteur d'une ligne, hauteur du fil dans la ligne
-  let atSel = null; // { net } | { net, path } | { net, out }
+  // { net } | { net, path } | { net, out } | { net, gate: { l, e } } : porte & du logigramme, faite des éléments 0 à e de la
+  // liste de chemin l (gate.pin : porte qui reçoit aussi le courant d'avant un groupe, non modifiable directement)
+  let atSel = null;
   const atSamePath = (a, b) => a && b && a.length === b.length && a.every((x, k) => x === b[k]);
 
   // Liste qui contient l'élément au chemin p, et sa place : [i] = s[i] ; [i, b, j] = s[i].br[b][j]...
@@ -5116,13 +5133,18 @@
   // ---------- Logigramme (FBD) : le même réseau dessiné en boîtes & / >=1, à la façon de STEP 7 et de TIA Portal ----------
   // Tous les fils sont droits : la sortie d'une boîte est à la hauteur de sa dernière entrée, et une boîte qui en
   // alimente une autre se range à la hauteur de la broche où elle arrive. Seul le départ vers plusieurs sorties descend.
-  // Nœud : { t: 'leaf', v, neg, path } | { t: 'and'|'or', ch, neg, path } | { t: 'box', label, ch, labels, path }
+  // Nœud : { t: 'leaf', v, neg, path } | { t: 'and'|'or'|'xor', ch, neg, path } | { t: 'box', label, ch, labels, path }
+  // Une porte & n'est pas un élément du modèle : c'est une suite d'éléments en série. Elle porte gl (chemin de sa liste),
+  // ge (rang de son dernier élément), gr (étendue [de, à] de chacune de ses entrées dans la liste) et gpin (elle contient
+  // le courant d'avant le groupe : on ne peut pas la changer seule).
   // neg : signal inversé à l'arrivée (rond sur la broche qui le reçoit) ; np : le NOT d'où vient ce rond, s'il y en a un
   // pin : le courant qui arrive (nœud déjà construit) ; ec : rang des fronts dans le réseau, dans l'ordre du modèle.
   // Comme dans le texte produit, un NOT inverse le courant qui lui arrive : les branches d'un groupe parallèle qui
   // contient un NOT partent donc du courant d'avant le groupe, redessiné devant chacune d'elles.
   function atFnode(list, path, pin, ec) {
     let acc = pin || null;
+    const pinned = !!pin;
+    if (pin) pin.gpin = true;
     list.forEach((e, i) => {
       const me = path.concat([i]);
       if (e.k === 'not') { if (acc) acc = Object.assign({}, acc, { neg: !acc.neg, np: me, path: acc.path || me }); else acc = { t: 'leaf', v: 'TRUE', neg: true, path: me }; return; }
@@ -5131,12 +5153,13 @@
       else if (e.k === 'p' || e.k === 'n') n = { t: 'box', label: e.k.toUpperCase(), ch: [{ t: 'leaf', v: e.v, path: me }], labels: [''], path: me, ei: ++ec.n };
       else if (e.k === 'cmp') n = { t: 'box', label: e.op === '==' ? 'CMP ==' : 'CMP ' + e.op, ch: [{ t: 'leaf', v: e.a, path: me }, { t: 'leaf', v: e.b, path: me }], labels: ['IN1', 'IN2'], path: me };
       else if (e.k === 'par') {
-        if (acc && e.br.some(atHasNot)) { const p0 = JSON.stringify(acc); acc = { t: 'or', ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]), JSON.parse(p0), ec)), path: me }; return; }
-        n = { t: 'or', ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]), null, ec)), path: me };
+        const t = e.x ? 'xor' : 'or';
+        if (acc && e.br.some(atHasNot)) { const p0 = JSON.stringify(acc); acc = { t, ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]), JSON.parse(p0), ec)), path: me }; return; }
+        n = { t, ch: e.br.map((b, bi) => atFnode(b, me.concat([bi]), null, ec)), path: me };
       }
       if (!acc) acc = n;
-      else if (acc.t === 'and' && !acc.neg) acc.ch.push(n);
-      else acc = { t: 'and', ch: [acc, n] };
+      else if (acc.t === 'and' && !acc.neg) { acc.ch.push(n); if (!acc.gpin) { acc.ge = i; acc.gr.push([i, i]); } }
+      else acc = { t: 'and', ch: [acc, n], gl: path, ge: i, gr: [[0, i - 1], [i, i]], gpin: pinned };
     });
     return acc || { t: 'leaf', v: 'TRUE', neg: false, path: null };
   }
@@ -5163,7 +5186,7 @@
     else if (n.t === 'box') {
       if (n.label === 'P' || n.label === 'N') { atFval(n.ch[0], live, st); v = !!live.edge(st.base + n.ei); }
       else { const a = live.val(n.ch[0].v), b = live.val(n.ch[1].v), op = n.label.slice(4); v = a == null || b == null ? null : { '==': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op]; }
-    } else { const vs = n.ch.map((c) => atFval(c, live, st)); v = n.t === 'and' ? vs.every((x) => x) : vs.some((x) => x); }
+    } else { const vs = n.ch.map((c) => atFval(c, live, st)); v = n.t === 'and' ? vs.every((x) => x) : n.t === 'xor' ? vs.filter((x) => x).length % 2 === 1 : vs.some((x) => x); }
     n.rv = v;
     if (v != null && n.neg) v = !v;
     n.lv = v; return v;
@@ -5197,13 +5220,16 @@
       if (!leaf) atSv('line', { x1: bx - F_GAP, y1: yo, x2: bx, y2: yo, class: cls(c.rv) }, g);
       pins.push(yo); cy += c.h;
     });
-    const top = pins[0] - F_HEAD, oy = pins[pins.length - 1], title = n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.label;
-    const ge = atSv('g', { class: 'fbd-box' + (n.t !== 'and' && cur(n.path) ? ' sel' : '') }, g);
+    const top = pins[0] - F_HEAD, oy = pins[pins.length - 1], title = n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.t === 'xor' ? 'X' : n.label;
+    const gsel = n.t === 'and' && !n.gpin && !!(atSel && atSel.net === atNetCur && atSel.gate && !atSel.gate.pin && atSamePath(atSel.gate.l, n.gl) && atSel.gate.e === n.ge);
+    const ge = atSv('g', { class: 'fbd-box' + (n.t === 'and' ? ' fbd-gate' : '') + (gsel || (n.t !== 'and' && cur(n.path)) ? ' sel' : '') }, g);
     atSv('rect', { x: bx, y: top, width: F_BW, height: oy + F_FOOT - top, rx: 3, class: 'box' }, ge);
     atSv('text', { x: bx + F_BW / 2, y: top + 17, class: 'op mid' + (title.length > 3 ? ' sm' : '') }, ge, title);
     if (n.labels) n.labels.forEach((t, j) => { if (t) atSv('text', { x: bx + 5, y: pins[j] + 4, class: 'pin sm' }, ge, t); });
     atSv('line', { x1: bx + F_BW, y1: oy, x2: xr, y2: oy, class: cls(n.rv) }, ge);
-    if (n.path && n.t !== 'and') ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
+    if (n.t === 'and') ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ gate: n.gpin ? { pin: 1 } : { l: n.gl, e: n.ge } }); });
+    else if (n.path) ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: n.path }); });
+    if (n.t === 'and' || n.t === 'or' || n.t === 'xor') atSv('title', null, ge, { and: 'Porte & (ET)', or: 'Porte >=1 (OU)', xor: 'Porte X (OU exclusif)' }[n.t] + ' : touchez-la pour la changer');
     n.ch.forEach((c, j) => { if (c.neg) atFneg(g, bx, pins[j], c, onPick); });
     return oy;
   }
@@ -5343,6 +5369,8 @@
     if (!b.nets.length) b.nets.push(atNewNet());
     if (!atSel || atSel.net == null || !b.nets[atSel.net]) atSel = { net: b.nets.length - 1 };
     const nt = b.nets[atSel.net];
+    // Porte & choisie : l'instruction se place après sa dernière entrée
+    if (atSel.gate) atSel = !atSel.gate.pin && atGateFind(nt, atSel) ? { net: atSel.net, path: atSel.gate.l.concat([atSel.gate.e]) } : { net: atSel.net };
     const contact = ['no', 'nc', 'p', 'n', 'not', 'cmp'].indexOf(id) >= 0;
     // Limites d'un réseau : on le dit au lieu de laisser faire (le surplus serait perdu à la relecture)
     const full = (() => {
@@ -5389,11 +5417,126 @@
     const b = atProj.blocks[atCur];
     if (!b || b.lang === 'SCL' || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
     const nt = b.nets[atSel.net];
+    if (atSel.gate && (atSel.gate.pin || !atGateFind(nt, atSel))) { atSel = { net: atSel.net }; atRender(); return; }
     atSnap();
-    if (atSel.path) { const r = atListOf(nt, atSel.path); if (r) r.list.splice(r.idx, 1); nt.s = atCleanElems(nt.s, 0); atSel = { net: atSel.net }; }
+    if (atSel.gate) { atListAt(nt.s, atSel.gate.l).splice(0, atSel.gate.e + 1); nt.s = atCleanElems(nt.s, 0); atSel = { net: atSel.net }; } // la porte & et ses entrées
+    else if (atSel.path) { const r = atListOf(nt, atSel.path); if (r) r.list.splice(r.idx, 1); nt.s = atCleanElems(nt.s, 0); atSel = { net: atSel.net }; }
     else if (atSel.out != null) { nt.o.splice(atSel.out, 1); atSel = { net: atSel.net }; }
     else { b.nets.splice(atSel.net, 1); atSel = null; }
     atCommit(); atRender(true);
+  }
+
+  // ---------- Changer une porte du logigramme : & (ET), >=1 (OU), X (OU exclusif) ----------
+  // La porte change, ses entrées restent à leur place. Avant d'être gardé, le réseau obtenu est comparé au réseau voulu
+  // (celui d'origine où seule cette porte a changé) sur toutes les combinaisons de ses entrées : s'ils diffèrent, rien
+  // n'est modifié et la raison est dite.
+  const AT_GATES = [['and', '&', 'ET'], ['or', '>=1', 'OU'], ['xor', 'X', 'OU exclusif']];
+  const AT_GATE_PIN = 'cette porte reçoit aussi le courant qui arrive avant le groupe (à cause d\'un NOT dans une branche) : elle ne se change pas directement';
+  const atListAt = (s, l) => { const r = atListOf({ s }, l.concat([0])); return r ? r.list : null; };
+  // Le nœud n est-il la porte désignée par la sélection ? (les copies d'une même porte, redessinées devant des branches, aussi)
+  const atGateIs = (n, sel) => (sel.gate
+    ? n.t === 'and' && !n.gpin && !sel.gate.pin && !!n.gl && atSamePath(n.gl, sel.gate.l) && n.ge === sel.gate.e
+    : !!sel.path && (n.t === 'or' || n.t === 'xor') && !!n.path && atSamePath(n.path, sel.path));
+  function atGateFind(nt, sel) {
+    let hit = null;
+    const walk = (n) => { if (!hit && atGateIs(n, sel)) hit = n; if (n.ch) n.ch.forEach(walk); };
+    walk(atFnode(nt.s, [], null, { n: 0 }));
+    return hit;
+  }
+  // Valeur d'un nœud pour des entrées données ; env(clé) → booléen. Un front ou une comparaison est une entrée comme une
+  // autre (une comparaison et son contraire partagent la même clé) ; st.u numérote les opérandes encore vides.
+  const AT_CMP_INV = { '<>': '==', '>=': '<', '>': '<=' };
+  function atFtruth(n, env, st) {
+    let v;
+    if (n.t === 'leaf') v = n.v === 'TRUE' ? true : env(n.v ? 'v:' + n.v : 'u:' + (st.u++));
+    else if (n.t === 'box') {
+      if (n.label === 'P' || n.label === 'N') v = env('e:' + n.label + ':' + (n.ch[0].v || '?' + (st.u++)));
+      else { const op = n.label.slice(4), base = AT_CMP_INV[op]; v = env('c:' + (base || op) + ':' + n.ch[0].v + ':' + n.ch[1].v); if (base) v = !v; }
+    } else { const vs = n.ch.map((c) => atFtruth(c, env, st)); v = n.t === 'and' ? vs.every(Boolean) : n.t === 'xor' ? vs.filter(Boolean).length % 2 === 1 : vs.some(Boolean); }
+    return n.neg ? !v : v;
+  }
+  // Même table de vérité ? Toutes les combinaisons jusqu'à 12 entrées, 4096 tirages au-delà.
+  function atFsame(a, b) {
+    const keys = [], rec = (k) => { if (keys.indexOf(k) < 0) keys.push(k); return false; };
+    atFtruth(a, rec, { u: 0 }); atFtruth(b, rec, { u: 0 });
+    const n = keys.length, total = n <= 12 ? (1 << n) : 4096;
+    let seed = 20261225;
+    for (let m = 0; m < total; m++) {
+      const val = {};
+      keys.forEach((k, i) => { if (n <= 12) val[k] = !!((m >> i) & 1); else { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; val[k] = !!(seed & 0x10000); } });
+      const env = (k) => !!val[k];
+      if (atFtruth(a, env, { u: 0 }) !== atFtruth(b, env, { u: 0 })) return false;
+    }
+    return true;
+  }
+  // Essaie de changer la porte choisie (sel) du réseau nt en kind ('and' | 'or' | 'xor'), sans rien modifier.
+  // Rend { same } (déjà cette porte), { why } (refus et raison) ou { s, sel, from } (nouvelle série et sélection).
+  function atGateTry(nt, sel, kind) {
+    if (sel.gate && sel.gate.pin) return { why: AT_GATE_PIN };
+    if (!sel.gate && !sel.path) return { why: 'aucune porte n\'est choisie' };
+    const want = atFnode(nt.s, [], null, { n: 0 });
+    let from = '', gr = null;
+    const mark = (n) => { if (atGateIs(n, sel)) { from = n.t; gr = gr || n.gr; n.t = kind; } if (n.ch) n.ch.forEach(mark); };
+    mark(want);
+    if (!from) return { why: 'cette porte n\'existe plus' };
+    if (from === kind) return { same: true };
+    const cands = [], copy = () => JSON.parse(JSON.stringify(nt.s));
+    if (sel.gate) {
+      // & → >=1 ou X : chaque entrée de la porte devient une branche du groupe, dans le même ordre
+      const s = copy(), L = atListAt(s, sel.gate.l), br = gr.map(([a, z]) => L.slice(a, z + 1));
+      L.splice(0, sel.gate.e + 1, kind === 'xor' ? { k: 'par', x: 1, br } : { k: 'par', br });
+      cands.push({ s, sel: { path: sel.gate.l.concat([0]) } });
+    } else if (kind !== 'and') {
+      // >=1 ↔ X : le groupe reste, seul son type change
+      const s = copy(), e = atElemAt({ s }, sel.path);
+      if (kind === 'xor') e.x = 1; else delete e.x;
+      cands.push({ s, sel: { path: sel.path } });
+    } else {
+      // >=1 ou X → & : les branches se mettent en série, dans le même ordre ; si une seule branche porte un NOT et que rien
+      // ne précède le groupe, elle peut aussi passer en tête (son NOT n'inverse alors qu'elle)
+      const idx = sel.path[sel.path.length - 1], l = sel.path.slice(0, -1);
+      const put = (order) => { const s = copy(), r = atListOf({ s }, sel.path), e = r.list[r.idx]; r.list.splice(r.idx, 1, ...order(e.br).reduce((a, x) => a.concat(x), [])); cands.push({ s, gate: { l, idx } }); };
+      put((br) => br);
+      const e0 = atElemAt(nt, sel.path), withNot = e0.br.filter((x) => x.some((y) => y.k === 'not'));
+      if (idx === 0 && withNot.length === 1 && e0.br[0] !== withNot[0]) put((br) => { const w = br.filter((x) => x.some((y) => y.k === 'not')); return w.concat(br.filter((x) => w.indexOf(x) < 0)); });
+    }
+    let why = '';
+    for (const c of cands) {
+      const over = atOver([{ s: c.s, o: [] }]);
+      if (over) { why = why || over.why; continue; }
+      const s2 = atCleanElems(c.s, 0), got = atFnode(s2, [], null, { n: 0 });
+      if (!atFsame(want, got)) continue;
+      let ns = c.sel;
+      if (c.gate) {
+        // la porte & où les entrées sont arrivées : la plus petite qui contient leur place
+        let best = null;
+        const walk = (n) => { if (n.t === 'and' && !n.gpin && n.gl && atSamePath(n.gl, c.gate.l) && n.ge >= c.gate.idx && (!best || n.ge < best.ge)) best = n; if (n.ch) n.ch.forEach(walk); };
+        walk(got);
+        ns = best ? { gate: { l: best.gl, e: best.ge } } : {};
+      }
+      return { s: s2, sel: ns, from };
+    }
+    return { why: why || 'une de ses entrées passe par un NOT que ce changement déplacerait : remplacez d\'abord ce NOT par des entrées inversées' };
+  }
+  function atGateSet(kind) {
+    const b = atProj.blocks[atCur];
+    if (!b || b.lang !== 'FBD' || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
+    const nt = b.nets[atSel.net], r = atGateTry(nt, atSel, kind);
+    if (r.same) return;
+    if (r.why) { atInfo('La porte n\'a pas été changée : ' + r.why + '.', 'err'); atRender(); return; }
+    atSnap(); nt.s = r.s; atSel = Object.assign({ net: atSel.net }, r.sel);
+    atCommit(); atRender(true);
+  }
+  // Boutons de la porte choisie : celle en cours est enfoncée, toucher une autre la change
+  function atGateBar(bar, cur) {
+    const w = mk('div', 'atf'), seg = mk('div', 'seg at-gates');
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Type de porte');
+    AT_GATES.forEach(([k, sym, name]) => {
+      const bt = mk('button', null, sym + ' ' + name); bt.type = 'button'; bt.dataset.gate = k;
+      bt.setAttribute('aria-pressed', String(k === cur)); bt.title = k === cur ? 'Porte actuelle' : 'Changer la porte en ' + sym + ' (' + name + ')';
+      bt.addEventListener('click', () => atGateSet(k)); seg.appendChild(bt);
+    });
+    w.appendChild(mk('span', 'sub', 'Porte')); w.appendChild(seg); bar.appendChild(w);
   }
 
   // ---------- Barre de propriétés de l'élément choisi ----------
@@ -5414,9 +5557,20 @@
     if (!atSel || atSel.net == null || !b.nets[atSel.net]) { bar.appendChild(mk('span', 'sub', 'Touchez un élément d\'un réseau pour le régler, puis choisissez une instruction : elle se place juste après.')); return; }
     const nt = b.nets[atSel.net], set = (fn) => (v) => { atSnap(); fn(v); atCommit(); atRender(true); };
     const del = mk('button', 'danger', 'Supprimer'); del.addEventListener('click', atDelete);
+    if (atSel.gate) {
+      // Porte & du logigramme
+      if (atSel.gate.pin) { bar.appendChild(mk('span', null, 'Porte & : ' + AT_GATE_PIN + '.')); return; }
+      const gn = atGateFind(nt, atSel);
+      if (gn) { atGateBar(bar, 'and'); bar.appendChild(mk('span', 'sub', gn.ch.length + ' entrées · une instruction choisie s\'ajoute comme entrée de cette porte')); bar.appendChild(del); return; }
+      atSel = { net: atSel.net };
+    }
     if (atSel.path) {
       const e = atElemAt(nt, atSel.path); if (!e) return;
-      if (e.k === 'par') { bar.appendChild(mk('span', null, 'Branche parallèle (' + e.br.length + ' branches) · « Branche parallèle » en ajoute une')); bar.appendChild(del); return; }
+      if (e.k === 'par') {
+        if (b.lang === 'FBD') { atGateBar(bar, e.x ? 'xor' : 'or'); bar.appendChild(mk('span', 'sub', e.br.length + ' entrées · « Entrée en OU » en ajoute une à cette porte')); }
+        else bar.appendChild(mk('span', null, 'Branche parallèle (' + e.br.length + ' branches) · « Branche parallèle » en ajoute une'));
+        bar.appendChild(del); return;
+      }
       if (e.k !== 'not') bar.appendChild(atField('Type', e.k, set((v) => { const r = atListOf(nt, atSel.path); r.list[r.idx] = v === 'cmp' ? { k: 'cmp', op: '==', a: e.v || '', b: '' } : v === 'not' ? { k: 'not' } : { k: v, v: e.v || e.a || '' }; }),
         { choices: [['no', 'Contact (NO)'], ['nc', 'Contact inversé (NF)'], ['p', 'Front montant P'], ['n', 'Front descendant N'], ['cmp', 'Comparaison'], ['not', 'NOT']] }));
       if (e.k === 'cmp') {
@@ -5886,7 +6040,15 @@
   }
   function atSetLang(b, v, sel) {
     if (v === b.lang) return;
-    if (b.lang !== 'SCL' && v !== 'SCL') { atSnap(); b.lang = v; atCommit(); atRender(true); return; }
+    if (b.lang !== 'SCL' && v !== 'SCL') {
+      // Le schéma à contacts n'a pas de OU exclusif : on ne le dessine pas autrement qu'il ne s'exécute
+      if (v === 'LAD' && b.nets.some((nt) => atHasX(nt.s))) {
+        if (sel) sel.value = b.lang;
+        atInfo('Le bloc ' + b.name + ' reste en FBD (LOG) : il contient une porte X (OU exclusif), que le schéma à contacts ne sait pas dessiner. Changez-la en & ou en >=1, puis passez en LAD.', 'err');
+        return;
+      }
+      atSnap(); b.lang = v; if (atSel && atSel.gate) atSel = { net: atSel.net }; atCommit(); atRender(true); return;
+    }
     if (b.lang === 'SCL') {
       if (!(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, '').trim()) { atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return; }
       // Conversion : une instruction devient un réseau ; refusée (sans rien changer) si une ligne n'a pas d'équivalent en schéma
@@ -5894,7 +6056,7 @@
       IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
       atProj.tags.forEach((d) => { types[d.n] = d.t; });
       b.iface.forEach((d) => { types[d.n] = d.t; });
-      const r = atSclToNets(b.body, types, atProj);
+      const r = atSclToNets(b.body, types, atProj, { lad: v === 'LAD' });
       if (r.bad) {
         if (sel) sel.value = b.lang;
         atInfo('Conversion en ' + v + ' impossible : ' + r.bad.length + ' instruction' + (r.bad.length > 1 ? 's' : '') + ' sans équivalent en schéma. Le bloc reste en SCL, rien n\'a changé.', 'err');
@@ -6446,8 +6608,14 @@
     const nt = b.nets[atSel.net], k = atSel.net;
     const focusProps = () => { const f = $('atProps').querySelector('input, select'); if (f) { f.focus(); if (f.select) f.select(); } };
     const del = ['🗑 Supprimer', () => atDelete(), 'Confirmer la suppression'];
-    if (atSel.path) {
+    // Porte du logigramme : la changer directement en une autre
+    const gates = (cur) => AT_GATES.filter((g) => g[0] !== cur).map((g) => ['⇄ Changer en ' + g[1] + ' (' + g[2] + ')', () => atGateSet(g[0])]);
+    if (atSel.gate) {
+      if (atSel.gate.pin || !atGateFind(nt, atSel)) { atInfo('Porte & : ' + AT_GATE_PIN + '.', 'sub'); return; }
+      atCtxMenu(x, y, 'Porte & (ET) — réseau ' + (k + 1), [], b, gates('and').concat([del]));
+    } else if (atSel.path) {
       const e = atElemAt(nt, atSel.path); if (!e) return;
+      if (e.k === 'par' && b.lang === 'FBD') { atCtxMenu(x, y, 'Porte ' + (e.x ? 'X (OU exclusif)' : '>=1 (OU)') + ' — réseau ' + (k + 1), [], b, gates(e.x ? 'xor' : 'or').concat([del])); return; }
       const ops = e.k === 'cmp' ? atOpNames(e.a).concat(atOpNames(e.b)) : atOpNames(e.v);
       atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : [['✎ Modifier', focusProps], del]);
     } else if (atSel.out != null) {

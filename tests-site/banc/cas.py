@@ -12,9 +12,27 @@ CASES={
  "marche / arrêt du modèle Tri": "IF B0 THEN M0 := TRUE; END_IF;\nIF B1 THEN M0 := FALSE; END_IF;\nIF B2 AND B3 AND M0 THEN M1 := TRUE; END_IF;\nIF B4 THEN M1 := FALSE; END_IF;\nL0 := M1;\nL1 := M0 AND NOT M1 AND B3;\nL2 := M0;\n",
  "condition simple, sortie = condition (IF L0 THEN L0 := FALSE; M2 := TRUE)": "L0 := B0;\nIF L0 THEN\n  L0 := FALSE;\n  M2 := TRUE;\nEND_IF;\nL3 := M2;\n",
 }
+# OU exclusif : converti en logigramme (porte X) ; refusé, avec la raison, vers le schéma à contacts
+XCASES={
+ "OU exclusif simple": "L0 := B0 XOR B1;\n",
+ "OU exclusif à trois entrées": "L0 := B0 XOR B1 XOR B2;\n",
+ "priorités : OR, XOR, AND": "L0 := B0 OR B1 XOR B2 AND B3;\nL1 := (B0 OR B1) XOR (B2 AND NOT B3);\n",
+ "NOT d'un OU exclusif": "L0 := NOT (B0 XOR B1);\nL1 := NOT (B0 AND B1 XOR B2);\n",
+ "OU exclusif dans un IF / ELSE": "IF B0 XOR B1 THEN L0 := TRUE; ELSE L0 := FALSE; L1 := B2; END_IF;\n",
+ "OU exclusif en entrée d'une temporisation": "T1(IN := B0 XOR B1, PT := T#50MS);\nL0 := T1.Q;\n",
+ "va-et-vient": "IF B0 XOR B1 XOR M0 THEN L0 := TRUE; END_IF;\nIF B2 THEN L0 := FALSE; END_IF;\nM0 := B3;\n",
+}
 bad=0
 with Page() as P:
     decl=P.ev("()=>__A.SCL_DECL")
+    for name,body in XCASES.items():
+        r=P.ev("([t])=>__A.caseScl(5,150,t,'FBD')",[decl+body])
+        if r.get("skip") or r.get("bad"): bad+=1; print("DÉFAUT : non converti en LOG :",name,r.get("skip") or r.get("bad")); continue
+        if r["findings"] or not r.get("xors"): bad+=1; print("DÉFAUT (LOG) :",name,json.dumps(r["findings"][:1],ensure_ascii=False)[:300],"portes X :",r.get("xors"))
+        else: print("identique en LOG, portes X :",r["xors"],":",name)
+        r=P.ev("([t])=>__A.caseScl(5,150,t,'LAD')",[decl+body])
+        why=" ".join(r.get("bad") or [])
+        if "XOR (OU exclusif) n'existe pas en schéma à contacts" not in why: bad+=1; print("DÉFAUT : XOR non refusé vers le LAD :",name,why[:200])
     for name,body in CASES.items():
         r=P.ev("([t])=>__A.caseScl(5,150,t)",[decl+body])
         if r.get("skip"): print("??",name,r["skip"]); continue

@@ -19,7 +19,7 @@
     const n = len || 1 + Math.floor(r() * 3), out = [];
     for (let i = 0; i < n; i++) {
       const x = r();
-      if (depth < 3 && x < 0.22) { const nb = 2 + (r() < 0.25 ? 1 : 0); out.push({ k: 'par', br: Array.from({ length: nb }, () => genList(r, opt, depth + 1, 1 + Math.floor(r() * 2))) }); }
+      if (depth < 3 && x < 0.22) { const nb = 2 + (r() < 0.25 ? 1 : 0), br = Array.from({ length: nb }, () => genList(r, opt, depth + 1, 1 + Math.floor(r() * 2))); out.push(opt.xor && r() < 0.45 ? { k: 'par', x: 1, br } : { k: 'par', br }); }
       else if (opt.not && (depth === 0 || !opt.nonb) && x < 0.30) { if (out.length || depth > 0 || r() < 0.3) out.push({ k: 'not' }); else out.push({ k: 'no', v: pick(r, opt.readable) }); }
       else if (opt.edges && x < 0.38) out.push({ k: r() < 0.5 ? 'p' : 'n', v: pick(r, opt.readable) });
       else if (opt.cmp && x < 0.46) out.push({ k: 'cmp', op: pick(r, CMPS), a: pick(r, ['P0', 'N0', 'N1', 'N2']), b: r() < 0.6 ? String(Math.floor(r() * 4)) : pick(r, ['N0', 'N1', 'P0']) });
@@ -34,7 +34,7 @@
     for (let k = 0; k < nn; k++) {
       // mode « affichage » : chaque variable n'est écrite que par un réseau, et on ne lit que les entrées et ce qui est écrit plus haut
       const readable = /^disp/.test(mode) ? BOOLS_IN.concat(written) : BOOLS_IN.concat(MEMS, LAMPS);
-      const opt = { readable, not: true, edges: true, cmp: true, nonb: /nonb/.test(mode) };
+      const opt = { readable, not: true, edges: true, cmp: true, nonb: /nonb/.test(mode), xor: /x$/.test(mode) }; // mode « ...x » : avec des portes X (logigramme)
       const s = r() < 0.06 ? [] : genList(r, opt, 0);
       const no = 1 + (r() < 0.35 ? 1 : 0) + (r() < 0.1 ? 1 : 0), o = [];
       for (let j = 0; j < no; j++) {
@@ -51,7 +51,7 @@
     }
     return nets;
   }
-  A.genNets = genNets;
+  A.genNets = genNets; A.genList = genList;
 
   // ---------- Évaluateur de référence ----------
   // atoms : { bool(nom) → 0/1, num(opérande) → nombre, edge(kind, nom, rang) → 0/1 }
@@ -60,7 +60,7 @@
   function flowPF(list, pin, at, ec) {
     let p = pin;
     for (const e of list) {
-      if (e.k === 'par') { const rs = e.br.map((b) => flowPF(b, p, at, ec)); p = rs.some(Boolean); }
+      if (e.k === 'par') { const rs = e.br.map((b) => flowPF(b, p, at, ec)); p = e.x ? rs.filter(Boolean).length % 2 === 1 : rs.some(Boolean); }
       else if (e.k === 'not') p = !p;
       else if (e.k === 'no') p = p && !!at.bool(e.v);
       else if (e.k === 'nc') p = p && !at.bool(e.v);
@@ -75,7 +75,7 @@
     for (const e of list) {
       if (e.k === 'not') { acc = !(acc === null ? true : acc); continue; }
       let x;
-      if (e.k === 'par') x = e.br.map((b) => exprST(b, at, ec)).some(Boolean);
+      if (e.k === 'par') { const rs = e.br.map((b) => exprST(b, at, ec)); x = e.x ? rs.filter(Boolean).length % 2 === 1 : rs.some(Boolean); }
       else if (e.k === 'no') x = !!at.bool(e.v);
       else if (e.k === 'nc') x = !at.bool(e.v);
       else if (e.k === 'p' || e.k === 'n') x = !!at.edge(e.k, e.v, ec.n++);
@@ -87,6 +87,8 @@
   A.flowPF = flowPF; A.exprST = exprST;
   const hasNotInBranch = (list, inBr) => list.some((e) => (e.k === 'not' && inBr) || (e.k === 'par' && e.br.some((b) => hasNotInBranch(b, true))));
   A.hasNotInBranch = (nt) => hasNotInBranch(nt.s, false);
+  const hasX = (list) => list.some((e) => e.k === 'par' && (!!e.x || e.br.some(hasX)));
+  A.hasX = hasX;
 
   // Un cycle du programme de référence. S : { env, edges (mémoires de fronts), rule }
   function refCycle(nets, S) {
@@ -200,7 +202,7 @@
         if (has(k, 'fbd-box')) {
           const r = k.querySelector('rect.box'), texts = [...k.querySelectorAll('text')], title = texts.find((x) => has(x, 'op'));
           const l = k.querySelector('line'), s = segOf(l); segs.push(s);
-          boxes.push({ x: num(r, 'x'), y: num(r, 'y'), w: num(r, 'width'), h: num(r, 'height'), title: title ? title.textContent : '', labels: texts.filter((x) => has(x, 'pin')).map((x) => [x.textContent, num(x, 'y') - 4]), O: [s[0], s[1]], pins: [], on: has(l, 'on') });
+          boxes.push({ x: num(r, 'x'), y: num(r, 'y'), w: num(r, 'width'), h: num(r, 'height'), title: title ? title.textContent : '', labels: texts.filter((x) => has(x, 'pin')).map((x) => [x.textContent, num(x, 'y') - 4]), O: [s[0], s[1]], pins: [], on: has(l, 'on'), sel: has(k, 'sel') });
           return;
         }
         if (has(k, 'fbd-not')) { const c = k.querySelector('circle.neg'); negs.push([num(c, 'cx'), num(c, 'cy'), false]); return; }
@@ -244,6 +246,7 @@
       const b = s.box, t = b.title, pv = (p) => { const v = ev(p.src, at); return p.neg ? !v : v; };
       if (t === '&') return b.pins.every(pv);
       if (t === '>=1') return b.pins.some(pv);
+      if (t === 'X') return b.pins.map(pv).filter(Boolean).length % 2 === 1;
       if (t === 'P' || t === 'N') { const p = b.pins[0]; if (!p || !p.src || !p.src.leaf) { return false; } return !!at.edgeName(t.toLowerCase(), p.src.leaf.name); }
       if (/^CMP /.test(t)) { const op = t.slice(4), a = b.pins[0], c = b.pins[1]; if (!a || !c || !a.src.leaf || !c.src.leaf) return false; return !!at.cmp({ op, a: a.src.leaf.name, b: c.src.leaf.name }); }
       notes.push('boîte inconnue « ' + t + ' »'); return false;
@@ -264,15 +267,16 @@
     const L = window.__L, res = { lad: null, fbd: null, notes: [] };
     const bL = { lang: 'LAD', kind: 'OB', name: 'MAIN', iface: [], nets: [] }, bF = { lang: 'FBD', kind: 'OB', name: 'MAIN', iface: [], nets: [] };
     L.sel(null);
-    const sL = L.atNetSvg(bL, nt, k, null, new Map()), sF = L.atNetSvg(bF, nt, k, null, new Map());
-    const RL = ladRead(sL), RF = fbdRead(sF);
+    const noLad = hasX(nt.s); // le schéma à contacts n'a pas de OU exclusif : seul le logigramme est relu
+    const sF = L.atNetSvg(bF, nt, k, null, new Map()), RF = fbdRead(sF);
+    const RL = noLad ? { notes: [], outs: [], evalAt: () => [] } : ladRead(L.atNetSvg(bL, nt, k, null, new Map()));
     RL.notes.forEach((n) => res.notes.push('LAD : ' + n)); RF.notes.forEach((n) => res.notes.push('FBD : ' + n));
     const atoms = atomsOf(nt), n = atoms.length, total = n <= 11 ? (1 << n) : 1500;
     const simple = nt.o.filter((o) => o.k !== 'box');
     // les sorties dessinées correspondent-elles à celles du modèle ?
     const want = nt.o.map((o) => (o.k === 'box' ? 'box' : o.k + ' ' + o.v));
     const gotL = RL.outs.map((o) => (o.kind === 'box' ? 'box' : o.kind + ' ' + o.name)), gotF = RF.outs.map((o) => (o.kind === 'box' ? 'box' : o.kind + ' ' + o.name));
-    if (want.join('|') !== gotL.join('|')) res.notes.push('LAD : sorties dessinées ' + gotL.join(', ') + ' au lieu de ' + want.join(', '));
+    if (!noLad && want.join('|') !== gotL.join('|')) res.notes.push('LAD : sorties dessinées ' + gotL.join(', ') + ' au lieu de ' + want.join(', '));
     if (want.join('|') !== gotF.slice().sort().join('|') && want.slice().sort().join('|') !== gotF.slice().sort().join('|')) res.notes.push('FBD : sorties dessinées ' + gotF.join(', ') + ' au lieu de ' + want.join(', '));
     let dLpf = 0, dLst = 0, dFpf = 0, dFst = 0, ex = null;
     for (let m = 0; m < total; m++) {
@@ -299,7 +303,7 @@
   A.caseNets = (seed, mode, cycles) => {
     const L = window.__L, r = A.rng(seed), nets0 = genNets(r, mode);
     const out = { seed, mode, findings: [] };
-    const proj = L.atParse(A.netsText(nets0, 'LAD'));
+    const proj = L.atParse(A.netsText(nets0, /x$/.test(mode) ? 'FBD' : 'LAD'));
     const b = proj.blocks.find((x) => x.kind === 'OB');
     const nets = b.nets;
     if (JSON.stringify(nets) !== JSON.stringify(L.atCleanNets(nets0))) out.findings.push({ t: 'relecture', d: 'les réseaux relus diffèrent de ceux écrits' });
@@ -342,8 +346,9 @@
         let gk = 0;
         nets.forEach((nt, k) => {
           const bL = Object.assign({}, b, { lang: 'LAD' }), bF = Object.assign({}, b, { lang: 'FBD' });
+          const noLad = hasX(nt.s);
           const sL = L.atNetSvg(bL, nt, k, live, stL), sF = L.atNetSvg(bF, nt, k, live, stF);
-          const RL = ladRead(sL);
+          const RL = noLad ? { outs: [] } : ladRead(sL);
           // valeurs de fin de cycle, fronts de ce cycle (lus dans le cœur, comme l'affichage)
           const edgeVals = []; const wk = (list) => list.forEach((x) => { if (x.k === 'par') x.br.forEach(wk); else if (x.k === 'p' || x.k === 'n') { gk++; edgeVals.push(core['_MAIN_F' + gk + '.Q'] || 0); } }); wk(nt.s);
           const numv = (v) => (/^-?\d+$/.test(v) ? parseInt(v, 10) : (core[v] || 0));
@@ -364,6 +369,79 @@
     }
     if (badPF) out.findings.push({ t: 'exécution ≠ règle du courant', d: badPF, alsoST: !!badST });
     out.badPF = badPF;
+    return out;
+  };
+
+  // ---------- Changement de porte (& / >=1 / X) dans le logigramme ----------
+  // Trois lectures : (1) le dessin d'avant, où la boîte choisie est renommée à la main ; (2) le dessin d'après ;
+  // (3) le modèle d'après, par l'évaluateur de référence. Elles doivent donner la même table de vérité.
+  const SYM = { and: '&', or: '>=1', xor: 'X' };
+  A.caseGate = (seed) => {
+    const L = window.__L, r = A.rng(seed), out = { seed, findings: [] };
+    const withNot = r() < 0.45;
+    const opt = { readable: BOOLS_IN.concat(MEMS), not: withNot, edges: r() < 0.5, cmp: r() < 0.5, xor: true };
+    const s0 = genList(r, opt, 0, 2 + Math.floor(r() * 3));
+    const proj = L.atParse(A.netsText([{ t: '', c: '', s: s0, o: [{ k: 'coil', v: 'L0' }] }], 'FBD'));
+    const b = proj.blocks.find((x) => x.kind === 'OB'), nt = b.nets[0];
+    L.proj(proj); L.cur(proj.blocks.indexOf(b));
+    const bF = { lang: 'FBD', kind: 'OB', name: 'MAIN', iface: [], nets: [] };
+    // les portes du réseau, lues sur l'arbre du dessin
+    const gates = [], seen = new Set();
+    const walk = (n) => {
+      if (n.t === 'and' || n.t === 'or' || n.t === 'xor') {
+        const sel = n.t === 'and' ? (n.gpin ? null : { gate: { l: n.gl, e: n.ge } }) : { path: n.path };
+        const key = JSON.stringify(sel);
+        if (sel && !seen.has(key)) { seen.add(key); gates.push({ sel, t: n.t }); }
+      }
+      if (n.ch) n.ch.forEach(walk);
+    };
+    walk(L.atFnode(nt.s, [], null, { n: 0 }));
+    if (!gates.length) { out.skip = 'aucune porte'; return out; }
+    const groups = gates.filter((x) => x.t !== 'and');
+    const g = groups.length && r() < 0.6 ? pick(r, groups) : pick(r, gates), kind = pick(r, ['and', 'or', 'xor'].filter((x) => x !== g.t));
+    out.from = g.t; out.to = kind; out.net = nt.s; out.hasNot = JSON.stringify(nt.s).indexOf('"not"') >= 0;
+    // (1) dessin d'avant, porte choisie renommée
+    L.sel(Object.assign({ net: 0 }, g.sel));
+    const R0 = fbdRead(L.atNetSvg(bF, nt, 0, null, new Map()));
+    L.sel(null);
+    const chosen = R0.boxes.filter((x) => x.sel);
+    if (!chosen.length || chosen.some((x) => x.title !== SYM[g.t])) { out.findings.push({ t: 'porte choisie mal montrée', d: chosen.map((x) => x.title).join(',') + ' pour ' + SYM[g.t] }); return out; }
+    chosen.forEach((x) => { x.title = SYM[kind]; });
+    const res = L.atGateTry(nt, Object.assign({ net: 0 }, g.sel), kind);
+    if (res.why) {
+      out.refused = res.why;
+      // un refus n'est légitime que si un NOT est en jeu ou si une limite du réseau est dépassée
+      if (!out.hasNot && !/au plus|niveaux/.test(res.why)) out.findings.push({ t: 'refus sans raison', d: res.why });
+      return out;
+    }
+    if (res.same || !res.s) { out.findings.push({ t: 'changement sans effet', d: JSON.stringify(res).slice(0, 200) }); return out; }
+    const nt2 = { t: '', c: '', s: res.s, o: nt.o };
+    if (JSON.stringify(L.atCleanNets([nt2])[0].s) !== JSON.stringify(res.s)) out.findings.push({ t: 'relecture', d: 'le réseau changé ne se relit pas tel quel' });
+    // (2) dessin d'après, avec la nouvelle sélection : elle doit montrer une porte du type demandé
+    L.sel(Object.assign({ net: 0 }, res.sel));
+    const R1 = fbdRead(L.atNetSvg(bF, nt2, 0, null, new Map()));
+    L.sel(null);
+    R1.notes.forEach((n) => out.findings.push({ t: 'dessin', d: n }));
+    const now = R1.boxes.filter((x) => x.sel);
+    if (res.sel && (res.sel.gate || res.sel.path) && (!now.length || now.some((x) => x.title !== SYM[kind]))) out.findings.push({ t: 'sélection après changement', d: now.map((x) => x.title).join(',') + ' au lieu de ' + SYM[kind] });
+    // (3) tables de vérité
+    const atoms = [...new Set(atomsOf(nt).concat(atomsOf(nt2)))], n = atoms.length, total = n <= 11 ? (1 << n) : 2000;
+    const names = (list) => { const o = []; const wk = (l) => l.forEach((x) => { if (x.k === 'par') x.br.forEach(wk); else if (x.k === 'p' || x.k === 'n') o.push(x.k + ':' + x.v); }); wk(list); return o; };
+    const nm2 = names(nt2.s);
+    let dDraw = 0, dModel = 0, dWrong = 0;
+    // essai de sensibilité : la troisième porte, à la place de celle demandée, doit se voir
+    const third = ['and', 'or', 'xor'].find((x) => x !== g.t && x !== kind);
+    for (let m = 0; m < total; m++) {
+      const bits = {}; atoms.forEach((a, i) => { bits[a] = n <= 11 ? (m >> i) & 1 : (r() < 0.5 ? 1 : 0); });
+      const at = { bool: (v) => bits['b:' + v] || 0, edgeName: (kd, v) => bits['e:' + kd + ':' + v] || 0, cmp: (e) => bits['c:' + e.a + ' ' + e.op + ' ' + e.b] || 0, edge: (kd, v, i) => bits['e:' + nm2[i]] || 0 };
+      const want = R0.evalAt(at)[0], got = R1.evalAt(at)[0], model = flowPF(nt2.s, true, at, { n: 0 });
+      if (want !== got) dDraw++;
+      if (want !== model) dModel++;
+      chosen.forEach((x) => { x.title = SYM[third]; }); if (R0.evalAt(at)[0] !== got) dWrong++; chosen.forEach((x) => { x.title = SYM[kind]; });
+    }
+    if (dDraw) out.findings.push({ t: 'porte changée : dessin d\'après ≠ dessin voulu', d: dDraw + '/' + total });
+    if (dModel) out.findings.push({ t: 'porte changée : modèle d\'après ≠ dessin voulu', d: dModel + '/' + total });
+    out.wrongSeen = dWrong > 0;
     return out;
   };
 })();

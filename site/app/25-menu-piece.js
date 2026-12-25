@@ -166,8 +166,14 @@
     const nt = b.nets[atSel.net], k = atSel.net;
     const focusProps = () => { const f = $('atProps').querySelector('input, select'); if (f) { f.focus(); if (f.select) f.select(); } };
     const del = ['🗑 Supprimer', () => atDelete(), 'Confirmer la suppression'];
-    if (atSel.path) {
+    // Porte du logigramme : la changer directement en une autre
+    const gates = (cur) => AT_GATES.filter((g) => g[0] !== cur).map((g) => ['⇄ Changer en ' + g[1] + ' (' + g[2] + ')', () => atGateSet(g[0])]);
+    if (atSel.gate) {
+      if (atSel.gate.pin || !atGateFind(nt, atSel)) { atInfo('Porte & : ' + AT_GATE_PIN + '.', 'sub'); return; }
+      atCtxMenu(x, y, 'Porte & (ET) — réseau ' + (k + 1), [], b, gates('and').concat([del]));
+    } else if (atSel.path) {
       const e = atElemAt(nt, atSel.path); if (!e) return;
+      if (e.k === 'par' && b.lang === 'FBD') { atCtxMenu(x, y, 'Porte ' + (e.x ? 'X (OU exclusif)' : '>=1 (OU)') + ' — réseau ' + (k + 1), [], b, gates(e.x ? 'xor' : 'or').concat([del])); return; }
       const ops = e.k === 'cmp' ? atOpNames(e.a).concat(atOpNames(e.b)) : atOpNames(e.v);
       atCtxMenu(x, y, (AT_KIND_TXT[e.k] || 'Élément') + (e.v ? ' · ' + e.v : '') + ' — réseau ' + (k + 1), ops, b, e.k === 'not' || e.k === 'par' ? [del] : [['✎ Modifier', focusProps], del]);
     } else if (atSel.out != null) {

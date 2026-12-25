@@ -313,7 +313,15 @@
   }
   function atSetLang(b, v, sel) {
     if (v === b.lang) return;
-    if (b.lang !== 'SCL' && v !== 'SCL') { atSnap(); b.lang = v; atCommit(); atRender(true); return; }
+    if (b.lang !== 'SCL' && v !== 'SCL') {
+      // Le schéma à contacts n'a pas de OU exclusif : on ne le dessine pas autrement qu'il ne s'exécute
+      if (v === 'LAD' && b.nets.some((nt) => atHasX(nt.s))) {
+        if (sel) sel.value = b.lang;
+        atInfo('Le bloc ' + b.name + ' reste en FBD (LOG) : il contient une porte X (OU exclusif), que le schéma à contacts ne sait pas dessiner. Changez-la en & ou en >=1, puis passez en LAD.', 'err');
+        return;
+      }
+      atSnap(); b.lang = v; if (atSel && atSel.gate) atSel = { net: atSel.net }; atCommit(); atRender(true); return;
+    }
     if (b.lang === 'SCL') {
       if (!(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, '').trim()) { atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return; }
       // Conversion : une instruction devient un réseau ; refusée (sans rien changer) si une ligne n'a pas d'équivalent en schéma
@@ -321,7 +329,7 @@
       IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
       atProj.tags.forEach((d) => { types[d.n] = d.t; });
       b.iface.forEach((d) => { types[d.n] = d.t; });
-      const r = atSclToNets(b.body, types, atProj);
+      const r = atSclToNets(b.body, types, atProj, { lad: v === 'LAD' });
       if (r.bad) {
         if (sel) sel.value = b.lang;
         atInfo('Conversion en ' + v + ' impossible : ' + r.bad.length + ' instruction' + (r.bad.length > 1 ? 's' : '') + ' sans équivalent en schéma. Le bloc reste en SCL, rien n\'a changé.', 'err');
