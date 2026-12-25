@@ -129,9 +129,21 @@
       const card = mk('div', 'srccard'), head = mk('div', 'row');
       const cnt = mk('span', 'sub mono', '0 sortie'); srcCounts.push(cnt);
       const one = mk('button', null, 'Une caisse'); one.dataset.src = 'drop'; one.setAttribute('aria-label', 'Faire tomber une caisse, arrivée ' + (k + 1));
-      one.addEventListener('click', () => X.drop_box(k));
+      // La caisse demandée tombe dès que la place est libre devant l'arrivée : si rien ne tombe tout de suite, on le dit
+      // (sinon le bouton semblerait mort). Lecture seule de l'état : combien de caisses, et combien près de l'arrivée.
+      const say = mk('p', 'sub'); say.setAttribute('role', 'status'); say.hidden = true;
+      const boxes = () => { const st2 = state(), nb = Math.min(24, Math.round(st2[5])); let near = 0; for (let b = 0; b < nb; b++) { const o = ST.BOXES + b * ST.BF; if (Math.hypot(st2[o] - p.x, st2[o + 1] - p.y) < 1.4) near++; } return [nb, near]; };
+      one.addEventListener('click', () => {
+        const [n0, c0] = boxes(); X.drop_box(k); say.hidden = true;
+        setTimeout(() => {
+          if (!say.isConnected) return;
+          const [n1, c1] = boxes(); if (n1 > n0 || c1 > c0) return;
+          say.textContent = paused ? 'Simulation en pause : la caisse tombera à la reprise.' : document.querySelector('.aru.down') ? 'Arrêt d\'urgence enfoncé ou porte ouverte : la caisse tombera quand la puissance reviendra.' : n1 >= 24 ? 'Il y a déjà 24 caisses dans l\'usine : la caisse tombera quand l\'une d\'elles sera sortie.' : 'Pas de place devant l\'arrivée pour l\'instant : la caisse tombera dès qu\'elle se libère.';
+          say.hidden = false;
+        }, 450);
+      });
       head.append(mk('b', null, 'Arrivée ' + (k + 1) + ' · ' + ({ carton: 'carton', metal: 'métal', mix: 'mélange' }[p.kind] || '') + (p.name ? ' · commandée par ' + p.name : '')), cnt, one);
-      card.appendChild(head);
+      card.append(head, say);
       srcControls(card, p, k, false);
       det.appendChild(card);
     });

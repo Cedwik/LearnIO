@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.28.1"></script>
+<script src="theme.js?v=0.29.0"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -584,6 +584,30 @@ html[data-theme=atelier] .count{background:none;border:0;padding:0 6px}
 html[data-theme=atelier] .count b{font:700 40px/1 var(--ft)}
 html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 @media (max-width:560px){html[data-theme=pupitre] .desk,html[data-theme=atelier] .desk{margin:8px;padding:18px 14px}html[data-theme=pupitre] .fsdesk .desk,html[data-theme=atelier] .fsdesk .desk{margin:0;padding:14px}}
+/* GRAFCET : les choix de la transition ouverte */
+.trans.cur{outline:2px solid var(--amber);outline-offset:4px;border-radius:8px}
+.rung.cur{box-shadow:0 0 0 2px var(--amber)}
+.gr-pick{flex-basis:100%;display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.gr-pick[hidden]{display:none}
+.gr-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gr-vars{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto}
+.gr-vars .at-pg{min-width:52px}
+.gr-pick button{padding:0 10px;min-width:44px;font-size:13px}
+.gr-pick .gr-op{font-weight:700;color:var(--amber)}
+.gr-toks{padding-bottom:8px;border-bottom:1px solid var(--line)}
+.gr-pick .at-pg{font-size:11px}
+#grafSvg .gr-hit{cursor:pointer}
+button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);border-color:var(--red);text-decoration:line-through;font-weight:400}
+/* Aucun bouton mort : « Voir le programme » seul dans son groupe (l'ancien éditeur ladder est remplacé par l'atelier) ne s'affiche pas */
+.seg:has(> #ladMod[hidden]){display:none}
+/* Au doigt : aucune cible sous 44 px (à la souris, la densité du bureau est gardée) */
+@media (pointer:coarse){
+.pkhead button,.blkhead .mv,.wtab .wmove button,.force button,.mini,.pm-f .mini,button.chip,.chips button,.at-bar button,.xrlink{min-width:44px;min-height:44px}
+.srcpanel summary,.tools button,.tabopts button,.blkfold,.hdat,.at-tree .tb,.pm-acts button,.pm-rn input,.thsel select,.at-instr .ins,.at-msg,.atf input,.atf select,.at-row input,.at-row select,.net-h input,.at-iface summary,.io .nm .cmt{min-height:44px}
+.xrlink{display:inline-flex;align-items:center}
+.at-iface summary{padding-block:12px}
+.wtab .wgrip{display:none} /* la poignée ⋮⋮ sert à la souris ; au doigt : les flèches ↑ ↓ */
+}
 </style>
 </head>
 <body>
@@ -623,14 +647,14 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <p class="sub" id="inspNote"></p>
 </div>
 <div class="viewbar" role="group" aria-label="Vue">
-<button id="zOut" aria-label="Dézoomer">−</button>
+<button id="zOut" aria-label="Dézoomer" disabled>−</button>
 <button id="zIn" aria-label="Zoomer">+</button>
 <button id="rotL" aria-label="Tourner la vue vers la gauche">⟲</button>
 <button id="rotR" aria-label="Tourner la vue vers la droite">⟳</button>
 <button id="vFlat" aria-pressed="false">Vue de dessus</button>
 <span class="seg viewseg" role="group" aria-label="Vue de l'usine"><button id="v2d" aria-pressed="true">2D</button><button id="v3d" aria-pressed="false">3D</button></span>
 <button id="vGrid" aria-pressed="true">Grille</button>
-<button id="vReset">Recentrer</button>
+<button id="vReset" disabled>Recentrer</button>
 <button id="fsScene" aria-pressed="false">⛶ Plein écran</button>
 <span class="sub" id="viewInfo"></span>
 <span class="sub" id="viewHint">Plan vu de dessus : un doigt (ou clic gauche) pour déplacer, pincer (ou molette) pour zoomer, ⟲ ⟳ pour tourner. Le relief se voit dans la vue 3D.</span>
@@ -787,10 +811,10 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <div class="scroll ecran"><svg id="grafSvg" role="img" aria-label="GRAFCET"></svg></div>
 <p class="sub" id="grafNote"></p>
 <div id="grafEd" class="stack"></div>
-<div class="row"><button id="grafAdd">+ Étape</button><button id="grafClear" class="danger">Tout vider</button></div>
+<div class="row"><button id="grafAdd">+ Étape</button><button id="grafUndo" class="ic" aria-label="Annuler la dernière modification du GRAFCET" title="Annuler" disabled>↶</button><button id="grafRedo" class="ic" aria-label="Rétablir la modification annulée" title="Rétablir" disabled>↷</button><button id="grafClear" class="danger">Tout vider</button></div>
 <div class="row"><button class="primary" id="grafApply">Appliquer au programme</button></div>
 <p id="grafMsg" role="status"></p>
-<p class="sub">« Appliquer » remplace le texte de l'onglet Programme et remet l'usine à zéro. Une condition s'écrit comme dans le programme : <code>S1 AND NOT S2</code>. Plusieurs étapes dans « vers » démarrent ensemble ; « attendre aussi » ne franchit la transition que si ces étapes sont actives elles aussi.</p>
+<p class="sub">Touchez une condition : ses choix s'ouvrent (signaux, <code>AND</code>, <code>OR</code>, <code>NOT</code>, délais courants). Un mot de la condition se change en le touchant. « + Étape » relie la nouvelle étape à la précédente ; « + étape ici » en glisse une dans une transition. Toucher le dessin mène aux réglages. « plusieurs » fait démarrer des étapes ensemble ; « attendre aussi » ne franchit la transition que si ces étapes sont actives elles aussi. « Appliquer » remplace le texte de l'onglet Programme et remet l'usine à zéro.</p>
 </div>
 
 <div class="card" id="tab-exo" hidden>
@@ -1004,6 +1028,9 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <h3>GRAFCET</h3>
 <ul>
 <li>Onglet <b>Grafcet</b> : des étapes (E0 est l'étape initiale), leurs sorties, et des transitions avec une condition et, si l'on veut, un délai. Le GRAFCET écrit le programme entier.</li>
+<li><b>En peu de gestes</b> : « + Étape » ajoute une étape déjà reliée à la précédente. Touchez une condition : ses choix s'ouvrent (les signaux, <code>AND</code>, <code>OR</code>, <code>NOT</code>, ⌫, les délais courants), sans clavier au doigt (⌨ l'ouvre si vous préférez écrire). Un mot de la condition se change en le touchant : <code>AND</code> devient <code>OR</code>, un <code>NOT</code> s'enlève, un signal touché puis un autre le remplace.</li>
+<li>« vers » change l'étape suivante d'un toucher (« plusieurs » pour en faire démarrer plusieurs ensemble). « + étape ici » glisse une étape dans une transition. Supprimer une étape garde la chaîne : ce qui y menait mène à sa suite. ↶ et ↷ annulent et rétablissent. Toucher une étape ou une transition du dessin mène à ses réglages.</li>
+<li>« Appliquer » demande une confirmation seulement s'il remplace un programme écrit à la main. Tant que le dessin a changé depuis, une ligne le dit : l'automate fait encore tourner l'ancien.</li>
 <li>En mode Édition, <b>Annuler</b> et <b>Rétablir</b> reviennent sur les dernières modifications de la scène.</li>
 </ul>
 <h3>Comment marche l'automate</h3>
@@ -1066,6 +1093,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.28.1"></script>
+<script src="app.js?v=0.29.0"></script>
 </body>
 </html>

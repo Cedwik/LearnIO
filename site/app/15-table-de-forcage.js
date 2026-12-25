@@ -81,6 +81,7 @@
     const sel = $('wTable'); sel.textContent = '';
     watch.tables.forEach((t, k) => { const o = mk('option', null, t.n); o.value = String(k); sel.appendChild(o); });
     sel.value = String(watch.cur);
+    sel.disabled = watch.tables.length < 2; // une seule table : rien à choisir
     $('wDel').disabled = watch.tables.length < 2;
     const body = $('wBody'); body.textContent = ''; wRows = [];
     const tb = wTable();
@@ -168,7 +169,10 @@
     if (bad) wMsg('« ' + bad + ' » n\'est pas un nom valable (lettres, chiffres, _ ; .Q, .ET ou .CV pour un bloc).', true);
     else if (n) wMsg(n + (n > 1 ? ' lignes ajoutées.' : ' ligne ajoutée.'), false);
   }
-  $('wAddBtn').addEventListener('click', () => { wAdd([$('wAdd').value]); $('wAdd').value = ''; });
+  $('wAddBtn').addEventListener('click', () => {
+    if (!$('wAdd').value.trim()) { wMsg('Écrivez d\'abord le nom d\'une variable (par exemple M1), ou touchez « Ajouter toutes les E/S ».', true); try { $('wAdd').focus(); } catch (e) { /* champ absent */ } return; }
+    wAdd([$('wAdd').value]); $('wAdd').value = '';
+  });
   $('wAdd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { wAdd([$('wAdd').value]); $('wAdd').value = ''; } });
   $('wAll').addEventListener('click', () => wAdd(IO.map((d) => d.name)));
   $('wTable').addEventListener('change', () => { const k = parseInt($('wTable').value, 10); if (k >= 0 && k < watch.tables.length) { watch.cur = k; saveWatch(); renderWatch(); } });

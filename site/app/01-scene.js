@@ -246,7 +246,7 @@
       st0.acts = st0.acts.map(rn);
       st0.tr.forEach((t) => { if (t.c) { const [ok, out2] = renameInProgram(pairs, t.c); if (ok) t.c = out2; } });
     });
-    saveLad(); saveGraf();
+    saveLad(); saveGraf(); grafReset();
     atOnRename(pairs); // les réseaux LAD/FBD de l'atelier suivent aussi
   }
   // Signaux d'une pièce ; pour une bande, ceux de son moteur (partagé par toutes les bandes du même nom).

@@ -22,10 +22,10 @@
   function openCreation(c) {
     const before = snapAll(toText(scene));
     if (exo) quitExo('Une création a été ouverte : exercice arrêté.');
-    src.value = c.programme; lad = c.ladder; graf = c.grafcet;
+    src.value = c.programme; lad = c.ladder; graf = c.grafcet; grafReset();
     const e = setScene(c.scene);
     if (e) {
-      src.value = before.p; lad = cleanLad(JSON.parse(before.l)); graf = cleanGraf(JSON.parse(before.g)); setScene(before.s);
+      src.value = before.p; lad = cleanLad(JSON.parse(before.l)); graf = cleanGraf(JSON.parse(before.g)); grafReset(); setScene(before.s);
       saveLad(); saveGraf(); return e;
     }
     saveLad(); saveGraf(); pushUndo(before); undoBtns();

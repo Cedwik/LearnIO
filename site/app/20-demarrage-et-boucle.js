@@ -124,6 +124,7 @@
       fast = now;
       if (!$('tab-lad').hidden) { if (!$('ladEdit').hidden) ladLive(st); else renderLadder(); }
       grafLive(); // aussi pour le pupitre, même onglet fermé
+      if (v3dOn) viewBtns(); // en 3D, la vue bouge sans passer par le site : « Recentrer » suit
       exoLive(); // même onglet fermé : la réussite d'un exercice s'annonce dans la ligne d'état
       if (!$('tab-wire').hidden) wireLive(st);
       if (!$('tab-chrono').hidden) renderChrono();

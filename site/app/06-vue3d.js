@@ -13,7 +13,7 @@
     convTo: (pt) => { if (convFrom) setGhost(convFrom.p, pt); return ghost; },
     convEnd: (pt) => { if (convFrom) applyTool(convFrom.p, pt); convFrom = null; ghost = null; },
     rotate: (dir) => rotateSel(dir),
-    partMenu: (i, x, y) => partMenu(i, x, y),
+    partMenu: (i, x, y) => partMenu(i, x, y), longPress: (el, open) => longPress(el, open),
     sensLook: (p) => sensLook(p),
     pickPart: (i, add) => { if (i < 0) { setSelection([]); return; } const cur = selection(); setSelection(add ? (cur.indexOf(i) >= 0 ? cur.filter((k) => k !== i) : cur.concat([i])) : [i]); },
     // Pose donnée par la poignée 3D : déplacement (dx, dy, dz) et rotation da (degrés) de la sélection, autour de son centre.
@@ -58,14 +58,14 @@
     v3dBusy = true; b.textContent = '3D…'; b.disabled = true;
     try {
       if (!v3d) v3d = await import('./vue3d.js?v=' + encodeURIComponent(VERSION));
-      v3dOn = true; cv.hidden = true; $('scene3d').hidden = false; size3d();
+      v3dOn = true; cv.hidden = true; $('scene3d').hidden = false; size3d(); viewBtns();
       await v3d.start(api3d, $('scene3d'));
       catalogThumbs();
       for (const id of ['zOut', 'zIn', 'rotL', 'rotR', 'viewInfo']) $(id).hidden = true; // zoom et quarts de tour : seulement en 2D
       $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
       viewSwitch(true);
     } catch (e) {
-      v3dOn = false; $('scene3d').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false;
+      v3dOn = false; $('scene3d').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false; viewBtns();
       $('viewInfo').textContent = 'La vue 3D n\'a pas pu s\'ouvrir : ' + (e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue');
     } finally { v3dBusy = false; b.disabled = false; b.textContent = '3D'; }
   }
@@ -158,9 +158,12 @@
   // À la souris : l'aperçu suit le pointeur, sans cliquer.
   cv.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) setGhost(places() ? worldAt(ev) : null); });
   cv.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse' && !pts.size) ghost = null; });
+  // Un menu vient de s'ouvrir sous le doigt (appui long) : le geste en cours ne fait plus rien, ni en glissant ni en se levant.
+  function cancelGesture() { if (g) g.dead = true; moveDrag = null; rectSel = null; convFrom = null; ghost = null; }
   cv.addEventListener('pointermove', (ev) => {
     if (!pts.has(ev.pointerId) || !g) return;
     const p = local(ev); pts.set(ev.pointerId, p);
+    if (g.dead) return;
     if (g.kind === 'two' && pts.size >= 2) {
       const [a, b] = [...pts.values()];
       const d = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -190,6 +193,7 @@
     if (!pts.has(ev.pointerId)) return;
     pts.delete(ev.pointerId);
     if (!g) return;
+    if (g.dead) { if (pts.size === 0) g = null; return; }
     const up = ev.type === 'pointerup';
     if (g.kind === 'one' && mode === 'edit' && g.fresh && !g.pan && up) {
       const pt = worldAt(ev) || g.pt;
@@ -416,7 +420,7 @@
   function stepHistory(from, to, word) {
     if (!from.length) return;
     const t = from.pop(), cur = t.p != null ? snapAll(toText(scene)) : { s: toText(scene) };
-    if (t.p != null) { src.value = t.p; try { lad = cleanLad(JSON.parse(t.l)); graf = cleanGraf(JSON.parse(t.g)); } catch (x) { /* schémas laissés tels quels */ } saveLad(); saveGraf(); }
+    if (t.p != null) { src.value = t.p; try { lad = cleanLad(JSON.parse(t.l)); graf = cleanGraf(JSON.parse(t.g)); } catch (x) { /* schémas laissés tels quels */ } saveLad(); saveGraf(); grafReset(); }
     if (t.w) { try { watch = cleanWatch(JSON.parse(t.w)); saveWatch(); renderWatch(); } catch (x) { /* tables laissées telles quelles */ } }
     const e = setScene(t.s);
     if (e) { setScene(cur.s); edMsg(e, true); } else { to.push(cur); edMsg(word, false); }

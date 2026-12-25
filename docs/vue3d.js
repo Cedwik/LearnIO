@@ -123,12 +123,20 @@ function setup() {
   // Clic droit (sans glisser) ou appui long au doigt sur une pièce : son menu
   let rDown = null;
   renderer.domElement.addEventListener('pointerdown', (e) => { rDown = { x: e.clientX, y: e.clientY }; }, true);
+  const menuAt = (x, y, finger) => {
+    const i = partUnder(x, y);
+    if (i < 0 || !api.partMenu) return;
+    // au doigt, le geste en cours s'arrête là : le doigt qui se lève ne pose rien et ne choisit rien de plus
+    if (finger) { if (ed) { ed = null; showMarks(null); showGhost(null); } down = null; }
+    showCard(-1); api.partMenu(i, x, y);
+  };
   renderer.domElement.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (rDown && Math.hypot(e.clientX - rDown.x, e.clientY - rDown.y) > 6) return;
-    const i = partUnder(e.clientX, e.clientY);
-    if (i >= 0 && api.partMenu) { showCard(-1); api.partMenu(i, e.clientX, e.clientY); }
+    menuAt(e.clientX, e.clientY);
   });
+  // Au doigt : appui long (compté par le site, voir longPress), sauf pendant qu'on pose une pièce
+  if (api.longPress) api.longPress(renderer.domElement, (x, y) => { const t = api.tool(); if (!editing() || t === 'sel' || t === 'move') menuAt(x, y, true); });
   // Deux doigts qui tournent l'un autour de l'autre : la vue tourne du même angle autour du point visé (le geste des cartes),
   // en plus de pincer (zoomer) et de glisser à deux doigts (tourner et incliner), que gère OrbitControls.
   const tw = new Map(), UP = new THREE.Vector3(0, 1, 0);
@@ -387,6 +395,12 @@ function resize() {
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 
+// La vue est-elle à sa place de départ ? (« Recentrer » ne s'offre que si elle a bougé)
+export function atHome() {
+  if (!camera || !controls) return true;
+  const sc = api.scene, s = Math.max(sc.w, sc.h), p = camera.position, g = controls.target;
+  return Math.abs(p.x - s * 0.32) + Math.abs(p.y - s * 0.52) + Math.abs(p.z - s * 0.62) + Math.abs(g.x) + Math.abs(g.y - 0.5) + Math.abs(g.z) < 0.02;
+}
 export function resetCamera() {
   const sc = api.scene, s = Math.max(sc.w, sc.h);
   controls.target.set(0, 0.5, 0);

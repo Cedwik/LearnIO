@@ -242,6 +242,7 @@
     });
     const t = chCur.a != null && chCur.b != null ? 'A → B : ' + Math.abs(chCur.b - chCur.a) * 10 + ' ms (' + Math.abs(chCur.b - chCur.a) + ' cycles)' : chCur.a != null ? 'Touchez le chronogramme pour placer le curseur B.' : 'Touchez le chronogramme pour placer le curseur A, puis le curseur B : l\'écart s\'affiche ici.';
     if ($('chCurTxt').textContent !== t) $('chCurTxt').textContent = t;
+    $('chClear').disabled = chCur.a == null; // rien à effacer : le bouton attend
   }
   // Curseurs : un toucher place A, le suivant B, le suivant recommence avec A.
   let chCur = { a: null, b: null }, chGeo = null;

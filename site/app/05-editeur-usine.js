@@ -188,7 +188,17 @@
     else if (lastEditErr) edMsg(why(lastEditErr), true);
   }
   // ---------- Gestes : déplacer, zoomer, tourner la vue ----------
-  function viewInfo() { const deg = Math.round(((cam.ang * 180 / Math.PI) % 360 + 360) % 360); $('viewInfo').textContent = 'Zoom ×' + cam.zoom.toFixed(1).replace('.', ',') + ' · vue ' + deg + '°' + (cam.flat ? '' : ' · inclinaison ' + Math.round(cam.tilt * 180 / Math.PI) + '°'); }
+  function viewInfo() {
+    const deg = Math.round(((cam.ang * 180 / Math.PI) % 360 + 360) % 360); $('viewInfo').textContent = 'Zoom ×' + cam.zoom.toFixed(1).replace('.', ',') + ' · vue ' + deg + '°' + (cam.flat ? '' : ' · inclinaison ' + Math.round(cam.tilt * 180 / Math.PI) + '°');
+    viewBtns();
+  }
+  // Aucun bouton mort : on ne zoome pas au-delà des limites, et « Recentrer » ne sert que si la vue a bougé (en 2D comme en 3D)
+  function viewBtns() {
+    const off = (id, v) => { const b = $(id); if (b.disabled !== v) b.disabled = v; };
+    off('zIn', cam.zoom >= 5 - 1e-6); off('zOut', cam.zoom <= 1 + 1e-6);
+    const turned = Math.abs(Math.sin(cam.ang)) > 1e-6 || Math.cos(cam.ang) < 0;
+    off('vReset', v3dOn ? !!(v3d && v3d.atHome && v3d.atHome()) : (cam.zoom <= 1 + 1e-6 && !cam.px && !cam.py && !turned));
+  }
   function clampCam() {
     cam.zoom = Math.min(5, Math.max(1, cam.zoom));
     // On peut pousser la scène jusqu'à 60 % hors du cadre, même sans zoom : elle suit toujours le doigt.
@@ -227,5 +237,5 @@
     cam.zoom = 1; cam.px = 0; cam.py = 0; if (started) layout();
   }
   $('vFlat').hidden = true;
-  $('vReset').addEventListener('click', () => { if (v3dOn && v3d) { v3d.resetCamera(); return; } cam.zoom = 1; cam.px = 0; cam.py = 0; cam.ang = 0; cam.tilt = TILT0; applyTilt(); layout(); });
+  $('vReset').addEventListener('click', () => { if (v3dOn && v3d) { v3d.resetCamera(); viewBtns(); return; } cam.zoom = 1; cam.px = 0; cam.py = 0; cam.ang = 0; cam.tilt = TILT0; applyTilt(); layout(); });
 
