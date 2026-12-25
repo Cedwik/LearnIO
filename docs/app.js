@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.27.0', BUILD = '25/12/2026 15:12'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.28.0', BUILD = '25/12/2026 16:10'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -4985,7 +4985,20 @@
   const LCW = 104, LRH = 76, LWY = 40; // largeur d'un élément, hauteur d'une ligne, hauteur du fil dans la ligne
   // { net } | { net, path } | { net, out } | { net, gate: { l, e } } : porte & du logigramme, faite des éléments 0 à e de la
   // liste de chemin l (gate.pin : porte qui reçoit aussi le courant d'avant un groupe, non modifiable directement)
+  // | { net, at: { l, i } } : point d'insertion posé sur un fil, avant l'élément de rang i de la liste de chemin l
   let atSel = null;
+  // Zone touchable d'un fil : la toucher y pose le point d'insertion (la prochaine instruction s'y place)
+  function atInsZone(g, x, y, w, h, l, i, onPick) {
+    const r = atSv('rect', { x, y, width: w, height: h, class: 'ins-hit', 'data-at': l.join(',') + '|' + i }, g);
+    atSv('title', null, r, 'Touchez ce fil, puis une instruction : elle se place ici');
+    r.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ at: { l, i } }); });
+  }
+  // Repère du point d'insertion choisi
+  const atInsIs = (l, i) => !!(atSel && atSel.net === atNetCur && atSel.at && atSel.at.i === i && atSamePath(atSel.at.l, l));
+  function atInsMark(g, x, y) {
+    const m = atSv('g', { class: 'ins-mark', 'pointer-events': 'none' }, g);
+    atSv('circle', { cx: x, cy: y, r: 8 }, m); atSv('text', { x, y: y + 4.5, class: 'mid' }, m, '+');
+  }
   const atSamePath = (a, b) => a && b && a.length === b.length && a.every((x, k) => x === b[k]);
 
   // Liste qui contient l'élément au chemin p, et sa place : [i] = s[i] ; [i, b, j] = s[i].br[b][j]...
@@ -5080,6 +5093,22 @@
       cx += LCW;
     });
     if (cx < x + W * LCW) atSv('line', { x1: cx, y1: y + LWY, x2: x + W * LCW, y2: y + LWY, class: 'w' + (live && atLflowEndList(st, path, list) ? ' on' : '') }, g);
+    // Points d'insertion (au-dessus des éléments, mais à l'écart de leur symbole et de la poignée d'un groupe parallèle) :
+    // au début de la liste, entre deux éléments, et au bout du réseau. Dans l'atelier seulement (pas dans l'onglet Ladder).
+    if (atOpen && onPick && list.length) {
+      const wy = y + LWY, root = !path.length;
+      let bx = x;
+      list.forEach((e, i) => {
+        const prevPar = i > 0 && list[i - 1].k === 'par';
+        if (i === 0) { if (e.k !== 'par') { const zx = root ? 0 : x + 8, zw = root ? 30 : 26; atInsZone(g, zx, wy - 22, zw, 44, path, 0, onPick); if (atInsIs(path, 0)) atInsMark(g, zx + zw / 2 + (root ? 6 : 0), wy); } }
+        else {
+          const zx = e.k === 'par' ? bx - 36 : prevPar ? bx - 6 : bx - 22, zw = e.k === 'par' ? 28 : prevPar ? 28 : 44;
+          atInsZone(g, zx, wy - 22, zw, 44, path, i, onPick); if (atInsIs(path, i)) atInsMark(g, zx + zw / 2, wy);
+        }
+        bx += (e.k === 'par' ? Math.max(...e.br.map((b2) => atLsize(b2).w)) : 1) * LCW;
+      });
+      if (root) { const prevPar = list[list.length - 1].k === 'par', zx = prevPar ? bx - 6 : bx - 22, zw = prevPar ? 28 : 44; atInsZone(g, zx, wy - 22, zw, 44, path, list.length, onPick); if (atInsIs(path, list.length)) atInsMark(g, zx + zw / 2, wy); }
+    }
   }
   // Courant à la sortie d'une liste (fin de branche)
   function atLflowEndList(st, path, list) { if (!list.length) { const k = path.join(','); return k ? false : false; } const r = st.get(path.concat([list.length - 1]).join(',')); return r ? r.pout : false; }
@@ -5163,6 +5192,8 @@
     });
     return acc || { t: 'leaf', v: 'TRUE', neg: false, path: null };
   }
+  // Point d'insertion juste après ce que couvre un nœud (porte, boîte) : { l, i }, ou null (copie du courant d'avant un groupe)
+  const atFafter = (n) => (n.gpin ? null : n.t === 'and' ? (n.gl ? { l: n.gl, i: n.ge + 1 } : null) : n.path && n.t !== 'leaf' ? { l: n.path.slice(0, -1), i: n.path[n.path.length - 1] + 1 } : null);
   // F_ROW : une entrée (44 px, pour le doigt) ; F_BOX : une boîte et son fil de sortie ; F_GAP : fil entre deux boîtes ;
   // F_STUB : fil d'une entrée ; F_CH : largeur d'un caractère ; F_HEAD, F_FOOT : boîte au-dessus de la première broche
   // et sous la dernière ; F_OW : boîte d'une affectation
@@ -5217,7 +5248,11 @@
     let cy = yt + n.hd;
     n.ch.forEach((c) => {
       const leaf = c.t === 'leaf', yo = atFdraw(g, c, leaf ? bx : bx - F_GAP, cy, live, onPick);
-      if (!leaf) atSv('line', { x1: bx - F_GAP, y1: yo, x2: bx, y2: yo, class: cls(c.rv) }, g);
+      if (!leaf) {
+        atSv('line', { x1: bx - F_GAP, y1: yo, x2: bx, y2: yo, class: cls(c.rv) }, g);
+        const at = atOpen && atFafter(c);
+        if (at) { atInsZone(g, bx - F_GAP - 6, yo - 18, F_GAP + 2, 36, at.l, at.i, onPick); if (atInsIs(at.l, at.i)) atInsMark(g, bx - F_GAP / 2 - 5, yo); }
+      }
       pins.push(yo); cy += c.h;
     });
     const top = pins[0] - F_HEAD, oy = pins[pins.length - 1], title = n.t === 'and' ? '&' : n.t === 'or' ? '>=1' : n.t === 'xor' ? 'X' : n.label;
@@ -5303,6 +5338,7 @@
           right = Math.max(right, o.k === 'box' ? xo + 206 + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
         });
         atSv('line', { x1: xr, y1: oy, x2: nt.o.length ? xo : xs, y2: oy, class: wc }, gw);
+        if (atOpen && nt.s.length) { atInsZone(g, xr + 1, oy - 18, xs - xr + 4, 36, [], nt.s.length, pick); if (atInsIs([], nt.s.length)) atInsMark(g, xr + 12, oy); }
         if (pins.length > 1) atSv('line', { x1: xs, y1: oy, x2: xs, y2: pins[pins.length - 1], class: wc }, gw);
         pins.forEach((p, j) => {
           if (j > 0) atSv('line', { x1: xs, y1: p, x2: xo, y2: p, class: wc }, gw);
@@ -5325,8 +5361,9 @@
     svg.addEventListener('drop', (ev) => {
       ev.preventDefault(); svg.classList.remove('drop');
       if (!atDragInstr) return;
-      const tg = ev.target.closest ? ev.target.closest('[data-p],[data-o]') : null;
+      const tg = ev.target.closest ? ev.target.closest('[data-at],[data-p],[data-o]') : null;
       atSel = { net: k };
+      if (tg && tg.dataset.at != null) { const q = tg.dataset.at.split('|'); atSel.at = { l: q[0] ? q[0].split(',').map(Number) : [], i: Number(q[1]) }; atInsert(atDragInstr); atDragInstr = null; return; }
       if (tg && tg.dataset.p != null) atSel.path = tg.dataset.p.split(',').map(Number);
       else if (tg && tg.dataset.o != null) atSel.out = Number(tg.dataset.o);
       atInsert(atDragInstr); atDragInstr = null;
@@ -5371,10 +5408,14 @@
     const nt = b.nets[atSel.net];
     // Porte & choisie : l'instruction se place après sa dernière entrée
     if (atSel.gate) atSel = !atSel.gate.pin && atGateFind(nt, atSel) ? { net: atSel.net, path: atSel.gate.l.concat([atSel.gate.e]) } : { net: atSel.net };
+    // Point d'insertion : s'il n'existe plus (après une annulation...), l'instruction va à la fin
+    if (atSel.at) { const L0 = atListAt(nt.s, atSel.at.l); if (!L0 || !(atSel.at.i >= 0 && atSel.at.i <= L0.length)) atSel = { net: atSel.net }; }
     const contact = ['no', 'nc', 'p', 'n', 'not', 'cmp'].indexOf(id) >= 0;
+    // Une branche parallèle se pose sur l'élément qui précède le point d'insertion (ou le premier de la liste)
+    if (atSel.at && id === 'par') { const L0 = atListAt(nt.s, atSel.at.l); atSel = L0.length ? { net: atSel.net, path: atSel.at.l.concat([Math.max(0, atSel.at.i - 1)]) } : { net: atSel.net }; }
     // Limites d'un réseau : on le dit au lieu de laisser faire (le surplus serait perdu à la relecture)
     const full = (() => {
-      if (contact) { const r = atSel.path ? atListOf(nt, atSel.path) : { list: nt.s }; return r && r.list.length >= AT_MAX.elems ? AT_MAX.elems + ' éléments en série au plus dans un réseau' : ''; }
+      if (contact) { const r = atSel.at ? { list: atListAt(nt.s, atSel.at.l) } : atSel.path ? atListOf(nt, atSel.path) : { list: nt.s }; return r && r.list.length >= AT_MAX.elems ? AT_MAX.elems + ' éléments en série au plus dans un réseau' : ''; }
       if (id === 'par') {
         if (!atSel.path) return '';
         const e = atElemAt(nt, atSel.path);
@@ -5387,7 +5428,8 @@
     atSnap();
     if (contact) {
       const e = id === 'cmp' ? { k: 'cmp', op: '==', a: '', b: '' } : id === 'not' ? { k: 'not' } : { k: id, v: '' };
-      if (atSel.path) { const r = atListOf(nt, atSel.path); r.list.splice(r.idx + 1, 0, e); atSel = { net: atSel.net, path: atSel.path.slice(0, -1).concat([r.idx + 1]) }; }
+      if (atSel.at) { atListAt(nt.s, atSel.at.l).splice(atSel.at.i, 0, e); atSel = { net: atSel.net, path: atSel.at.l.concat([atSel.at.i]) }; }
+      else if (atSel.path) { const r = atListOf(nt, atSel.path); r.list.splice(r.idx + 1, 0, e); atSel = { net: atSel.net, path: atSel.path.slice(0, -1).concat([r.idx + 1]) }; }
       else { nt.s.push(e); atSel = { net: atSel.net, path: [nt.s.length - 1] }; }
     } else if (id === 'par') {
       if (!atSel.path) { if (!nt.s.length) { nt.s.push({ k: 'no', v: '' }); } atSel = { net: atSel.net, path: [nt.s.length - 1] }; }
@@ -5417,7 +5459,7 @@
     const b = atProj.blocks[atCur];
     if (!b || b.lang === 'SCL' || !atSel || atSel.net == null || !b.nets[atSel.net]) return;
     const nt = b.nets[atSel.net];
-    if (atSel.gate && (atSel.gate.pin || !atGateFind(nt, atSel))) { atSel = { net: atSel.net }; atRender(); return; }
+    if (atSel.at || (atSel.gate && (atSel.gate.pin || !atGateFind(nt, atSel)))) { atSel = { net: atSel.net }; atRender(); return; } // rien à supprimer
     atSnap();
     if (atSel.gate) { atListAt(nt.s, atSel.gate.l).splice(0, atSel.gate.e + 1); nt.s = atCleanElems(nt.s, 0); atSel = { net: atSel.net }; } // la porte & et ses entrées
     else if (atSel.path) { const r = atListOf(nt, atSel.path); if (r) r.list.splice(r.idx, 1); nt.s = atCleanElems(nt.s, 0); atSel = { net: atSel.net }; }
@@ -5597,24 +5639,99 @@
   }
   function atBoxKind(f) { atChange((b, nt) => atBoxSet(b, nt.o[atSel.out], f)); }
 
+  // ---------- Choisir une variable dans une liste, sous les champs de la barre ----------
+  let atFields = [];      // champs de texte de la barre : { label, wrap, inp, value, on, kind, need }
+  let atPick = null;      // { key, idx, auto } : champ dont la liste de choix est ouverte (key : la sélection)
+  let atPickHold = false; // un choix de la liste est en cours : la saisie du champ ne doit pas s'enregistrer à sa place
+  const atFine = () => { try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (e) { return false; } };
+  // Ce qui convient à un champ. kind : 'br' / 'bw' (BOOL à lire / à écrire), 'nr' / 'nw' (nombre), 'time', 'count', 'inst:TYPE'
+  // Rend [[groupe, [valeurs]], ...]
+  function atPickItems(b, kind) {
+    const G = [], seen = new Set();
+    const add = (g, vals) => { const v = vals.filter((x) => x && !seen.has(x)); v.forEach((x) => seen.add(x)); if (v.length) G.push([g, v.slice(0, 60)]); };
+    const isB = (t) => t === 'BOOL', isN = (t) => t === 'INT' || t === 'DINT' || t === 'TIME';
+    const io = (input, int) => IO.filter((d) => d.input === input && !!d.int === int).map((d) => d.name);
+    const tags = (ok) => atProj.tags.filter((d) => ok(d.t)).map((d) => d.n);
+    const loc = (ok, write) => b.iface.filter((d) => ok(d.t) && !(write && d.s === 'IN')).map((d) => '#' + d.n);
+    const insts = atProj.tags.concat(b.iface);
+    if (kind === 'br') {
+      add('Entrées', io(true, false)); add('Variables', tags(isB)); add('Bloc', loc(isB, false)); add('Sorties', io(false, false));
+      add('Temporisations, compteurs', insts.filter((d) => AT_BASE.indexOf(d.t) >= 4).map((d) => d.n + '.Q'));
+    } else if (kind === 'bw') { add('Sorties', io(false, false)); add('Variables', tags(isB)); add('Bloc', loc(isB, true)); }
+    else if (kind === 'nr' || kind === 'count') {
+      if (kind === 'count') add('Valeurs', ['1', '2', '3', '5', '10']);
+      add('Entrées', io(true, true)); add('Variables', tags(isN)); add('Bloc', loc(isN, false)); add('Sorties', io(false, true));
+      add('Temporisations, compteurs', insts.filter((d) => ['TON', 'TOF', 'TP'].indexOf(d.t) >= 0).map((d) => d.n + '.ET').concat(insts.filter((d) => d.t === 'CTU' || d.t === 'CTD').map((d) => d.n + '.CV')));
+    } else if (kind === 'nw') { add('Variables', tags(isN)); add('Bloc', loc(isN, true)); add('Sorties', io(false, true)); }
+    else if (kind === 'time') { add('Durées', ['T#500MS', 'T#1S', 'T#2S', 'T#5S', 'T#10S', 'T#30S', 'T#1M']); add('Variables', tags((t) => t === 'TIME')); }
+    else if (kind && kind.indexOf('inst:') === 0) {
+      const t = kind.slice(5);
+      add('Instances ' + t, (b.kind === 'FB' ? b.iface.filter((d) => d.s === 'STAT' && d.t === t).map((d) => d.n) : []).concat(atProj.tags.filter((d) => d.t === t).map((d) => d.n)));
+    }
+    return G;
+  }
+  // Dessine la liste du champ ouvert (filtrée par ce qui est tapé dans le champ)
+  function atPickDraw(b) {
+    const bar = $('atProps'), old = bar.querySelector('.at-pick'); if (old) old.remove();
+    atFields.forEach((f, k) => f.wrap.classList.toggle('pick', !!atPick && atPick.idx === k));
+    const f = atPick && atFields[atPick.idx]; if (!f || !f.kind) return;
+    const typed = f.inp.value.trim().toUpperCase(), flt = typed && typed !== String(f.value || '').toUpperCase() ? typed : '';
+    const box = mk('div', 'at-pick'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Choisir pour ' + f.label);
+    let n = 0;
+    atPickItems(b, f.kind).forEach(([g, vals]) => {
+      const vs = vals.filter((v) => !flt || v.toUpperCase().indexOf(flt) >= 0); if (!vs.length) return;
+      box.appendChild(mk('span', 'sub at-pg', g));
+      vs.forEach((v) => {
+        const bt = mk('button', 'mono' + (v.toUpperCase() === String(f.value || '').toUpperCase() ? ' cur' : ''), v); bt.type = 'button'; bt.dataset.v = v; n++;
+        // le doigt ou la souris posés sur un choix : le champ ne doit pas enregistrer sa saisie à la place du choix
+        bt.addEventListener('pointerdown', () => { atPickHold = true; setTimeout(() => { atPickHold = false; }, 700); });
+        bt.addEventListener('mousedown', (ev) => ev.preventDefault()); // le champ garde le curseur
+        bt.addEventListener('click', () => { atPickHold = false; const c = atOpnd(v.toUpperCase()); if (!c) return; atPick = null; f.on(c); });
+        box.appendChild(bt);
+      });
+    });
+    if (n) bar.appendChild(box);
+  }
+  // Après le dessin de la barre : garde la liste ouverte sur le même champ, ou l'ouvre toute seule sur le premier champ
+  // obligatoire encore vide (élément qui vient d'être posé, ou pas encore nommé). À la souris, le curseur y va aussi.
+  function atPickSync(b) {
+    const key = JSON.stringify(atSel);
+    if (atPick && (atPick.key !== key || !atFields[atPick.idx])) atPick = null;
+    if (!atPick) { const k = atFields.findIndex((f) => f.need && !f.value); if (k >= 0) atPick = { key, idx: k, auto: true }; }
+    atPickDraw(b);
+    if (atPick && atPick.auto && atFine()) { atPick.auto = false; try { atFields[atPick.idx].inp.focus({ preventScroll: true }); } catch (e) { /* champ retiré */ } }
+  }
+
   // ---------- Barre de propriétés de l'élément choisi ----------
+  // opts : ph (exemple), expr (calcul libre), pick (ce que la liste propose, voir atPickItems), need (champ obligatoire)
   function atField(label, value, on, opts) {
     const wrap = mk('label', 'atf'); wrap.appendChild(mk('span', 'sub', label));
     let inp;
     if (opts && opts.choices) { inp = mk('select'); opts.choices.forEach(([v, t]) => { const o2 = mk('option', null, t); o2.value = v; inp.appendChild(o2); }); inp.value = value; inp.addEventListener('change', () => on(inp.value)); }
     else {
-      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 60; inp.setAttribute('list', 'atNames'); inp.spellcheck = false; inp.autocapitalize = 'characters';
+      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 60; inp.spellcheck = false; inp.autocapitalize = 'characters';
+      if (!(opts && opts.pick)) inp.setAttribute('list', 'atNames'); // les champs qui ont leur liste de choix n'ont pas besoin de celle du navigateur
       if (opts && opts.ph) inp.placeholder = opts.ph;
-      const go = () => { const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; const c = opts && opts.expr ? atExpr(v) : atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };
+      const go = () => { if (atPickHold) return; const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; atPick = null; const c = opts && opts.expr ? atExpr(v) : atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };
       inp.addEventListener('change', go); inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
+      // La liste de choix s'ouvre sur le champ où l'on entre, et se filtre à la frappe
+      const idx = atFields.length, b0 = atProj.blocks[atCur];
+      atFields.push({ label, wrap, inp, value: value || '', on, kind: opts && opts.pick, need: !!(opts && opts.need) });
+      inp.addEventListener('focus', () => { if (!atPick || atPick.idx !== idx) { atPick = { key: JSON.stringify(atSel), idx }; atPickDraw(b0); } });
+      inp.addEventListener('input', () => { if (atPick && atPick.idx === idx) atPickDraw(b0); });
     }
     wrap.appendChild(inp); return wrap;
   }
-  function atProps(b) {
+  function atProps(b) { atFields = []; atPropsIn(b); atPickSync(b); }
+  function atPropsIn(b) {
     const bar = $('atProps'); bar.textContent = '';
     if (!atSel || atSel.net == null || !b.nets[atSel.net]) { bar.appendChild(mk('span', 'sub', 'Touchez un élément d\'un réseau pour le régler, puis choisissez une instruction : elle se place juste après.')); return; }
     const nt = b.nets[atSel.net], set = (fn) => (v) => { atSnap(); fn(v); atCommit(); atRender(true); };
     const del = mk('button', 'danger', 'Supprimer'); del.addEventListener('click', atDelete);
+    if (atSel.at) {
+      if (atListAt(nt.s, atSel.at.l)) { bar.appendChild(mk('span', null, 'Point d\'insertion posé sur le fil : l\'instruction que vous choisissez se place là.')); return; }
+      atSel = { net: atSel.net };
+    }
     if (atSel.gate) {
       // Porte & du logigramme
       if (atSel.gate.pin) { bar.appendChild(mk('span', null, 'Porte & : ' + AT_GATE_PIN + '.')); return; }
@@ -5631,25 +5748,31 @@
       }
       if (e.k !== 'not') atSegBar(bar, 'Type', atElemKinds(b.lang), e.k, atElemKind);
       if (e.k === 'cmp') {
-        bar.appendChild(atField('IN1', e.a, set((v) => { e.a = v; }), { ph: 'MOT1 ou 5' }));
+        bar.appendChild(atField('IN1', e.a, set((v) => { e.a = v; }), { ph: 'MOT1 ou 5', pick: 'nr', need: true }));
         atSegBar(bar, 'Comparaison', AT_CMP.map((c) => [c, c === '==' ? '=' : c, AT_CMP_TXT[c]]), e.op, set((v) => { e.op = v; }));
-        bar.appendChild(atField('IN2', e.b, set((v) => { e.b = v; }), { ph: 'MOT2 ou 5' }));
-      } else if (e.k !== 'not') bar.appendChild(atField('Opérande', e.v, set((v) => { e.v = v; }), { ph: 'S1, MARCHE...' }));
+        bar.appendChild(atField('IN2', e.b, set((v) => { e.b = v; }), { ph: 'MOT2 ou 5', pick: 'count', need: true }));
+      } else if (e.k !== 'not') bar.appendChild(atField('Opérande', e.v, set((v) => { e.v = v; }), { ph: 'S1, MARCHE...', pick: 'br', need: true }));
       else bar.appendChild(mk('span', null, 'NOT : inverse le résultat logique de ce qui est à sa gauche.'));
     } else if (atSel.out != null) {
       const o = nt.o[atSel.out]; if (!o) return;
       if (o.k !== 'box') {
         atSegBar(bar, 'Type', atOutKinds(b.lang), o.k, atOutKind);
-        bar.appendChild(atField('Opérande', o.v, set((v) => { o.v = v; }), { ph: 'M1, MARCHE...' }));
+        bar.appendChild(atField('Opérande', o.v, set((v) => { o.v = v; }), { ph: 'M1, MARCHE...', pick: 'bw', need: true }));
       } else {
         const spec = AT_BOX[o.f];
         const fam = atFamOf(o.f);
         if (fam) atSegBar(bar, 'Boîte', fam.map((f) => [f, AT_BOX_SYM[f] || f, f + ' (' + AT_BOX_TXT[f] + ')']), o.f, atBoxKind);
         else bar.appendChild(mk('strong', null, o.f === 'CALL' ? 'Appel de ' + (o.b || '?') : o.f));
-        if (spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB')) bar.appendChild(atField('Instance', o.i, set((v) => { o.i = v; }), { ph: 'T1' }));
-        const params = o.f === 'CALL' ? atCallParams(o).map((d) => d.n) : spec.ins.concat(spec.outs);
-        params.forEach((n2) => bar.appendChild(atField(n2 === 'EXPR' ? 'Calcul' : n2, o.p[n2], set((v) => { if (v) o.p[n2] = v; else delete o.p[n2]; }), { ph: n2 === 'PT' ? 'T#2S' : n2 === 'EXPR' ? '(A + B) * 100 / C' : '', expr: n2 === 'EXPR' })));
-        if (spec.q) bar.appendChild(atField('Q →', o.q, set((v) => { o.q = v; }), { ph: 'bobine sur Q' }));
+        if (spec.inst || (o.f === 'CALL' && atBlockKind(o.b) === 'FB')) bar.appendChild(atField('Instance', o.i, set((v) => { o.i = v; }), { ph: 'T1', pick: 'inst:' + (spec.inst || o.b) }));
+        const call = o.f === 'CALL' ? atCallParams(o) : null, params = call ? call.map((d) => d.n) : spec.ins.concat(spec.outs);
+        // Ce que la liste propose pour chaque réglage, et s'il est obligatoire
+        const kindOf = (n2) => {
+          if (call) { const d = call.find((q) => q.n === n2), w = d && d.s !== 'IN'; return d && d.t === 'BOOL' ? (w ? 'bw' : 'br') : d && AT_SIMPLE.indexOf(d.t) >= 0 ? (w ? 'nw' : 'nr') : null; }
+          return { PT: 'time', PV: 'count', R: 'br', LD: 'br', ET: 'nw', CV: 'nw', IN: 'nr', IN1: 'nr', IN2: 'count', OUT: 'nw' }[n2] || null;
+        };
+        const needs = !call && !spec.inst;
+        params.forEach((n2) => bar.appendChild(atField(n2 === 'EXPR' ? 'Calcul' : n2, o.p[n2], set((v) => { if (v) o.p[n2] = v; else delete o.p[n2]; }), { ph: n2 === 'PT' ? 'T#2S' : n2 === 'EXPR' ? '(A + B) * 100 / C' : '', expr: n2 === 'EXPR', pick: kindOf(n2), need: needs })));
+        if (spec.q) bar.appendChild(atField('Q →', o.q, set((v) => { o.q = v; }), { ph: 'bobine sur Q', pick: 'bw' }));
       }
     } else {
       bar.appendChild(mk('span', null, 'Réseau ' + (atSel.net + 1) + ' choisi : une instruction s\'ajoute à la fin.'));
@@ -5792,6 +5915,7 @@
   let atOpen = false, atCur = 0, atView = 'block', atMon = false, atMap = null, atText = '', atSeen = null, atChk = 0, atMonInst = '';
   const atUndoS = [], atRedoS = [];
   let atLastSnap = 0, atLoadedKey = null, atLoadedBuilt = '';
+  let atShown = ''; // vue et bloc affichés au dernier rendu complet (pour garder la position de défilement)
 
   // Noms connus (complétion, couleurs) : E/S, table des variables, blocs, interface du bloc ouvert
   function atKnownNames() {
@@ -6051,17 +6175,22 @@
     // Centre
     const H = $('atHead'), I = $('atIface'), P = $('atProps'), B = $('atBody'), R = $('atInstr');
     if (!full && atView === 'block' && b && b.lang !== 'SCL') { atBodyRender(b); atProps(b); return; }
-    H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
-    P.hidden = true;
-    if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
-    if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
-    if (!b) return;
-    atHeadRender(H, b);
-    atIfaceRender(I, b);
-    R.hidden = false; atInstrRender(R, b);
-    if (b.lang === 'SCL') { atScl = sclEditor(b); B.appendChild(atScl); }
-    else { P.hidden = false; atProps(b); atBodyRender(b); }
-    atFillNames(); atCheck();
+    // Le rendu complet vide puis refait le centre : on reste où l'on était (même vue, même bloc), au lieu de remonter en haut
+    const ed = H.parentNode, same = atShown === atView + '|' + atCur, keepY = ed ? ed.scrollTop : 0;
+    atShown = atView + '|' + atCur;
+    try {
+      H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
+      P.hidden = true;
+      if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
+      if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
+      if (!b) return;
+      atHeadRender(H, b);
+      atIfaceRender(I, b);
+      R.hidden = false; atInstrRender(R, b);
+      if (b.lang === 'SCL') { atScl = sclEditor(b); B.appendChild(atScl); }
+      else { P.hidden = false; atProps(b); atBodyRender(b); }
+      atFillNames(); atCheck();
+    } finally { if (ed && same) ed.scrollTop = keepY; }
   }
   function atHeadRender(H, b) {
     const k = atCur, row = mk('div', 'at-bhead');
@@ -6182,6 +6311,21 @@
     atInfo('Rien n\'a été ajouté : un bloc compte ' + AT_MAX.nets + ' réseaux au plus. Continuez dans un nouveau bloc (FC), appelé depuis celui-ci.', 'err');
     return true;
   }
+  // Copie le réseau k juste après lui. Ses temporisations, compteurs, fronts et appels de FB reçoivent leur propre
+  // instance : deux réseaux qui appelleraient la même instance se marcheraient dessus.
+  function atNetDup(b, k) {
+    if (!b.nets[k] || atNetsFull(b)) return;
+    atSnap();
+    const nt = JSON.parse(JSON.stringify(b.nets[k]));
+    nt.o.forEach((o) => {
+      if (o.k !== 'box' || !o.i) return;
+      const type = o.f === 'CALL' ? (atBlockKind(o.b) === 'FB' ? o.b : '') : (AT_BOX[o.f] || {}).inst;
+      if (type) o.i = atNewInstance(b, o.f === 'CALL' ? o.b.slice(0, 16) + '_I' : type === 'CTU' || type === 'CTD' ? 'C' : type === 'R_TRIG' || type === 'F_TRIG' ? 'FR' : 'T', type);
+    });
+    b.nets.splice(k + 1, 0, nt); atSel = { net: k + 1 };
+    atInfo('Réseau ' + (k + 1) + ' copié : la copie est le réseau ' + (k + 2) + '.', 'ok');
+    atCommit(); atRender(true);
+  }
   // Réseaux du bloc (LAD/FBD)
   function atBodyRender(b, live) {
     const B = $('atBody');
@@ -6199,9 +6343,11 @@
       const mv = (d) => { const j = k + d; if (j < 0 || j >= b.nets.length) return; atSnap(); b.nets.splice(j, 0, b.nets.splice(k, 1)[0]); atSel = { net: j }; atCommit(); atRender(true); };
       const up = mk('button', 'mini', '↑'); up.title = 'Monter'; up.disabled = k === 0; up.addEventListener('click', () => mv(-1));
       const dn = mk('button', 'mini', '↓'); dn.title = 'Descendre'; dn.disabled = k === b.nets.length - 1; dn.addEventListener('click', () => mv(1));
+      const cp = mk('button', 'mini', '⧉'); cp.title = 'Dupliquer le réseau'; cp.setAttribute('aria-label', 'Dupliquer le réseau ' + (k + 1)); cp.dataset.dup = String(k);
+      cp.addEventListener('click', () => atNetDup(b, k));
       const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer le réseau';
       x.addEventListener('click', () => { atSnap(); b.nets.splice(k, 1); atSel = null; atCommit(); atRender(true); });
-      hd.append(up, dn, x);
+      hd.append(up, dn, cp, x);
       card.appendChild(hd);
       const cm = mk('input', 'net-c'); cm.value = nt.c; cm.maxLength = 300; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire du réseau ' + (k + 1));
       cm.addEventListener('change', () => { atSnap(); nt.c = atTxt(cm.value, 300); atCommit(); });
@@ -6444,11 +6590,15 @@
     if (!atOpen) return;
     const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
     const mod = e.ctrlKey || e.metaKey;
+    // Le curseur va tout seul dans le champ d'un élément qu'on vient de poser : tant que ce champ est vide, les raccourcis
+    // de l'atelier restent valables (Annuler, Rétablir, Suppr), et Échap quitte le champ.
+    const inProps = typing && $('atProps').contains(document.activeElement), free = !typing || (inProps && !document.activeElement.value);
     if (mod && e.key === 'Enter') { e.preventDefault(); atLoad(); }
     else if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); atCompile(); }
-    else if (!typing && mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); atRestore(e.shiftKey ? atRedoS : atUndoS, e.shiftKey ? atUndoS : atRedoS); }
-    else if (!typing && mod && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); atRestore(atRedoS, atUndoS); }
-    else if (!typing && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); atDelete(); }
+    else if (free && mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); atRestore(e.shiftKey ? atRedoS : atUndoS, e.shiftKey ? atUndoS : atRedoS); }
+    else if (free && mod && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); atRestore(atRedoS, atUndoS); }
+    else if ((!typing && (e.key === 'Delete' || e.key === 'Backspace')) || (free && typing && e.key === 'Delete')) { e.preventDefault(); atDelete(); }
+    else if (inProps && e.key === 'Escape') { e.preventDefault(); atPick = null; document.activeElement.blur(); atPickDraw(atProj.blocks[atCur]); }
     else if (!typing && e.key === 'Escape') { atSel = null; atRender(); }
     else if (typing) return; // la frappe va au champ (complétion, retrait...)
     // Les autres touches restent dans l'atelier (pas de déplacement de pièce de l'usine pendant qu'on programme)
@@ -6694,6 +6844,7 @@
       atCtxMenu(x, y, title + ' — réseau ' + (k + 1), ops.slice(0, 12), b, chg.concat([['✎ Modifier', focusProps], del]));
     } else {
       atCtxMenu(x, y, 'Réseau ' + (k + 1) + (nt.t ? ' : ' + nt.t : ''), [], b, [
+        ['⧉ Dupliquer le réseau', () => atNetDup(b, k)],
         ['＋ Ajouter un réseau après', () => { if (atNetsFull(b)) return; atSnap(); b.nets.splice(k + 1, 0, atNewNet()); atSel = { net: k + 1 }; atCommit(); atRender(true); }],
         ['🗑 Supprimer le réseau', () => atDelete(), 'Confirmer la suppression du réseau']]);
     }

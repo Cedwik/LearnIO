@@ -6,6 +6,7 @@
   let atOpen = false, atCur = 0, atView = 'block', atMon = false, atMap = null, atText = '', atSeen = null, atChk = 0, atMonInst = '';
   const atUndoS = [], atRedoS = [];
   let atLastSnap = 0, atLoadedKey = null, atLoadedBuilt = '';
+  let atShown = ''; // vue et bloc affichés au dernier rendu complet (pour garder la position de défilement)
 
   // Noms connus (complétion, couleurs) : E/S, table des variables, blocs, interface du bloc ouvert
   function atKnownNames() {
@@ -265,17 +266,22 @@
     // Centre
     const H = $('atHead'), I = $('atIface'), P = $('atProps'), B = $('atBody'), R = $('atInstr');
     if (!full && atView === 'block' && b && b.lang !== 'SCL') { atBodyRender(b); atProps(b); return; }
-    H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
-    P.hidden = true;
-    if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
-    if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
-    if (!b) return;
-    atHeadRender(H, b);
-    atIfaceRender(I, b);
-    R.hidden = false; atInstrRender(R, b);
-    if (b.lang === 'SCL') { atScl = sclEditor(b); B.appendChild(atScl); }
-    else { P.hidden = false; atProps(b); atBodyRender(b); }
-    atFillNames(); atCheck();
+    // Le rendu complet vide puis refait le centre : on reste où l'on était (même vue, même bloc), au lieu de remonter en haut
+    const ed = H.parentNode, same = atShown === atView + '|' + atCur, keepY = ed ? ed.scrollTop : 0;
+    atShown = atView + '|' + atCur;
+    try {
+      H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
+      P.hidden = true;
+      if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
+      if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
+      if (!b) return;
+      atHeadRender(H, b);
+      atIfaceRender(I, b);
+      R.hidden = false; atInstrRender(R, b);
+      if (b.lang === 'SCL') { atScl = sclEditor(b); B.appendChild(atScl); }
+      else { P.hidden = false; atProps(b); atBodyRender(b); }
+      atFillNames(); atCheck();
+    } finally { if (ed && same) ed.scrollTop = keepY; }
   }
   function atHeadRender(H, b) {
     const k = atCur, row = mk('div', 'at-bhead');
@@ -396,6 +402,21 @@
     atInfo('Rien n\'a été ajouté : un bloc compte ' + AT_MAX.nets + ' réseaux au plus. Continuez dans un nouveau bloc (FC), appelé depuis celui-ci.', 'err');
     return true;
   }
+  // Copie le réseau k juste après lui. Ses temporisations, compteurs, fronts et appels de FB reçoivent leur propre
+  // instance : deux réseaux qui appelleraient la même instance se marcheraient dessus.
+  function atNetDup(b, k) {
+    if (!b.nets[k] || atNetsFull(b)) return;
+    atSnap();
+    const nt = JSON.parse(JSON.stringify(b.nets[k]));
+    nt.o.forEach((o) => {
+      if (o.k !== 'box' || !o.i) return;
+      const type = o.f === 'CALL' ? (atBlockKind(o.b) === 'FB' ? o.b : '') : (AT_BOX[o.f] || {}).inst;
+      if (type) o.i = atNewInstance(b, o.f === 'CALL' ? o.b.slice(0, 16) + '_I' : type === 'CTU' || type === 'CTD' ? 'C' : type === 'R_TRIG' || type === 'F_TRIG' ? 'FR' : 'T', type);
+    });
+    b.nets.splice(k + 1, 0, nt); atSel = { net: k + 1 };
+    atInfo('Réseau ' + (k + 1) + ' copié : la copie est le réseau ' + (k + 2) + '.', 'ok');
+    atCommit(); atRender(true);
+  }
   // Réseaux du bloc (LAD/FBD)
   function atBodyRender(b, live) {
     const B = $('atBody');
@@ -413,9 +434,11 @@
       const mv = (d) => { const j = k + d; if (j < 0 || j >= b.nets.length) return; atSnap(); b.nets.splice(j, 0, b.nets.splice(k, 1)[0]); atSel = { net: j }; atCommit(); atRender(true); };
       const up = mk('button', 'mini', '↑'); up.title = 'Monter'; up.disabled = k === 0; up.addEventListener('click', () => mv(-1));
       const dn = mk('button', 'mini', '↓'); dn.title = 'Descendre'; dn.disabled = k === b.nets.length - 1; dn.addEventListener('click', () => mv(1));
+      const cp = mk('button', 'mini', '⧉'); cp.title = 'Dupliquer le réseau'; cp.setAttribute('aria-label', 'Dupliquer le réseau ' + (k + 1)); cp.dataset.dup = String(k);
+      cp.addEventListener('click', () => atNetDup(b, k));
       const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer le réseau';
       x.addEventListener('click', () => { atSnap(); b.nets.splice(k, 1); atSel = null; atCommit(); atRender(true); });
-      hd.append(up, dn, x);
+      hd.append(up, dn, cp, x);
       card.appendChild(hd);
       const cm = mk('input', 'net-c'); cm.value = nt.c; cm.maxLength = 300; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire du réseau ' + (k + 1));
       cm.addEventListener('change', () => { atSnap(); nt.c = atTxt(cm.value, 300); atCommit(); });
@@ -658,11 +681,15 @@
     if (!atOpen) return;
     const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
     const mod = e.ctrlKey || e.metaKey;
+    // Le curseur va tout seul dans le champ d'un élément qu'on vient de poser : tant que ce champ est vide, les raccourcis
+    // de l'atelier restent valables (Annuler, Rétablir, Suppr), et Échap quitte le champ.
+    const inProps = typing && $('atProps').contains(document.activeElement), free = !typing || (inProps && !document.activeElement.value);
     if (mod && e.key === 'Enter') { e.preventDefault(); atLoad(); }
     else if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); atCompile(); }
-    else if (!typing && mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); atRestore(e.shiftKey ? atRedoS : atUndoS, e.shiftKey ? atUndoS : atRedoS); }
-    else if (!typing && mod && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); atRestore(atRedoS, atUndoS); }
-    else if (!typing && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); atDelete(); }
+    else if (free && mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); atRestore(e.shiftKey ? atRedoS : atUndoS, e.shiftKey ? atUndoS : atRedoS); }
+    else if (free && mod && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); atRestore(atRedoS, atUndoS); }
+    else if ((!typing && (e.key === 'Delete' || e.key === 'Backspace')) || (free && typing && e.key === 'Delete')) { e.preventDefault(); atDelete(); }
+    else if (inProps && e.key === 'Escape') { e.preventDefault(); atPick = null; document.activeElement.blur(); atPickDraw(atProj.blocks[atCur]); }
     else if (!typing && e.key === 'Escape') { atSel = null; atRender(); }
     else if (typing) return; // la frappe va au champ (complétion, retrait...)
     // Les autres touches restent dans l'atelier (pas de déplacement de pièce de l'usine pendant qu'on programme)

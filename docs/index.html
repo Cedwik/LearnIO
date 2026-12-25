@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.27.0"></script>
+<script src="theme.js?v=0.28.0"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -407,7 +407,7 @@ body.at-open{overflow:hidden}
 .net.cur{border-color:var(--amber)}
 .net.bad{border-color:var(--red)}
 .net-h{display:flex;gap:6px;align-items:center;padding:6px 8px}
-.net-h input{flex:1;min-height:32px;background:transparent;border-color:transparent}
+.net-h input{flex:1;min-width:0;min-height:32px;background:transparent;border-color:transparent}
 .net-h input:focus,.net-c:focus{border-color:var(--line);background:var(--bg)}
 .net-c{display:block;width:calc(100% - 16px);margin:0 8px 4px;min-height:28px;font-size:13px;color:var(--mut);background:transparent;border-color:transparent}
 .net-w{overflow-x:auto;padding:4px 6px 8px}
@@ -422,6 +422,15 @@ body.at-open{overflow:hidden}
 .net-svg .box{fill:var(--row);stroke:var(--mut);stroke-width:1.5}
 .net-svg .fbd-box .box{cursor:pointer}
 .at-seg{flex-wrap:wrap}
+.atf.pick input{border-color:var(--amber)}
+.at-pick{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-height:156px;overflow:auto;padding-top:6px;border-top:1px solid var(--line)}
+.at-pick button{padding:0 10px;min-width:44px;font-size:13px}
+.at-pick button.cur{border-color:var(--amber);background:var(--sel)}
+.at-pick .at-pg{font-size:11px}
+.net-svg .ins-hit{fill:transparent;cursor:copy}
+.net-svg .ins-hit:hover{fill:rgba(242,181,58,.16)}
+.net-svg .ins-mark circle{fill:var(--amber)}
+.net-svg .ins-mark text{fill:var(--onacc);font-weight:700;font-size:13px}
 .at-seg button{padding:0 12px;min-width:44px;white-space:nowrap}
 .net-svg .hit{fill:transparent;stroke:none;cursor:pointer}
 .net-svg .sel .hit{fill:rgba(242,181,58,.12);stroke:var(--amber);stroke-width:1.5}
@@ -983,7 +992,7 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 <ul>
 <li>Bouton <b>⌨ Programmer</b> (en haut) : l'atelier s'ouvre en plein écran. À gauche, les <b>blocs</b> : <b>Main [OB1]</b> est le programme cyclique ; ajoutez des <b>FC</b> (fonctions, sans mémoire) et des <b>FB</b> (blocs fonctionnels, avec mémoire d'instance).</li>
 <li>Chaque bloc est écrit dans <b>un seul langage</b> : <b>LAD</b> (schéma à contacts), <b>FBD</b> (logigramme) ou <b>SCL</b> (texte). LAD et FBD se changent l'un en l'autre à tout moment. Un bloc SCL se <b>convertit en LAD ou FBD</b> : une instruction devient un réseau (IF → mise à 1 / mise à 0 ou MOVE, ELSIF et ELSE compris, calculs → ADD, DIV… ou CALCULATE). Si une ligne n'a pas d'équivalent en schéma (par exemple <code>x := NOT x</code> dans un IF), rien ne change et l'atelier dit laquelle. Dans l'onglet Ladder, « Modifier en LAD dans l'atelier » ouvre Main directement en LAD.</li>
-<li><b>LAD / FBD</b> : touchez un élément d'un réseau, puis une instruction à droite : elle se place juste après (ou glissez-la sur le réseau à la souris). Les réglages de l'élément choisi (opérande, temps, instance...) sont dans la barre au-dessus des réseaux. « Branche parallèle » met l'élément choisi en parallèle avec un nouveau contact. En <b>FBD</b>, tous les fils sont droits : la sortie d'une boîte est à la hauteur de sa dernière entrée, et la boîte suivante se range à cette hauteur. Un petit rond sur une broche est une inversion ; celui d'un NOT se touche pour le choisir, puis le supprimer.</li>
+<li><b>LAD / FBD</b> : touchez un élément d'un réseau, puis une instruction à droite : elle se place juste après (ou glissez-la sur le réseau à la souris). Ou <b>touchez un fil</b> : un repère <b>+</b> s'y pose et l'instruction choisie se place là, y compris au début d'un réseau ou d'une branche. Dès qu'un élément est posé, une <b>liste</b> propose les variables qui conviennent (entrées, sorties, variables, durées toutes prêtes) : touchez-en une, ou tapez le nom. Le bouton <b>⧉</b> d'un réseau sert à le <b>Dupliquer</b> : la copie reçoit ses propres temporisations et compteurs. Les réglages de l'élément choisi (opérande, temps, instance...) sont dans la barre au-dessus des réseaux. « Branche parallèle » met l'élément choisi en parallèle avec un nouveau contact. En <b>FBD</b>, tous les fils sont droits : la sortie d'une boîte est à la hauteur de sa dernière entrée, et la boîte suivante se range à cette hauteur. Un petit rond sur une broche est une inversion ; celui d'un NOT se touche pour le choisir, puis le supprimer.</li>
 <li><b>Changer directement</b> : touchez un élément, puis un des boutons de la barre au-dessus des réseaux (ou faites un clic droit, un appui long au doigt). Un contact devient inversé, front ou comparaison ; une sortie devient =, /=, S ou R ; une boîte se change dans sa famille en gardant ses réglages (TON, TOF, TP · CTU, CTD · R_TRIG, F_TRIG · ADD, SUB, MUL, DIV, MOD) ; en FBD, une porte devient <b>&amp;</b> (ET), <b>&gt;=1</b> (OU) ou <b>X</b> (OU exclusif) sans toucher à ses entrées. L'instance d'une boîte change de type avec elle ; si une autre boîte l'appelle aussi, la boîte changée reçoit une nouvelle instance. La sortie d'une porte <b>X</b> est à 1 quand un nombre impair de ses entrées est à 1. Le schéma à contacts n'a pas de OU exclusif : un bloc qui contient une porte X reste en FBD.</li>
 <li><b>Le schéma est le programme</b> : ce qui est dessiné est ce que l'automate exécute. Un <b>NOT</b> inverse le courant qui lui arrive, comme dans TIA : dans une branche parallèle, il inverse donc aussi ce qui précède le groupe. Un réseau compte au plus 16 éléments en série, 8 branches et 8 sorties, un bloc 60 réseaux : au-delà, l'atelier le dit et rien n'est coupé (une conversion depuis le SCL est alors refusée, avec la raison). Si le texte d'un bloc en schéma est retouché à la main dans l'onglet Programme, le bloc s'ouvre ensuite en SCL : c'est ce texte que l'automate exécute. La visualisation se met en pause tant que le bloc affiché n'est pas celui de l'automate ; « Charger » la relance. Un front (P ou N) dans une fonction FC exécutée plusieurs fois par cycle est refusé : sa mémoire serait commune à tous les appels, faites-en un FB.</li>
 <li><b>SCL</b> : couleurs, numéros de ligne, liste des noms en tapant (ou Ctrl+Espace). Comme dans TIA, on peut écrire <code>#local</code> et <code>"GLOBAL"</code>.</li>
@@ -1057,6 +1066,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.27.0"></script>
+<script src="app.js?v=0.28.0"></script>
 </body>
 </html>
