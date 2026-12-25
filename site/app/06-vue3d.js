@@ -120,8 +120,8 @@
   const gridBtn = () => { $('vGrid').setAttribute('aria-pressed', String(showGrid)); $('vGrid').title = showGrid ? 'Quadrillage affiché : toucher pour le cacher' : 'Quadrillage caché : toucher pour l\'afficher'; };
   gridBtn();
   $('vGrid').addEventListener('click', () => { showGrid = !showGrid; store.set('learnio.grille', showGrid ? '1' : '0'); gridBtn(); });
-  const HINT_3D = 'Vue 3D : un doigt pour tourner autour, deux doigts pour zoomer et déplacer. Touchez une pièce pour voir ses signaux.';
-  const HINT_3D_EDIT = 'Édition en 3D : clic gauche ou un doigt pour l\'outil choisi. Avec « Sélection », touchez une pièce : tirez les flèches pour la déplacer, ou choisissez « Rotation » (anneau, ou ↺ ↻ d\'un cran) pour la faire pivoter. Clic droit ou deux doigts : tourner la vue ; molette ou pincer : zoomer.';
+  const HINT_3D = 'Vue 3D : un doigt pour déplacer, deux doigts pour tourner (glissez-les ou faites-les pivoter), pincer pour zoomer. À la souris : clic gauche pour tourner, clic droit pour déplacer, molette pour zoomer. Touchez une pièce pour voir ses signaux.';
+  const HINT_3D_EDIT = 'Édition en 3D : avec « Sélection » ou « Déplacer la vue », un doigt (ou le clic gauche) glissé déplace la vue ; avec un autre outil, il sert à l\'outil. Avec « Sélection », touchez une pièce : tirez les flèches pour la déplacer, ou choisissez « Rotation » (anneau, ou ↺ ↻ d\'un cran) pour la faire pivoter. Deux doigts ou clic droit : tourner la vue ; pincer ou molette : zoomer.';
   // Vue choisie gardée dans ce navigateur : la 3D à l'ouverture, sauf si l'on a choisi la 2D
   $('v2d').addEventListener('click', () => { store.set('learnio.vue', '2d'); set3d(false); });
   $('v3d').addEventListener('click', () => { store.set('learnio.vue', '3d'); set3d(true); });

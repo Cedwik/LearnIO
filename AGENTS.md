@@ -123,7 +123,8 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 ### À chaque nouvelle version
 1. Monter `VERSION` et mettre la date et l'heure de Bruxelles dans `BUILD` (début de `site/app/00-debut-et-coeur.js`), puis `./assemble-site.sh`, et le même numéro dans `VERSION` de `docs/sw.js` (sinon les navigateurs gardent l'ancienne copie hors connexion), et le même numéro dans `app.js?v=…` de `docs/index.html` (sinon le navigateur garde l'ancien fichier).
 2. `./build-web.sh` : tous les tests passent.
-3. Essayer dans le navigateur, en largeur ordinateur et en largeur téléphone (environ 412 px).
+3. Essayer dans le navigateur, en largeur ordinateur et en largeur téléphone (environ 412 px). **Au doigt, pour de vrai** : tout ce qui se manipule (vue 2D, vue 3D, atelier, GRAFCET) s'essaie avec des gestes de doigt simulés (un doigt glissé, deux doigts, pincer, appui long ; `tests-site/doigt3d.py` montre comment), pas seulement à la souris ni par des clics envoyés à la page. Une largeur de 412 px avec une souris n'est pas un téléphone.
+   **Aucun bouton mort** : chaque outil ou bouton visible dans une vue et un mode doit y faire quelque chose. Un outil sans effet (comme « Déplacer la vue » en 3D jusqu'à la 0.28.0) est un défaut, à chercher avant de livrer.
 4. Relecture sécurité, avec la liste des points vérifiés.
 5. Mettre à jour `docs/cadrage.md` (et le README si ce qu'on peut faire change).
 6. Commit avec un message en français qui dit ce qui change.

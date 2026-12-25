@@ -104,6 +104,7 @@ function setup() {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.12;
   controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.minDistance = 1.5; controls.maxDistance = 60;
+  controls.screenSpacePanning = false; // déplacer la vue, c'est glisser le long du sol : le point visé reste sur le sol
   ro = new ResizeObserver(resize); ro.observe(host);
   // Un clic (ou un toucher) sans glisser sur une pièce ouvre sa fiche ; glisser fait tourner la vue.
   card = document.createElement('div'); card.className = 'pick3d'; card.hidden = true; host.appendChild(card);
@@ -128,6 +129,22 @@ function setup() {
     const i = partUnder(e.clientX, e.clientY);
     if (i >= 0 && api.partMenu) { showCard(-1); api.partMenu(i, e.clientX, e.clientY); }
   });
+  // Deux doigts qui tournent l'un autour de l'autre : la vue tourne du même angle autour du point visé (le geste des cartes),
+  // en plus de pincer (zoomer) et de glisser à deux doigts (tourner et incliner), que gère OrbitControls.
+  const tw = new Map(), UP = new THREE.Vector3(0, 1, 0);
+  let twA = null;
+  const twAngle = () => { const p = [...tw.values()]; return Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x); };
+  renderer.domElement.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; tw.set(e.pointerId, { x: e.clientX, y: e.clientY }); twA = tw.size === 2 ? twAngle() : null; });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (!tw.has(e.pointerId)) return;
+    tw.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (tw.size !== 2 || twA == null || !controls.enabled) return;
+    const a = twAngle(); let d = a - twA; twA = a;
+    if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
+    if (Math.abs(d) > 0.6) return; // saut d'angle (un doigt relevé puis reposé) : ignoré
+    camera.position.sub(controls.target).applyAxisAngle(UP, d).add(controls.target);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) renderer.domElement.addEventListener(ev, (e) => { tw.delete(e.pointerId); twA = null; });
   // Clic de la molette : il sert à la vue 3D, pas au défilement automatique du navigateur (Windows)
   for (const ev of ['mousedown', 'auxclick']) renderer.domElement.addEventListener(ev, (e) => { if (e.button === 1) e.preventDefault(); });
   marks = new THREE.Group(); scene3.add(marks);
@@ -291,19 +308,24 @@ function setupGizmo() {
   }
   host.appendChild(bar3);
 }
-// Boutons de la souris et gestes selon le mode : en Édition, le clic gauche et un doigt servent aux outils.
+// Boutons de la souris et gestes selon le mode et l'outil.
+// Au doigt, partout : un doigt glissé déplace la vue (comme sur le plan 2D), deux doigts la font tourner, pincer zoome.
+// Seule exception : en Édition avec un outil de pose (convoyeur, pièce, gomme), un doigt et le clic gauche servent à l'outil.
+// camMode : 'view' (hors Édition), 'edit-free' (Édition avec « Sélection » ou « Déplacer la vue »), 'edit' (outil de pose).
 function syncControls() {
-  const m = editing() ? 'edit' : 'view';
+  const t = editing() ? api.tool() : '';
+  const m = !editing() ? 'view' : (t === 'sel' || t === 'move') ? 'edit-free' : 'edit';
   if (m === camMode) return;
-  camMode = m;
-  if (m === 'edit') {
-    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
-    controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
-    showCard(-1);
-  } else {
+  const was = camMode; camMode = m;
+  if (m === 'view') {
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+    controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     showMarks(null); if (tc) tc.detach(); gizKey = '';
+  } else {
+    const free = m === 'edit-free';
+    controls.mouseButtons = { LEFT: free ? THREE.MOUSE.PAN : null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+    controls.touches = { ONE: free ? THREE.TOUCH.PAN : null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    if (was === 'view' || was === '') showCard(-1);
   }
 }
 
@@ -755,8 +777,8 @@ function placeTags() {
 function loop() {
   if (!running) return;
   const k = api.sceneKey();
-  if (k !== key) { key = k; build(); if (picked >= 0) fillCard(); if (camMode === 'edit' && !ed) showMarks(null); }
-  syncControls(); if (camMode === 'edit') syncGizmo();
+  if (k !== key) { key = k; build(); if (picked >= 0) fillCard(); if (camMode !== 'view' && !ed) showMarks(null); }
+  syncControls(); if (camMode !== 'view') syncGizmo();
   if (gridLines && api.grid) gridLines.visible = api.grid(); // bouton « Grille »
   update(); controls.update(); renderer.render(scene3, camera); placeTags();
   if (picked >= 0) { const now = performance.now(); if (now - pickAt > 200) { pickAt = now; fillCard(); } }
