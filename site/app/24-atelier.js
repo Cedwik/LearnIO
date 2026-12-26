@@ -542,8 +542,12 @@
         atSnap(); const was = d.t; d.t = ty.value;
         // L'adresse suit le type : bit pour un BOOL, mot pour un INT, rien pour une temporisation ou une instance
         const okBit = d.t === 'BOOL', okWord = ['INT', 'DINT', 'TIME'].indexOf(d.t) >= 0;
-        if (!(okBit && /\./.test(d.a || '')) && !(okWord && /^%MW/.test(d.a || ''))) d.a = (okBit || okWord) && (d.a || was) ? atFreeAddr(atProj, d.t) : '';
+        if (!(okBit && /\./.test(d.a || '')) && !(okWord && /^%MW/.test(d.a || ''))) d.a = (okBit || okWord) && (d.a || was) ? atFreeAddr(atProj, d.t, d) : '';
+        // Un INT devenu DINT ou durée prend quatre octets au lieu de deux : s'il déborde sur la variable suivante, il change d'adresse
+        const ov = d.a ? atOverlap(atProj, d.a, d.t, d) : null, old = d.a;
+        if (ov) d.a = atFreeAddr(atProj, d.t, d);
         atCommit(); atRender(true);
+        if (ov) atInfo(d.n + ' passe de ' + old + ' à ' + (d.a || 'aucune adresse') + ' : en ' + d.t + ', ' + old + ' occuperait les mêmes octets que ' + ov.a + ' (' + ov.n + ').', 'ok');
       });
       const ad = mk('input', 'mono'); ad.value = d.a || ''; ad.maxLength = 10; ad.placeholder = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) >= 0 ? 'aucune' : '—'; ad.setAttribute('aria-label', 'Adresse de ' + d.n);
       ad.disabled = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) < 0;
@@ -552,6 +556,8 @@
         if (v && !AT_ADDR.test(v)) { atInfo('« ' + v + ' » : adresse invalide. Un BOOL prend un bit (%M2.1), un INT un mot (%MW10).', 'err'); ad.value = d.a || ''; return; }
         if (v && /^%[IQ]/.test(v)) { atInfo(v + ' est une adresse d\'entrée ou de sortie de l\'usine : utilisez une adresse %M (mémento).', 'err'); ad.value = d.a || ''; return; }
         if (v && atProj.tags.some((x) => x !== d && x.a === v)) { atInfo('L\'adresse ' + v + ' est déjà utilisée par ' + atProj.tags.find((x) => x !== d && x.a === v).n + '.', 'err'); ad.value = d.a || ''; return; }
+        const ov = v ? atOverlap(atProj, v, d.t, d) : null;
+        if (ov) { atInfo(v + ' occupe les mêmes octets que ' + ov.a + ' (' + ov.n + ') : sur un vrai automate, les deux variables partageraient la même mémoire. Prenez une adresse libre' + (atFreeAddr(atProj, d.t, d) ? ', par exemple ' + atFreeAddr(atProj, d.t, d) : '') + '.', 'err'); ad.value = d.a || ''; return; }
         atSnap(); d.a = v; atCommit(); atRender(true);
       });
       const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + d.n);

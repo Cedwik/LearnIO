@@ -92,7 +92,9 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 - **Toute la logique est dans le cœur Rust.** L'interface ne fait qu'afficher et transmettre. Ce qui s'exécute ou se vérifie (programme, scène, objectifs, renommages, export) passe par le cœur.
 - Exception connue, à corriger avant l'application de bureau : la traduction des réseaux LAD/FBD de l'atelier et du GRAFCET en texte est faite dans le site (`site/app/21-atelier-modele.js`, `11-grafcet.js`). Le cœur revérifie le texte produit.
 - **Zéro dépendance externe** tant que ce n'est pas indispensable. Seule exception acceptée : three.js 0.187.0 pour la vue 3D, copié dans `docs/vendor/three/`. Toute autre dépendance : projet connu et maintenu, version fixée, et me le demander d'abord.
-- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (64 000 caractères, profondeur, 1 500 variables, 40 blocs, 8 appels imbriqués, 20 000 instructions dépliées, calculs vérifiés).
+- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (64 000 caractères, profondeur, 500 opérations à la suite dans une formule, 1 500 variables, 40 blocs, 8 appels imbriqués, 20 000 instructions dépliées, calculs vérifiés).
+- **Rien ne descend sans borne dans le cœur.** Le navigateur ne donne qu'environ 1 Mo de pile : tout ce qui se parcourt en s'appelant soi-même (formules, blocs imbriqués) a une hauteur limitée à l'analyse, et `core/tests/garde_fous.rs` le vérifie dans une petite pile. Toute nouvelle construction du langage : se demander jusqu'où elle peut s'empiler.
+- **Si le cœur tombe quand même, le site ne reste jamais bloqué** (`coreFell`, `site/app/00-debut-et-coeur.js`) : tous les appels au cœur passent par `X`, qui est gardé. Ne jamais appeler le module WebAssembly autrement, ni rattraper une erreur du cœur pour continuer avec lui. `tests-site/long1.py` provoque des chutes pour le vérifier.
 
 ### Sécurité de la page
 - Règle CSP stricte dans `docs/index.html` : la page ne charge que ses propres fichiers. Ne pas l'assouplir.

@@ -1,12 +1,14 @@
 # 0.23.1 : hors connexion dès la deuxième ouverture. Un serveur à part est lancé pour une première visite,
 # puis vraiment arrêté : la page doit se rouvrir, démarrer le simulateur, charger un modèle et la vue 3D.
-import subprocess, sys, time
+import os, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 fails = []
+# Le dossier publié, à côté de ce fichier quel que soit l'endroit où le dépôt est copié
+DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "docs")
 def ok(c, m):
     print(("ok " if c else "KO ") + m)
     if not c: fails.append(m)
-srv = subprocess.Popen([sys.executable, "-m", "http.server", "8766", "--bind", "127.0.0.1"], cwd="/home/claude/learnio/docs", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "8766", "--bind", "127.0.0.1"], cwd=DOCS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.5)
 U = "http://127.0.0.1:8766/index.html"
 def until(pg, expr, sec=40):

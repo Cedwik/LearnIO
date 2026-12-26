@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.30.1', BUILD = '26/12/2026 01:51'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.30.2', BUILD = '26/12/2026 15:00'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -50,11 +50,11 @@
     const res = await fetch('learnio_core.wasm' + Q);
     if (!res.ok) throw new Error('fichier introuvable');
     const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
-    X = instance.exports;
+    X = guard(instance.exports);
     if (DET) {
       // Fenêtre détachée : son cœur sert à vérifier le programme et à lire la scène.
       // L'usine tourne dans la fenêtre principale : les commandes y partent, l'état en revient.
-      const E = instance.exports;
+      const E = X;
       X = Object.assign({}, E);
       X.step = () => 0;
       X.set_run = () => 0;
@@ -91,6 +91,59 @@
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage indisponible */ } },
   };
+  // ---------- Garde-fou : le cœur est tombé ----------
+  // Une erreur du cœur (pile dépassée, arrêt brutal) le laisse dans un état inconnu : on ne le rappelle plus.
+  // Le programme chargé est retiré et la page relancée ; au retour, on le dit et le texte est dans l'historique.
+  // Si le cœur retombe sans que l'on ait rien touché, c'est l'usine qui est mise de côté (dans « Mes créations ») ;
+  // à la troisième fois, on s'arrête et on le dit. Un programme ou une usine enregistrés ne peuvent donc
+  // jamais bloquer le site au rechargement, et rien de ce qui est enregistré n'est effacé.
+  const K_FALL = 'learnio.secours.v1';
+  let fallen = false, fallNote = '', userActed = false;
+  ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, (e) => { if (e.isTrusted) userActed = true; }, true));
+  function readFall() {
+    try {
+      const o = JSON.parse(store.get(K_FALL) || 'null');
+      if (!o || typeof o !== 'object' || !okInt(o.n, 1, 3) || !Number.isFinite(o.t)) return null;
+      return { n: o.n, t: o.t, prog: okStr(o.prog, 64000) ? o.prog : '', scene: okStr(o.scene, 16000) ? o.scene : '', vu: o.vu === 1 ? 1 : 0 };
+    } catch (e) { return null; }
+  }
+  function fallSay(t) { fallNote = t; $('story').textContent = t; $('dot').style.background = '#ff6b5e'; }
+  function coreFell() {
+    if (fallen) return;
+    fallen = true;
+    if (DET) { fallSay("Cette fenêtre s'est arrêtée sur une erreur du simulateur. Fermez-la, puis rouvrez-la depuis la fenêtre principale."); return; }
+    const prev = readFall(), now = Date.now();
+    // Retombé au retour, sans que l'on ait rien touché : ce qui restait enregistré est en cause.
+    const again = !!prev && !userActed && now - prev.t >= 0 && now - prev.t < 600000;
+    const n = again ? Math.min(3, prev.n + 1) : 1;
+    const prog = again ? prev.prog : String($('src').value || '').slice(0, 64000);
+    // Ce qu'une chute précédente avait mis de côté sans avoir pu le dire (page retombée avant) n'est pas abandonné.
+    const kept = prev && !prev.vu ? prev : null;
+    if (kept && kept.prog.trim() && kept.prog !== prog) { try { histPush(kept.prog); } catch (e) { /* historique indisponible */ } }
+    const sc = n < 2 ? (kept ? kept.scene : '') : (prev.scene || String(store.get(K_SCENE) || '').slice(0, 16000));
+    const rec = JSON.stringify({ n, t: now, prog, scene: sc, vu: 0 });
+    store.set(K_PROG, '');
+    if (n >= 2) store.set(K_SCENE, '');
+    store.set(K_FALL, rec);
+    // Sans stockage, rien ne dit au retour que le cœur est tombé : on ne relance pas (ce serait sans fin).
+    if (n >= 3 || store.get(K_FALL) !== rec) {
+      fallSay(n >= 3 ? "Le simulateur est tombé trois fois de suite : il reste à l'arrêt. Rechargez la page pour réessayer ; vos créations enregistrées sont intactes."
+        : "Le simulateur s'est arrêté sur une erreur. Rechargez la page pour repartir.");
+      return;
+    }
+    location.reload();
+  }
+  function guard(E) {
+    const W = {};
+    Object.keys(E).forEach((k) => {
+      const f = E[k];
+      W[k] = typeof f !== 'function' ? f : (...a) => {
+        if (fallen) throw new Error('simulateur arrêté');
+        try { return f(...a); } catch (e) { coreFell(); throw e; }
+      };
+    });
+    return W;
+  }
   const K_CMT = 'learnio.commentaires.v1';
   const okCmt = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
   let comments = {};
@@ -431,6 +484,7 @@
     const m = $('loadMsg');
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
+    if (ok && started && announce) fallNote = ''; // un programme chargé à la main et accepté : le mot sur la chute du cœur a fait son temps
     if (ok) { store.set(K_PROG, src.value); store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
@@ -3962,7 +4016,8 @@
   // ---------- Table de visualisation et de forçage (façon TIA Portal) ----------
   const K_WATCH = 'learnio.tables.v1';
   const W_FMT = [['auto', 'auto'], ['bool', 'booléen'], ['dec', 'décimal'], ['hex', 'hexa 16#'], ['bin', 'binaire 2#'], ['time', 'temps T#']];
-  const W_NAME = /^[A-Z_][A-Z0-9_]{0,31}(\.(Q|ET|CV))?$/;
+  // Une variable, la sortie d'un bloc (T1.Q, C1.CV) ou une donnée d'instance de FB, instances imbriquées comprises (LIGNE.CONV.COMPTE)
+  const W_NAME = /^(?=.{1,100}$)[A-Z_][A-Z0-9_]{0,31}(\.[A-Z_][A-Z0-9_]{0,31}){0,9}$/;
   const W_SPECIAL = ['triées', 'perdues', 'palettes'];
   const okWName = (v) => { const t = String(v == null ? '' : v).trim(); if (W_SPECIAL.indexOf(t.toLowerCase()) >= 0) return t.toLowerCase(); const u = t.toUpperCase(); return W_NAME.test(u) ? u : ''; };
   // Toute table relue (stockage, fichier) est reconstruite et bornée : 10 tables, 40 lignes.
@@ -4127,7 +4182,7 @@
       tb.rows.push({ v, f: 'auto' }); n++;
     }
     saveWatch(); renderWatch();
-    if (bad) wMsg('« ' + bad + ' » n\'est pas un nom valable (lettres, chiffres, _ ; .Q, .ET ou .CV pour un bloc).', true);
+    if (bad) wMsg('« ' + bad + ' » n\'est pas un nom valable (lettres, chiffres, _ ; un point pour un bloc ou une instance : T1.Q, C1.CV, CONV1.COMPTE).', true);
     else if (n) wMsg(n + (n > 1 ? ' lignes ajoutées.' : ' ligne ajoutée.'), false);
   }
   $('wAddBtn').addEventListener('click', () => {
@@ -4154,7 +4209,7 @@
   function watchNames() {
     const names = IO.map((d) => d.name);
     X.vars_dump();
-    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3) return; if (f[1] === 'BOOL' || f[1] === 'INT' || f[1] === 'DINT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
+    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3 || f[0].indexOf('#') >= 0) return; /* # : variable temporaire d'un bloc, remise à zéro à chaque cycle */ if (f[1] === 'BOOL' || f[1] === 'INT' || f[1] === 'DINT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
     return names.concat(W_SPECIAL);
   }
 
@@ -4478,6 +4533,27 @@
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
   started = true;
   setMode('sim');
+  // Retour après une chute du cœur (voir coreFell) : dire ce qui a été mis de côté, et où le retrouver.
+  // Rien n'est rechargé d'office : c'est à l'utilisateur de reprendre son texte, s'il le veut.
+  const fall = DET ? null : readFall();
+  if (fall && !fall.vu) {
+    let prog = '', usine = '';
+    if (fall.prog.trim()) {
+      const there = () => !!progHist && progHist.some((h) => h.t === fall.prog);
+      if (!there()) histPush(fall.prog); // déjà dans l'historique s'il avait été chargé : pas de double
+      prog = there() ? ' Vous le retrouvez dans l\'onglet Programme, bouton « Historique ».' : '';
+    }
+    if (fall.scene) {
+      const nom = 'Usine mise de côté', c = cleanSave({ nom, date: new Date().toISOString(), scene: fall.scene, programme: '', ladder: null, grafcet: null });
+      const all = readSaves().filter((x) => x.nom !== nom);
+      if (c && all.length < MAX_SAVES) { all.unshift(c); store.set(K_SAVES, JSON.stringify(all)); listSaves(); usine = ' Elle est dans « Mes créations », sous le nom « ' + nom + ' ».'; }
+    }
+    fallNote = fall.scene
+      ? 'Le simulateur est retombé au retour : l\'usine a été mise de côté à son tour.' + usine + (prog ? ' Le programme est dans « Historique » (onglet Programme).' : '')
+      : 'Le programme chargé a fait tomber le simulateur : il a été retiré.' + prog;
+    $('loadMsg').textContent = fallNote; $('loadMsg').className = 'err';
+    store.set(K_FALL, JSON.stringify({ n: fall.n, t: fall.t, prog: fall.prog, scene: fall.scene, vu: 1 }));
+  }
   // La vue 3D s'ouvre d'abord (sauf si l'on a choisi la 2D, dans la fenêtre détachée, ou dans un navigateur piloté par les tests)
   if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true, true);
   fillUnder(); placeCards();
@@ -4523,8 +4599,8 @@
       else if (m.t === 'pot' && okInt(m.k, 0, 15) && okInt(m.v, 0, 27648)) X.set_analog(m.k, m.v);
       else if (m.t === 'force' && okInt(m.i, 0, 63) && okInt(m.m, 0, 2)) X.set_force(m.i, m.m);
       else if (m.t === 'forcei' && okInt(m.i, 0, 63) && (m.on === 0 || m.on === 1) && okInt(m.v, -32768, 65535)) X.set_force_int(m.i, m.on, m.v);
-      else if (m.t === 'var' && okStr(m.n, 40) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) { const [ok2, msg2] = send((n) => X.var_write(n, m.h), m.n + '=' + m.v); detWMsg = { t: msg2.slice(0, 300), bad: !ok2 }; }
-      else if (m.t === 'release' && okStr(m.n, 40)) send(X.var_release, m.n);
+      else if (m.t === 'var' && okStr(m.n, 100) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) { const [ok2, msg2] = send((n) => X.var_write(n, m.h), m.n + '=' + m.v); detWMsg = { t: msg2.slice(0, 300), bad: !ok2 }; }
+      else if (m.t === 'release' && okStr(m.n, 100)) send(X.var_release, m.n);
     };
   } else {
     // Fenêtre détachée : le programme en grand, un pupitre compact replié en bas.
@@ -4640,7 +4716,11 @@
         if (box.dataset.n !== memKey && !box.querySelector('.renbox')) {
           box.dataset.n = memKey; box.textContent = '';
           if (!lines.length) box.appendChild(mk('p', 'sub', 'Ce programme ne déclare aucune variable interne.'));
-          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small'), cmtField(nm0)); row.append(nm, renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)), mk('span', 'mono')); box.appendChild(row); });
+          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small'), cmtField(nm0)); row.appendChild(nm);
+            // Le crayon ne va qu'aux variables que l'on renomme ici. Une donnée d'instance (CA.CV) ou une variable
+            // temporaire (MAIN#.TMP) appartient à son bloc : elle se renomme dans l'interface du bloc.
+            if (/^[A-Z_][A-Z0-9_]*$/.test(nm0)) row.appendChild(renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)));
+            row.appendChild(mk('span', 'mono')); box.appendChild(row); });
         }
         const rowsM = Array.from(box.children).filter((r) => r.classList.contains('io'));
         lines.forEach((l, k2) => { const f = l.split('\t'), row = rowsM[k2]; if (!row) return; row.querySelector('b').textContent = f[0]; row.querySelector('small').textContent = f[1]; row.lastChild.textContent = f[2]; });
@@ -4657,6 +4737,7 @@
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
       else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";
       if (DET && performance.now() - detRemote.at > 2000) { s = "Pas de nouvelles de la fenêtre principale de Learn I/O : est-elle fermée ou réduite ?"; c = '#f2b53a'; }
+      if (fallNote) { s = fallNote; c = '#ff6b5e'; } // le cœur est tombé : ce mot passe avant tout, jusqu'au prochain programme chargé à la main
       if (!DET) detUi();
       if ($('story').textContent !== s) $('story').textContent = s;
       $('dot').style.background = c;
@@ -4816,11 +4897,25 @@
     (proj ? proj.tags : []).forEach((d) => { if (d.a) { byName[d.n] = d.a; byAddr[d.a] = d.n; } });
     return { byName, byAddr };
   }
-  // Prochaine adresse libre : %M bit pour un BOOL, %MW mot pair pour un INT
-  function atFreeAddr(proj, type) {
-    const used = new Set(proj.tags.map((d) => d.a).filter(Boolean));
-    if (type === 'BOOL') { for (let k = 0; k < 8192 * 8; k++) { const a = '%M' + Math.floor(k / 8) + '.' + (k % 8); if (!used.has(a)) return a; } }
-    if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!used.has(a)) return a; } }
+  // Bits occupés par une adresse de mémento : un seul pour %M2.1, seize pour un mot %MW10, trente-deux si la
+  // variable est un DINT ou une durée (quatre octets). Même règle que le cœur, qui signale les recouvrements.
+  function atSpan(a, type) {
+    let m = /^%MW([0-9]{1,5})$/.exec(a || '');
+    if (m) { const s0 = parseInt(m[1], 10) * 8; return [s0, s0 + (type === 'DINT' || type === 'TIME' ? 31 : 15)]; }
+    m = /^%M([0-9]{1,5})\.([0-7])$/.exec(a || '');
+    if (m) { const s0 = parseInt(m[1], 10) * 8 + parseInt(m[2], 10); return [s0, s0]; }
+    return null;
+  }
+  // La variable de la table (autre que `self`) dont l'adresse occupe les mêmes octets que `a`, ou null.
+  // Sur un vrai automate, les deux partageraient la même mémoire : %M10.0 est dans %MW10.
+  function atOverlap(proj, a, type, self) {
+    const sp = atSpan(a, type); if (!sp) return null;
+    return proj.tags.find((d) => { if (d === self || !d.a) return false; const o = atSpan(d.a, d.t); return !!o && sp[0] <= o[1] && o[0] <= sp[1]; }) || null;
+  }
+  // Prochaine adresse libre, qui ne recouvre aucune autre : %M bit pour un BOOL, %MW mot pair pour un INT, un DINT ou une durée
+  function atFreeAddr(proj, type, self) {
+    if (type === 'BOOL') { for (let k = 0; k < 8192 * 8; k++) { const a = '%M' + Math.floor(k / 8) + '.' + (k % 8); if (!atOverlap(proj, a, type, self)) return a; } }
+    if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!atOverlap(proj, a, type, self)) return a; } }
     return '';
   }
   const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
@@ -6783,8 +6878,12 @@
         atSnap(); const was = d.t; d.t = ty.value;
         // L'adresse suit le type : bit pour un BOOL, mot pour un INT, rien pour une temporisation ou une instance
         const okBit = d.t === 'BOOL', okWord = ['INT', 'DINT', 'TIME'].indexOf(d.t) >= 0;
-        if (!(okBit && /\./.test(d.a || '')) && !(okWord && /^%MW/.test(d.a || ''))) d.a = (okBit || okWord) && (d.a || was) ? atFreeAddr(atProj, d.t) : '';
+        if (!(okBit && /\./.test(d.a || '')) && !(okWord && /^%MW/.test(d.a || ''))) d.a = (okBit || okWord) && (d.a || was) ? atFreeAddr(atProj, d.t, d) : '';
+        // Un INT devenu DINT ou durée prend quatre octets au lieu de deux : s'il déborde sur la variable suivante, il change d'adresse
+        const ov = d.a ? atOverlap(atProj, d.a, d.t, d) : null, old = d.a;
+        if (ov) d.a = atFreeAddr(atProj, d.t, d);
         atCommit(); atRender(true);
+        if (ov) atInfo(d.n + ' passe de ' + old + ' à ' + (d.a || 'aucune adresse') + ' : en ' + d.t + ', ' + old + ' occuperait les mêmes octets que ' + ov.a + ' (' + ov.n + ').', 'ok');
       });
       const ad = mk('input', 'mono'); ad.value = d.a || ''; ad.maxLength = 10; ad.placeholder = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) >= 0 ? 'aucune' : '—'; ad.setAttribute('aria-label', 'Adresse de ' + d.n);
       ad.disabled = ['BOOL', 'INT', 'DINT', 'TIME'].indexOf(d.t) < 0;
@@ -6793,6 +6892,8 @@
         if (v && !AT_ADDR.test(v)) { atInfo('« ' + v + ' » : adresse invalide. Un BOOL prend un bit (%M2.1), un INT un mot (%MW10).', 'err'); ad.value = d.a || ''; return; }
         if (v && /^%[IQ]/.test(v)) { atInfo(v + ' est une adresse d\'entrée ou de sortie de l\'usine : utilisez une adresse %M (mémento).', 'err'); ad.value = d.a || ''; return; }
         if (v && atProj.tags.some((x) => x !== d && x.a === v)) { atInfo('L\'adresse ' + v + ' est déjà utilisée par ' + atProj.tags.find((x) => x !== d && x.a === v).n + '.', 'err'); ad.value = d.a || ''; return; }
+        const ov = v ? atOverlap(atProj, v, d.t, d) : null;
+        if (ov) { atInfo(v + ' occupe les mêmes octets que ' + ov.a + ' (' + ov.n + ') : sur un vrai automate, les deux variables partageraient la même mémoire. Prenez une adresse libre' + (atFreeAddr(atProj, d.t, d) ? ', par exemple ' + atFreeAddr(atProj, d.t, d) : '') + '.', 'err'); ad.value = d.a || ''; return; }
         atSnap(); d.a = v; atCommit(); atRender(true);
       });
       const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + d.n);

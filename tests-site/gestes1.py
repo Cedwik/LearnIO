@@ -142,7 +142,12 @@ ok(dis("vReset"), T + "1. en 3D, la vue à sa place de départ : « Recentrer »
 h = ev("(()=>{const e=document.getElementById('scene3d'); e.scrollIntoView({block:'center'}); const b=e.getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]})()")
 t.glisser((h[0] - 50, h[1] + 40), (h[0] + 30, h[1] + 40)); t.pg.wait_for_timeout(700)
 ok(not dis("vReset"), T + "1b. un doigt a déplacé la vue 3D : « Recentrer » est offert")
-t.tap("#vReset"); t.pg.wait_for_timeout(500); ok(dis("vReset"), T + "1c. il la ramène, puis attend de nouveau")
+t.tap("#vReset")
+# Sans carte graphique, une image 3D peut prendre plus d'une seconde et le toucher n'est traité qu'après : on attend jusqu'à 6 s.
+for _ in range(30):
+    if dis("vReset"): break
+    t.pg.wait_for_timeout(200)
+ok(dis("vReset"), T + "1c. il la ramène, puis attend de nouveau")
 bn = part("bin")
 q = ev("([x,y])=>{const h=document.getElementById('scene3d'); h.scrollIntoView({block:'center'}); return h.learnioPos3d(x,y,0.3)}", [bn[1], bn[2]])
 t.appui_long(q[0], q[1]); ok("Bac" in menu(), T + "2. appui long sur le bac : son menu s'ouvre"); fermer()

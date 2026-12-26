@@ -14,6 +14,10 @@ pub mod world;
 use plc::MAX_SRC;
 use world::World;
 
+/// Longueur maximale d'un nom de variable reçu de l'interface. Une donnée d'instance porte le nom de ses
+/// instances : « LIGNE1.CONVOYEUR.COMPTE ».
+pub const MAX_NAME: usize = 100;
+
 struct Host {
     world: World,
     input: Vec<u8>,
@@ -249,7 +253,7 @@ pub extern "C" fn set_force_int(i: i32, on: i32, value: i32) {
 #[no_mangle]
 pub extern "C" fn var_write(len: usize, hold: i32) -> i32 {
     let res = input_text(len).and_then(|t| match t.split_once('=') {
-        Some((n, v)) if n.len() <= 40 && v.len() <= 12 => host().world.write_var(n, v, hold == 1),
+        Some((n, v)) if n.len() <= MAX_NAME && v.len() <= 12 => host().world.write_var(n, v, hold == 1),
         _ => Err("Écriture attendue : NOM=VALEUR.".to_string()),
     });
     let h = host();
@@ -269,7 +273,7 @@ pub extern "C" fn var_write(len: usize, hold: i32) -> i32 {
 #[no_mangle]
 pub extern "C" fn var_release(len: usize) -> i32 {
     match input_text(len) {
-        Ok(t) if t.len() <= 40 => {
+        Ok(t) if t.len() <= MAX_NAME => {
             host().world.release_var(&t);
             0
         }

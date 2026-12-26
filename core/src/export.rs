@@ -254,7 +254,17 @@ pub fn rename_idents(src: &str, pairs: &[(String, String)]) -> Result<(String, u
         return Err("Renommage invalide".to_string());
     }
     for (a, b) in pairs {
-        if !valid_name(a) || !valid_name(b) {
+        // L'ancien nom d'abord : c'est lui qui ne se renomme pas, pas le nouveau qui est mal choisi.
+        if a.contains('#') {
+            return Err(format!("« {} » est une variable temporaire d'un bloc : elle se renomme dans l'interface de ce bloc", a));
+        }
+        if a.contains('.') {
+            return Err(format!("« {} » est une donnée d'un bloc : renommez-la dans l'interface du bloc, ou renommez l'instance", a));
+        }
+        if !valid_name(a) {
+            return Err(format!("« {} » ne se renomme pas", a));
+        }
+        if !valid_name(b) {
             return Err(format!("« {} » n'est pas un nom valide (lettres, chiffres et _, 24 caractères au plus, pas un mot réservé)", b));
         }
     }
@@ -598,16 +608,36 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
             None => continue,
         };
         let locals: Vec<String> = vars.iter().map(|v| v.1.clone()).collect();
-        let m = map_in(&locals);
-        let body = copy_code(&c, b0, b1, &m);
         if *kind == "OB" {
+            // Tous les OB sont réunis dans l'OB « Main ». Deux variables temporaires de même nom y seraient
+            // déclarées deux fois (TIA le refuse) et, pire, partageraient leur valeur : celle du bloc
+            // suivant change de nom, dans sa déclaration comme dans son code.
+            let mut ren: Vec<(String, String)> = Vec::new();
             for v in vars {
-                ob_temps.push((v.1.clone(), v.2.clone()));
+                let mut nm = v.1.clone();
+                let mut n = 2;
+                while ob_temps.iter().any(|t| t.0 == nm) || (nm != v.1 && locals.iter().any(|l| *l == nm)) {
+                    nm = format!("{}_{}", v.1, n);
+                    n += 1;
+                }
+                ob_temps.push((nm.clone(), v.2.clone()));
+                ren.push((v.1.clone(), nm));
             }
-            main.push_str(body.trim_matches('\n'));
+            for (a, b) in ren.iter().filter(|r| r.0 != r.1) {
+                main.push_str(&format!("   // OB \"{}\" : sa variable temporaire {} s'appelle ici {} (le même nom sert déjà plus haut).\n", name, a, b));
+            }
+            let m = |wd: &str| -> String {
+                match ren.iter().find(|r| r.0 == wd) {
+                    Some(r) => format!("#{}", r.1),
+                    None => glob(wd).unwrap_or_else(|| wd.to_string()),
+                }
+            };
+            main.push_str(copy_code(&c, b0, b1, &m).trim_matches('\n'));
             main.push('\n');
             continue;
         }
+        let m = map_in(&locals);
+        let body = copy_code(&c, b0, b1, &m);
         let (head, foot) = if *kind == "FC" { (format!("FUNCTION \"{}\" : Void", name), "END_FUNCTION") } else { (format!("FUNCTION_BLOCK \"{}\"", name), "END_FUNCTION_BLOCK") };
         out.push_str(&format!("{}\n{{ S7_Optimized_Access := 'TRUE' }}\nVERSION : 0.1\n", head));
         for sec in ["VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR", "VAR_TEMP"] {

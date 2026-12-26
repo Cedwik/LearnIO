@@ -130,7 +130,7 @@ fn value(w: &str, line: u32) -> Result<i32, String> {
 }
 
 fn name(w: &str, line: u32) -> Result<String, String> {
-    let ok = !w.is_empty() && w.len() <= 40 && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || "éè".contains(c));
+    let ok = !w.is_empty() && w.len() <= crate::MAX_NAME && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || "éè".contains(c));
     if ok {
         Ok(w.to_string())
     } else {

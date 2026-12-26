@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.30.1', BUILD = '26/12/2026 01:51'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.30.2', BUILD = '26/12/2026 15:00'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -50,11 +50,11 @@
     const res = await fetch('learnio_core.wasm' + Q);
     if (!res.ok) throw new Error('fichier introuvable');
     const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
-    X = instance.exports;
+    X = guard(instance.exports);
     if (DET) {
       // Fenêtre détachée : son cœur sert à vérifier le programme et à lire la scène.
       // L'usine tourne dans la fenêtre principale : les commandes y partent, l'état en revient.
-      const E = instance.exports;
+      const E = X;
       X = Object.assign({}, E);
       X.step = () => 0;
       X.set_run = () => 0;
@@ -91,6 +91,59 @@
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage indisponible */ } },
   };
+  // ---------- Garde-fou : le cœur est tombé ----------
+  // Une erreur du cœur (pile dépassée, arrêt brutal) le laisse dans un état inconnu : on ne le rappelle plus.
+  // Le programme chargé est retiré et la page relancée ; au retour, on le dit et le texte est dans l'historique.
+  // Si le cœur retombe sans que l'on ait rien touché, c'est l'usine qui est mise de côté (dans « Mes créations ») ;
+  // à la troisième fois, on s'arrête et on le dit. Un programme ou une usine enregistrés ne peuvent donc
+  // jamais bloquer le site au rechargement, et rien de ce qui est enregistré n'est effacé.
+  const K_FALL = 'learnio.secours.v1';
+  let fallen = false, fallNote = '', userActed = false;
+  ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, (e) => { if (e.isTrusted) userActed = true; }, true));
+  function readFall() {
+    try {
+      const o = JSON.parse(store.get(K_FALL) || 'null');
+      if (!o || typeof o !== 'object' || !okInt(o.n, 1, 3) || !Number.isFinite(o.t)) return null;
+      return { n: o.n, t: o.t, prog: okStr(o.prog, 64000) ? o.prog : '', scene: okStr(o.scene, 16000) ? o.scene : '', vu: o.vu === 1 ? 1 : 0 };
+    } catch (e) { return null; }
+  }
+  function fallSay(t) { fallNote = t; $('story').textContent = t; $('dot').style.background = '#ff6b5e'; }
+  function coreFell() {
+    if (fallen) return;
+    fallen = true;
+    if (DET) { fallSay("Cette fenêtre s'est arrêtée sur une erreur du simulateur. Fermez-la, puis rouvrez-la depuis la fenêtre principale."); return; }
+    const prev = readFall(), now = Date.now();
+    // Retombé au retour, sans que l'on ait rien touché : ce qui restait enregistré est en cause.
+    const again = !!prev && !userActed && now - prev.t >= 0 && now - prev.t < 600000;
+    const n = again ? Math.min(3, prev.n + 1) : 1;
+    const prog = again ? prev.prog : String($('src').value || '').slice(0, 64000);
+    // Ce qu'une chute précédente avait mis de côté sans avoir pu le dire (page retombée avant) n'est pas abandonné.
+    const kept = prev && !prev.vu ? prev : null;
+    if (kept && kept.prog.trim() && kept.prog !== prog) { try { histPush(kept.prog); } catch (e) { /* historique indisponible */ } }
+    const sc = n < 2 ? (kept ? kept.scene : '') : (prev.scene || String(store.get(K_SCENE) || '').slice(0, 16000));
+    const rec = JSON.stringify({ n, t: now, prog, scene: sc, vu: 0 });
+    store.set(K_PROG, '');
+    if (n >= 2) store.set(K_SCENE, '');
+    store.set(K_FALL, rec);
+    // Sans stockage, rien ne dit au retour que le cœur est tombé : on ne relance pas (ce serait sans fin).
+    if (n >= 3 || store.get(K_FALL) !== rec) {
+      fallSay(n >= 3 ? "Le simulateur est tombé trois fois de suite : il reste à l'arrêt. Rechargez la page pour réessayer ; vos créations enregistrées sont intactes."
+        : "Le simulateur s'est arrêté sur une erreur. Rechargez la page pour repartir.");
+      return;
+    }
+    location.reload();
+  }
+  function guard(E) {
+    const W = {};
+    Object.keys(E).forEach((k) => {
+      const f = E[k];
+      W[k] = typeof f !== 'function' ? f : (...a) => {
+        if (fallen) throw new Error('simulateur arrêté');
+        try { return f(...a); } catch (e) { coreFell(); throw e; }
+      };
+    });
+    return W;
+  }
   const K_CMT = 'learnio.commentaires.v1';
   const okCmt = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
   let comments = {};

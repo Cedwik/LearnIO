@@ -17,6 +17,10 @@ use std::collections::HashMap;
 pub const MAX_SRC: usize = 64_000;
 const MAX_TOKENS: usize = 24_000;
 const MAX_DEPTH: usize = 32;
+/// Hauteur maximale d'une formule : le nombre d'opérations enchaînées (A OR B OR C…). L'automate calcule,
+/// affiche et exporte une formule en descendant dans ses opérations une à une ; sans cette limite, une
+/// formule de plusieurs milliers de termes épuise la pile du navigateur et arrête toute la page.
+pub const MAX_FORMULA: usize = 500;
 const MAX_VARS: usize = 1_500;
 /// Nombre maximal d'instructions une fois les appels de blocs dépliés.
 const MAX_STMTS: usize = 20_000;
@@ -175,6 +179,9 @@ pub struct Program {
     /// Première et dernière ligne de chaque instruction de premier niveau.
     lines: Vec<(u32, u32)>,
     pub n_stmts: usize,
+    /// Adresses de mémento qui occupent les mêmes octets : « %M10.0 (A) et %MW10 (W) ». Le programme est
+    /// accepté, mais un vrai automate y verrait une seule mémoire : à dire à l'utilisateur.
+    pub overlaps: Vec<String>,
 }
 
 /// Vrai si une variable de ce genre contient un nombre.
@@ -488,6 +495,8 @@ struct Parser {
     pos: usize,
     vars: Vec<Var>,
     depth: usize,
+    /// Hauteur du dernier morceau de formule lu (0 pour une valeur seule)
+    h: usize,
     n_stmts: usize,
     last_line: u32,
     blocks: Vec<BlockDef>,
@@ -618,6 +627,15 @@ impl Parser {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             return err(self.line(), "trop de niveaux imbriqués");
+        }
+        Ok(())
+    }
+    /// Une opération de plus par-dessus le dernier morceau lu (et celui de gauche, de hauteur `left`).
+    /// Refuse une formule trop longue : voir MAX_FORMULA.
+    fn grow(&mut self, left: usize, line: u32) -> Result<(), String> {
+        self.h = self.h.max(left) + 1;
+        if self.h > MAX_FORMULA {
+            return err(line, &format!("formule trop longue : plus de {} opérations à la suite. Coupez-la en plusieurs instructions, avec une variable intermédiaire", MAX_FORMULA));
         }
         Ok(())
     }
@@ -1207,9 +1225,11 @@ impl Parser {
     fn or(&mut self) -> Result<(Expr, Ty), String> {
         let mut l = self.xor()?;
         while self.is_kw("OR") {
+            let hl = self.h;
             let line = self.line();
             self.next();
             let r = self.xor()?;
+            self.grow(hl, line)?;
             l = self.logic(Op::Or, "OR", l, r, line)?;
         }
         Ok(l)
@@ -1217,9 +1237,11 @@ impl Parser {
     fn xor(&mut self) -> Result<(Expr, Ty), String> {
         let mut l = self.and()?;
         while self.is_kw("XOR") {
+            let hl = self.h;
             let line = self.line();
             self.next();
             let r = self.and()?;
+            self.grow(hl, line)?;
             l = self.logic(Op::Xor, "XOR", l, r, line)?;
         }
         Ok(l)
@@ -1227,9 +1249,11 @@ impl Parser {
     fn and(&mut self) -> Result<(Expr, Ty), String> {
         let mut l = self.cmp()?;
         while self.is_kw("AND") || *self.peek() == Tok::Amp {
+            let hl = self.h;
             let line = self.line();
             self.next();
             let r = self.cmp()?;
+            self.grow(hl, line)?;
             l = self.logic(Op::And, "AND", l, r, line)?;
         }
         Ok(l)
@@ -1245,9 +1269,11 @@ impl Parser {
             Tok::Ge => Op::Ge,
             _ => return Ok(l),
         };
+        let hl = self.h;
         let line = self.line();
         self.next();
         let r = self.add()?;
+        self.grow(hl, line)?;
         if l.1 != r.1 {
             return err(line, "on ne compare pas un nombre avec une valeur vraie/fausse");
         }
@@ -1270,9 +1296,11 @@ impl Parser {
                 Tok::Minus => Op::Sub,
                 _ => return Ok(l),
             };
+            let hl = self.h;
             let line = self.line();
             self.next();
             let r = self.mul()?;
+            self.grow(hl, line)?;
             l = self.arith(op, l, r, line)?;
         }
     }
@@ -1285,9 +1313,11 @@ impl Parser {
                 Tok::Id(s) if s == "MOD" => Op::Mod,
                 _ => return Ok(l),
             };
+            let hl = self.h;
             let line = self.line();
             self.next();
             let r = self.unary()?;
+            self.grow(hl, line)?;
             l = self.arith(op, l, r, line)?;
         }
     }
@@ -1297,6 +1327,7 @@ impl Parser {
             self.enter()?;
             let (e, t) = self.unary()?;
             self.depth -= 1;
+            self.grow(0, line)?;
             if t != Ty::Bool {
                 return err(line, "NOT s'utilise avec une valeur vraie/fausse");
             }
@@ -1307,6 +1338,7 @@ impl Parser {
             self.enter()?;
             let (e, t) = self.unary()?;
             self.depth -= 1;
+            self.grow(0, line)?;
             if t != Ty::Int {
                 return err(line, "le signe moins s'utilise avec un nombre");
             }
@@ -1339,6 +1371,7 @@ impl Parser {
     }
     fn primary(&mut self) -> Result<(Expr, Ty), String> {
         let line = self.line();
+        self.h = 0; // une valeur seule ; une parenthèse redonne la hauteur de ce qu'elle contient
         match self.next() {
             Tok::Num(n) => Ok((Expr::I(n), Ty::Int)),
             Tok::Addr(a) => {
@@ -1422,7 +1455,7 @@ pub struct Outline {
 
 pub fn outline(src: &str) -> Result<Outline, String> {
     let toks = lex(src)?;
-    let mut p = Parser { toks, pos: 0, vars: Vec::new(), depth: 0, n_stmts: 0, last_line: 1, blocks: Vec::new(), scopes: Vec::new(), insts: HashMap::new(), calls: Vec::new(), ncall: Vec::new(), n_glob: 0, addr: HashMap::new() };
+    let mut p = Parser { toks, pos: 0, vars: Vec::new(), depth: 0, h: 0, n_stmts: 0, last_line: 1, blocks: Vec::new(), scopes: Vec::new(), insts: HashMap::new(), calls: Vec::new(), ncall: Vec::new(), n_glob: 0, addr: HashMap::new() };
     let mut globals = Vec::new();
     let mut addrs = Vec::new();
     while *p.peek() != Tok::Eof {
@@ -1493,6 +1526,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         pos: 0,
         vars,
         depth: 0,
+        h: 0,
         n_stmts: 0,
         last_line: 1,
         blocks: Vec::new(),
@@ -1547,6 +1581,8 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
     for (k, a) in crate::export::addresses(io).into_iter().enumerate() {
         p.addr.insert(a, k);
     }
+    let mut spans: Vec<((u32, u32), String, String)> = Vec::new();
+    let mut overlaps: Vec<String> = Vec::new();
     for &(at, _) in &globals {
         p.pos = at + 1;
         for (n, t, l, adr) in p.decl_list_at()? {
@@ -1571,6 +1607,17 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
                 }
                 if p.addr.contains_key(a) {
                     return err(l, &format!("l'adresse {} est déjà utilisée", a));
+                }
+                // Deux adresses différentes peuvent occuper les mêmes octets (%M10.0 est dans %MW10, un DINT
+                // prend quatre octets). Un vrai automate y verrait la même mémoire ; ici chaque variable a
+                // la sienne. Ce n'est pas refusé (d'anciens programmes en contiennent), mais c'est dit.
+                if let Some(sp) = span_of(a, d == DTy::K(Kind::MemDint)) {
+                    for (o, oa, on) in &spans {
+                        if sp.0 <= o.1 && o.0 <= sp.1 {
+                            overlaps.push(format!("{} ({}) et {} ({})", oa, on, a, n));
+                        }
+                    }
+                    spans.push((sp, a.clone(), n.clone()));
                 }
             }
             match d {
@@ -1684,7 +1731,19 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         stmts.push(p.stmt()?);
         lines.push((l0, p.last_line));
     }
-    Ok(Program { temps: ob_temps, clock: std::cell::Cell::new(0), vars: p.vars, stmts, lines, n_stmts: p.n_stmts })
+    Ok(Program { temps: ob_temps, clock: std::cell::Cell::new(0), vars: p.vars, stmts, lines, n_stmts: p.n_stmts, overlaps })
+}
+
+/// Bits occupés par une adresse de mémento : (premier, dernier). Un bit pour %M2.1, seize pour un mot
+/// %MW10, trente-deux si la variable est un DINT ou une durée. `None` pour une adresse d'entrée ou de sortie.
+fn span_of(a: &str, wide: bool) -> Option<(u32, u32)> {
+    if let Some(b) = a.strip_prefix("%MW") {
+        let s = b.parse::<u32>().ok()?.checked_mul(8)?;
+        return Some((s, s + if wide { 31 } else { 15 }));
+    }
+    let (b, x) = a.strip_prefix("%M")?.split_once('.')?;
+    let s = b.parse::<u32>().ok()?.checked_mul(8)? + x.parse::<u32>().ok()?;
+    Some((s, s))
 }
 
 fn eval(e: &Expr, mem: &[Slot], vars: &[Var]) -> Result<Val, String> {

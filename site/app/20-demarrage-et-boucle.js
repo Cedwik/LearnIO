@@ -7,6 +7,27 @@
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
   started = true;
   setMode('sim');
+  // Retour après une chute du cœur (voir coreFell) : dire ce qui a été mis de côté, et où le retrouver.
+  // Rien n'est rechargé d'office : c'est à l'utilisateur de reprendre son texte, s'il le veut.
+  const fall = DET ? null : readFall();
+  if (fall && !fall.vu) {
+    let prog = '', usine = '';
+    if (fall.prog.trim()) {
+      const there = () => !!progHist && progHist.some((h) => h.t === fall.prog);
+      if (!there()) histPush(fall.prog); // déjà dans l'historique s'il avait été chargé : pas de double
+      prog = there() ? ' Vous le retrouvez dans l\'onglet Programme, bouton « Historique ».' : '';
+    }
+    if (fall.scene) {
+      const nom = 'Usine mise de côté', c = cleanSave({ nom, date: new Date().toISOString(), scene: fall.scene, programme: '', ladder: null, grafcet: null });
+      const all = readSaves().filter((x) => x.nom !== nom);
+      if (c && all.length < MAX_SAVES) { all.unshift(c); store.set(K_SAVES, JSON.stringify(all)); listSaves(); usine = ' Elle est dans « Mes créations », sous le nom « ' + nom + ' ».'; }
+    }
+    fallNote = fall.scene
+      ? 'Le simulateur est retombé au retour : l\'usine a été mise de côté à son tour.' + usine + (prog ? ' Le programme est dans « Historique » (onglet Programme).' : '')
+      : 'Le programme chargé a fait tomber le simulateur : il a été retiré.' + prog;
+    $('loadMsg').textContent = fallNote; $('loadMsg').className = 'err';
+    store.set(K_FALL, JSON.stringify({ n: fall.n, t: fall.t, prog: fall.prog, scene: fall.scene, vu: 1 }));
+  }
   // La vue 3D s'ouvre d'abord (sauf si l'on a choisi la 2D, dans la fenêtre détachée, ou dans un navigateur piloté par les tests)
   if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true, true);
   fillUnder(); placeCards();
@@ -52,8 +73,8 @@
       else if (m.t === 'pot' && okInt(m.k, 0, 15) && okInt(m.v, 0, 27648)) X.set_analog(m.k, m.v);
       else if (m.t === 'force' && okInt(m.i, 0, 63) && okInt(m.m, 0, 2)) X.set_force(m.i, m.m);
       else if (m.t === 'forcei' && okInt(m.i, 0, 63) && (m.on === 0 || m.on === 1) && okInt(m.v, -32768, 65535)) X.set_force_int(m.i, m.on, m.v);
-      else if (m.t === 'var' && okStr(m.n, 40) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) { const [ok2, msg2] = send((n) => X.var_write(n, m.h), m.n + '=' + m.v); detWMsg = { t: msg2.slice(0, 300), bad: !ok2 }; }
-      else if (m.t === 'release' && okStr(m.n, 40)) send(X.var_release, m.n);
+      else if (m.t === 'var' && okStr(m.n, 100) && okStr(m.v, 12) && (m.h === 0 || m.h === 1)) { const [ok2, msg2] = send((n) => X.var_write(n, m.h), m.n + '=' + m.v); detWMsg = { t: msg2.slice(0, 300), bad: !ok2 }; }
+      else if (m.t === 'release' && okStr(m.n, 100)) send(X.var_release, m.n);
     };
   } else {
     // Fenêtre détachée : le programme en grand, un pupitre compact replié en bas.
@@ -169,7 +190,11 @@
         if (box.dataset.n !== memKey && !box.querySelector('.renbox')) {
           box.dataset.n = memKey; box.textContent = '';
           if (!lines.length) box.appendChild(mk('p', 'sub', 'Ce programme ne déclare aucune variable interne.'));
-          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small'), cmtField(nm0)); row.append(nm, renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)), mk('span', 'mono')); box.appendChild(row); });
+          lines.forEach((l) => { const nm0 = l.split('\t')[0], row = mk('div', 'io'), nm = mk('div', 'nm'); nm.append(mk('b', 'mono'), mk('small'), cmtField(nm0)); row.appendChild(nm);
+            // Le crayon ne va qu'aux variables que l'on renomme ici. Une donnée d'instance (CA.CV) ou une variable
+            // temporaire (MAIN#.TMP) appartient à son bloc : elle se renomme dans l'interface du bloc.
+            if (/^[A-Z_][A-Z0-9_]*$/.test(nm0)) row.appendChild(renameBtn(nm0, 'Renommer ' + nm0, (nv, say) => renameMem(nm0, nv, say)));
+            row.appendChild(mk('span', 'mono')); box.appendChild(row); });
         }
         const rowsM = Array.from(box.children).filter((r) => r.classList.contains('io'));
         lines.forEach((l, k2) => { const f = l.split('\t'), row = rowsM[k2]; if (!row) return; row.querySelector('b').textContent = f[0]; row.querySelector('small').textContent = f[1]; row.lastChild.textContent = f[2]; });
@@ -186,6 +211,7 @@
       else if (active.length) { s = 'Sorties à 1 : ' + active.slice(0, 6).join(', ') + (active.length > 6 ? '…' : '') + '.'; c = '#4ccb7f'; }
       else s = "L'automate tourne et attend : appuyez sur un bouton du pupitre.";
       if (DET && performance.now() - detRemote.at > 2000) { s = "Pas de nouvelles de la fenêtre principale de Learn I/O : est-elle fermée ou réduite ?"; c = '#f2b53a'; }
+      if (fallNote) { s = fallNote; c = '#ff6b5e'; } // le cœur est tombé : ce mot passe avant tout, jusqu'au prochain programme chargé à la main
       if (!DET) detUi();
       if ($('story').textContent !== s) $('story').textContent = s;
       $('dot').style.background = c;

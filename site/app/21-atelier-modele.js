@@ -151,11 +151,25 @@
     (proj ? proj.tags : []).forEach((d) => { if (d.a) { byName[d.n] = d.a; byAddr[d.a] = d.n; } });
     return { byName, byAddr };
   }
-  // Prochaine adresse libre : %M bit pour un BOOL, %MW mot pair pour un INT
-  function atFreeAddr(proj, type) {
-    const used = new Set(proj.tags.map((d) => d.a).filter(Boolean));
-    if (type === 'BOOL') { for (let k = 0; k < 8192 * 8; k++) { const a = '%M' + Math.floor(k / 8) + '.' + (k % 8); if (!used.has(a)) return a; } }
-    if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!used.has(a)) return a; } }
+  // Bits occupés par une adresse de mémento : un seul pour %M2.1, seize pour un mot %MW10, trente-deux si la
+  // variable est un DINT ou une durée (quatre octets). Même règle que le cœur, qui signale les recouvrements.
+  function atSpan(a, type) {
+    let m = /^%MW([0-9]{1,5})$/.exec(a || '');
+    if (m) { const s0 = parseInt(m[1], 10) * 8; return [s0, s0 + (type === 'DINT' || type === 'TIME' ? 31 : 15)]; }
+    m = /^%M([0-9]{1,5})\.([0-7])$/.exec(a || '');
+    if (m) { const s0 = parseInt(m[1], 10) * 8 + parseInt(m[2], 10); return [s0, s0]; }
+    return null;
+  }
+  // La variable de la table (autre que `self`) dont l'adresse occupe les mêmes octets que `a`, ou null.
+  // Sur un vrai automate, les deux partageraient la même mémoire : %M10.0 est dans %MW10.
+  function atOverlap(proj, a, type, self) {
+    const sp = atSpan(a, type); if (!sp) return null;
+    return proj.tags.find((d) => { if (d === self || !d.a) return false; const o = atSpan(d.a, d.t); return !!o && sp[0] <= o[1] && o[0] <= sp[1]; }) || null;
+  }
+  // Prochaine adresse libre, qui ne recouvre aucune autre : %M bit pour un BOOL, %MW mot pair pour un INT, un DINT ou une durée
+  function atFreeAddr(proj, type, self) {
+    if (type === 'BOOL') { for (let k = 0; k < 8192 * 8; k++) { const a = '%M' + Math.floor(k / 8) + '.' + (k % 8); if (!atOverlap(proj, a, type, self)) return a; } }
+    if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!atOverlap(proj, a, type, self)) return a; } }
     return '';
   }
   const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;

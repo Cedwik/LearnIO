@@ -1,7 +1,8 @@
   // ---------- Table de visualisation et de forçage (façon TIA Portal) ----------
   const K_WATCH = 'learnio.tables.v1';
   const W_FMT = [['auto', 'auto'], ['bool', 'booléen'], ['dec', 'décimal'], ['hex', 'hexa 16#'], ['bin', 'binaire 2#'], ['time', 'temps T#']];
-  const W_NAME = /^[A-Z_][A-Z0-9_]{0,31}(\.(Q|ET|CV))?$/;
+  // Une variable, la sortie d'un bloc (T1.Q, C1.CV) ou une donnée d'instance de FB, instances imbriquées comprises (LIGNE.CONV.COMPTE)
+  const W_NAME = /^(?=.{1,100}$)[A-Z_][A-Z0-9_]{0,31}(\.[A-Z_][A-Z0-9_]{0,31}){0,9}$/;
   const W_SPECIAL = ['triées', 'perdues', 'palettes'];
   const okWName = (v) => { const t = String(v == null ? '' : v).trim(); if (W_SPECIAL.indexOf(t.toLowerCase()) >= 0) return t.toLowerCase(); const u = t.toUpperCase(); return W_NAME.test(u) ? u : ''; };
   // Toute table relue (stockage, fichier) est reconstruite et bornée : 10 tables, 40 lignes.
@@ -166,7 +167,7 @@
       tb.rows.push({ v, f: 'auto' }); n++;
     }
     saveWatch(); renderWatch();
-    if (bad) wMsg('« ' + bad + ' » n\'est pas un nom valable (lettres, chiffres, _ ; .Q, .ET ou .CV pour un bloc).', true);
+    if (bad) wMsg('« ' + bad + ' » n\'est pas un nom valable (lettres, chiffres, _ ; un point pour un bloc ou une instance : T1.Q, C1.CV, CONV1.COMPTE).', true);
     else if (n) wMsg(n + (n > 1 ? ' lignes ajoutées.' : ' ligne ajoutée.'), false);
   }
   $('wAddBtn').addEventListener('click', () => {
@@ -193,7 +194,7 @@
   function watchNames() {
     const names = IO.map((d) => d.name);
     X.vars_dump();
-    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3) return; if (f[1] === 'BOOL' || f[1] === 'INT' || f[1] === 'DINT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
+    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3 || f[0].indexOf('#') >= 0) return; /* # : variable temporaire d'un bloc, remise à zéro à chaque cycle */ if (f[1] === 'BOOL' || f[1] === 'INT' || f[1] === 'DINT') names.push(f[0]); else { names.push(f[0] + '.Q'); if (/ET=/.test(f[2])) names.push(f[0] + '.ET'); if (/CV=/.test(f[2])) names.push(f[0] + '.CV'); } });
     return names.concat(W_SPECIAL);
   }
 

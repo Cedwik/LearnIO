@@ -261,7 +261,7 @@ impl World {
         let p = compile(src, &io)?;
         let nv = p.vars.len() - io.len();
         let s = |n: usize| if n > 1 { "s" } else { "" };
-        let msg = format!(
+        let mut msg = format!(
             "Programme chargé : {} instruction{}, {} variable{} interne{}.",
             p.n_stmts,
             s(p.n_stmts),
@@ -269,6 +269,20 @@ impl World {
             s(nv),
             s(nv)
         );
+        if !p.overlaps.is_empty() {
+            let shown: Vec<&str> = p.overlaps.iter().take(3).map(|x| x.as_str()).collect();
+            let rest = p.overlaps.len().saturating_sub(3);
+            let more = match rest {
+                0 => String::new(),
+                1 => " et 1 autre".to_string(),
+                n => format!(" et {} autres", n),
+            };
+            msg.push_str(&format!(
+                " Attention, des adresses se recouvrent : {}{}. Sur un vrai automate, ces variables partageraient la même mémoire ; ici chacune garde la sienne.",
+                shown.join(" ; "),
+                more
+            ));
+        }
         self.mem = vec![Slot::default(); p.vars.len()];
         self.prog = Some(p);
         self.holds.clear();
@@ -909,18 +923,18 @@ impl World {
     pub fn write_var(&mut self, target: &str, value: &str, hold: bool) -> Result<String, String> {
         let p = self.prog.as_ref().ok_or_else(|| "Aucun programme valide n'est chargé.".to_string())?;
         let t = target.trim().to_ascii_uppercase();
-        let (base, member) = match t.split_once('.') {
-            Some((b, m)) => (b.to_string(), Some(m.to_string())),
-            None => (t.clone(), None),
-        };
         let nio = self.lay.io.len();
-        let i = match p.vars.iter().position(|v| v.name == base) {
-            Some(i) => i,
+        let (i, member) = match locate(p, &t) {
+            Some(x) => x,
             None => return Err(format!("{} n'est pas une variable de ce programme.", t)),
         };
         if i < nio {
             return Err(format!("{} est une entrée ou une sortie : utilisez « Forcer ».", t));
         }
+        if p.vars[i].name.contains('#') {
+            return Err(format!("{} est une variable temporaire : elle repart de zéro à chaque cycle, elle ne s'écrit pas.", t));
+        }
+        let base = p.vars[i].name.clone();
         let kind = p.vars[i].kind;
         let v = value.trim().to_ascii_uppercase();
         let int = |v: &str| -> Result<i32, String> {
@@ -929,7 +943,7 @@ impl World {
                 _ => Err(format!("Valeur attendue pour {} : un nombre entier de -32768 à 32767.", t)),
             }
         };
-        let val = match (kind, member.as_deref()) {
+        let val = match (kind, member) {
             (Kind::MemBool, None) => match v.as_str() {
                 "1" | "TRUE" => 1,
                 "0" | "FALSE" => 0,
@@ -962,13 +976,12 @@ impl World {
     /// Arrête de maintenir une variable (nom vide : toutes).
     pub fn release_var(&mut self, target: &str) {
         let t = target.trim().to_ascii_uppercase();
-        let base = t.split('.').next().unwrap_or("").to_string();
-        if base.is_empty() {
+        if t.is_empty() {
             self.holds.clear();
             return;
         }
         if let Some(p) = &self.prog {
-            if let Some(i) = p.vars.iter().position(|v| v.name == base) {
+            if let Some((i, _)) = locate(p, &t) {
                 self.holds.retain(|(j, _)| *j != i);
             }
         }
@@ -1005,11 +1018,7 @@ impl World {
             return Some(if self.lay.io[i].int { m.i } else { m.b as i32 });
         }
         let p = self.prog.as_ref()?;
-        let (base, member) = match up.split_once('.') {
-            Some((b, m)) => (b, Some(m)),
-            None => (up.as_str(), None),
-        };
-        let i = p.vars.iter().position(|v| v.name == base)?;
+        let (i, member) = locate(p, &up)?;
         let m = self.mem.get(i)?;
         match (p.vars[i].kind, member) {
             (Kind::MemBool, None) => Some(m.b as i32),
@@ -1077,6 +1086,18 @@ impl World {
             .map(|d| format!("{}\t{}\t{}\t{}\t{}\n", d.name, if d.input { "I" } else { "Q" }, d.kind, d.part, if d.int { "W" } else { "B" }))
             .collect()
     }
+}
+
+/// Retrouve une variable par le nom qu'on lit dans la liste des variables. « CA.CV » peut être la donnée CV de
+/// l'instance CA d'un FB (une variable entière) ou la valeur courante du compteur CA (un membre) : la variable
+/// entière est cherchée d'abord, puis « bloc.membre ». Rend le numéro de la variable et le membre éventuel.
+fn locate<'a>(p: &Program, name: &'a str) -> Option<(usize, Option<&'a str>)> {
+    if let Some(i) = p.vars.iter().position(|v| v.name == name) {
+        return Some((i, None));
+    }
+    let (base, member) = name.rsplit_once('.')?;
+    let i = p.vars.iter().position(|v| v.name == base)?;
+    Some((i, Some(member)))
 }
 
 impl Default for World {
