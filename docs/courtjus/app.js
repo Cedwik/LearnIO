@@ -3,7 +3,7 @@
 // Règles : aucun HTML construit à partir de texte, aucun code évalué ; tout fichier, toute saisie et tout ce qui vient du stockage passe par le cœur.
 (async () => {
   'use strict';
-  const VERSION = '0.3.1', BUILD = '26/12/2026 21:35';
+  const VERSION = '0.3.2', BUILD = '26/12/2026 21:40';
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const NS = 'http://www.w3.org/2000/svg';
@@ -238,7 +238,8 @@
       const g = sv('g', { transform: 'translate(' + z.x + ' ' + z.y + ')', 'data-t': 'bz', 'data-i': i }), l2 = z.l / 2, e2 = e / 2, fin = Math.max(1.5, 1.2 * k);
       const boite = (a, b, at) => sv('rect', Object.assign(z.v ? { x: -b, y: -a, width: 2 * b, height: 2 * a } : { x: -a, y: -b, width: 2 * a, height: 2 * b }, at));
       const trait = (x1, y1, x2, y2) => g.appendChild(sv('line', Object.assign(z.v ? { x1: y1, y1: x1, x2: y2, y2: x2 } : { x1, y1, x2, y2 }, { stroke: coul, 'stroke-width': fin })));
-      if (ecran) g.appendChild(boite(Math.max(l2, 22 * k), Math.max(e2, 22 * k), { fill: on ? 'rgba(29,95,166,.15)' : 'transparent' }));
+      if (ecran) g.appendChild(boite(Math.max(l2, 22 * k), Math.max(e2, 22 * k), { fill: 'transparent' }));
+      if (on) g.appendChild(boite(l2 + 8 * ks, e2 + 8 * ks, { fill: 'rgba(29,95,166,.15)', class: 'cadre' }));
       g.appendChild(boite(l2, e2, { fill: '#fff' }));
       trait(-l2, -e2, -l2, e2); trait(l2, -e2, l2, e2);
       if (!z.porte) { trait(-l2, -e2 + fin, l2, -e2 + fin); trait(-l2, e2 - fin, l2, e2 - fin); trait(-l2, 0, l2, 0); }
@@ -260,9 +261,11 @@
     });
     const pose = (x, y, sym, marque, rep, on, fort, data) => {
       const g = sv('g', Object.assign({ transform: 'translate(' + x + ' ' + y + ')' }, data)), coul = on || !ecran ? ENCRE : SEC;
-      // La zone à toucher garde 44 points d'écran au moins, même quand le symbole est tout petit
-      const d = Math.max(22 * k, 15 * ks);
-      if (ecran) g.appendChild(sv('rect', { x: -d, y: -d, width: 2 * d, height: 2 * d, rx: 6 * k, fill: on ? '#DCE8F5' : 'transparent', stroke: on || fort ? '#1D5FA6' : 'none', 'stroke-width': (fort ? 3 : 1.5) * k }));
+      // La zone à toucher, invisible, garde 44 points d'écran au moins, même quand le symbole est tout petit.
+      // Le cadre que l'on voit (circuit choisi, point choisi) a la taille du symbole et suit le zoom comme lui.
+      const d = Math.max(22 * k, 22 * ks);
+      if (ecran) g.appendChild(sv('rect', { x: -d, y: -d, width: 2 * d, height: 2 * d, fill: 'transparent' }));
+      if (ecran && (on || fort)) g.appendChild(sv('rect', { x: -22 * ks, y: -22 * ks, width: 44 * ks, height: 44 * ks, rx: 6 * ks, fill: on ? '#DCE8F5' : 'none', stroke: '#1D5FA6', 'stroke-width': (fort ? 3 : 1.5) * ks, 'pointer-events': 'none', class: 'cadre' }));
       const s = sv('g', { transform: 'translate(0 ' + (-5 * ks) + ') scale(' + ks * 22 / 24 + ')' });
       // Le tableau : un rectangle vide (« représentation générale d'un tableau de répartition et de manœuvre »)
       if (sym === 'tableau') s.appendChild(sv('path', { d: 'M-12-7h24v14H-12z', fill: 'none', stroke: coul, 'stroke-width': 1.6 }));
@@ -302,6 +305,14 @@
   const surBord = (z, p, cote) => (z.v
     ? (cote !== 'b' && (z.x === p.x + p.l || (!cote && z.x === p.x)) && z.y >= p.y && z.y <= p.y + p.h)
     : (cote !== 'd' && (z.y === p.y + p.h || (!cote && z.y === p.y)) && z.x >= p.x && z.x <= p.x + p.l));
+  // Ce que le doigt vise. Là où les zones à toucher de plusieurs points se recouvrent, c'est le plus proche qui répond.
+  function vise(cible, m) {
+    const el = cible.closest ? cible.closest('[data-t]') : null;
+    if (!el || el.getAttribute('data-t') !== 'pt') return el;
+    const z = Math.max(22 / VP.s, SYMBOLE); let mieux = +el.getAttribute('data-i'), dmin = Infinity;
+    doc.points.forEach((p, i) => { const dx = Math.abs(p.x - m.x), dy = Math.abs(p.y - m.y), dd = dx * dx + dy * dy; if (dx <= z && dy <= z && dd < dmin) { dmin = dd; mieux = i; } });
+    return $('plan').querySelector('g[data-t=pt][data-i="' + mieux + '"]');
+  }
   // Un nouvel interrupteur se relie de lui-même au dernier point du circuit que rien ne commande encore.
   function aCommander(c) {
     for (let i = doc.points.length - 1; i >= 0; i--) {
@@ -331,7 +342,7 @@
         };
       }
       if (outil) return null;
-      const el = g.cible.closest ? g.cible.closest('[data-t]') : null; if (!el) return null;
+      const el = vise(g.cible, m); if (!el) return null;
       const t = el.getAttribute('data-t'), i = +el.getAttribute('data-i');
       if (t === 'pt' || t === 'tb') {
         const o = t === 'pt' ? doc.points[i] : doc.tab, dx = o.x - m.x, dy = o.y - m.y;
@@ -396,7 +407,7 @@
         }
         return;
       }
-      const el = g.cible.closest ? g.cible.closest('[data-t]') : null, t = el ? el.getAttribute('data-t') : '';
+      const el = vise(g.cible, m), t = el ? el.getAttribute('data-t') : '';
       if (t === 'pt') { const i = +el.getAttribute('data-i'); choisi = { t: 'pt', i }; if (doc.points[i].c !== '-') sel = doc.points[i].c; }
       else if (t === 'tb') choisi = { t: 'tb' };
       else if (t === 'bz') choisi = { t: 'bz', i: +el.getAttribute('data-i') };

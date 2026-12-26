@@ -17,7 +17,7 @@ JS = r"""() => {
     // un endroit du plan (en centimètres) vers l'écran
     ecran: (x, y) => { const s = document.getElementById('plan'), v = s.viewBox.baseVal, r = s.getBoundingClientRect(); return [r.left + (x - v.x) * r.width / v.width, r.top + (y - v.y) * r.height / v.height]; },
     vb: (id) => { const v = document.getElementById(id).viewBox.baseVal; return [v.x, v.y, v.width, v.height].map((n) => Math.round(n * 100) / 100); },
-    points: () => q('#plan g[data-t=pt]').map((g) => { const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(g.getAttribute('transform')); return { rep: (Array.from(g.children).filter((c) => c.tagName === 'text').pop() || { textContent: '' }).textContent, x: +m[1], y: +m[2], d: g.querySelector('path').getAttribute('d'), on: g.querySelector('rect').getAttribute('fill') !== 'transparent', fort: g.querySelector('rect').getAttribute('stroke-width') * 1 > 0 && g.querySelector('rect').getAttribute('stroke') !== 'none' && !!g.querySelector('rect[stroke-width]') && Math.abs(g.querySelector('rect').getAttribute('stroke-width') / g.querySelector('rect').getAttribute('rx') - 0.5) < 0.01 }; }),
+    points: () => q('#plan g[data-t=pt]').map((g) => { const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(g.getAttribute('transform')); return { rep: (Array.from(g.children).filter((c) => c.tagName === 'text').pop() || { textContent: '' }).textContent, x: +m[1], y: +m[2], d: g.querySelector('path').getAttribute('d'), on: !!g.querySelector('rect.cadre') && g.querySelector('rect.cadre').getAttribute('fill') !== 'none', fort: !!g.querySelector('rect.cadre') && Math.abs(g.querySelector('rect.cadre').getAttribute('stroke-width') / g.querySelector('rect.cadre').getAttribute('rx') - 0.5) < 0.01 }; }),
     centre: (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     pieces: () => q('#plan rect[data-t=pc][stroke-width]').filter((r) => r.getAttribute('fill') !== 'transparent' && r.getAttribute('stroke') !== 'transparent').map((r) => ({ x: +r.getAttribute('x'), y: +r.getAttribute('y'), l: +r.getAttribute('width'), h: +r.getAttribute('height') })),
     noms: () => q('#plan text[data-t=pc]').map((t) => t.textContent),
@@ -110,11 +110,11 @@ with sync_playwright() as pw:
     ok(not pet, T + "M11. aucune commande sous 44 px %s" % pet[:4])
 
     # Agrandir le plan agrandit tout : murs, symboles, repères et noms de pièces
-    mes = "() => { const g = document.querySelector('#plan g[data-t=pt]'), s = g.querySelector('path').getBoundingClientRect(), t = Array.from(g.children).filter((c) => c.tagName === 'text').pop().getBoundingClientRect(), n = document.querySelector('#plan text[data-t=pc]').getBoundingClientRect(), z = g.querySelector('rect').getBoundingClientRect(); return [s.width, t.height, n.height, z.width]; }"
+    mes = "() => { const g = document.querySelector('#plan g[data-t=pt]'), s = g.querySelector('path').getBoundingClientRect(), t = Array.from(g.children).filter((c) => c.tagName === 'text').pop().getBoundingClientRect(), n = document.querySelector('#plan text[data-t=pc]').getBoundingClientRect(), z = g.querySelector('rect').getBoundingClientRect(), c = g.querySelector('rect.cadre').getBoundingClientRect(); return [s.width, t.height, n.height, z.width, c.width]; }"
     a = ev(pg, mes); pg.tap("#pzPlus"); pg.wait_for_timeout(250); b2 = ev(pg, mes)
-    ok(all(1.3 < b2[i] / a[i] < 1.5 for i in range(3)), T + "Z1. « + » agrandit de 1,4 le symbole (%.0f -> %.0f px), son repère et le nom de la pièce, comme le plan" % (a[0], b2[0]))
+    ok(all(1.3 < b2[i] / a[i] < 1.5 for i in (0, 1, 2, 4)), T + "Z1. « + » agrandit de 1,4 le symbole (%.0f -> %.0f px), son repère, son cadre (%.0f -> %.0f px) et le nom de la pièce, comme le plan" % (a[0], b2[0], a[4], b2[4]))
     pg.tap("#pzMoins"); pg.wait_for_timeout(200); pg.tap("#pzMoins"); pg.wait_for_timeout(200); pg.tap("#pzMoins"); pg.wait_for_timeout(250); c2 = ev(pg, mes)
-    ok(c2[0] < a[0] * 0.55 and c2[3] >= 43.5, T + "Z2. réduit, le symbole rétrécit (%.0f px) mais sa zone à toucher garde %.0f px" % (c2[0], c2[3]))
+    ok(c2[0] < a[0] * 0.55 and c2[4] < a[4] * 0.55 and c2[3] >= 43.5, T + "Z2. réduit, le symbole (%.0f px) et son cadre (%.0f px) rétrécissent ; la zone à toucher, invisible, garde %.0f px" % (c2[0], c2[4], c2[3]))
     pg.tap("#pzTout"); pg.wait_for_timeout(250); d2 = ev(pg, mes)
     ok(abs(d2[0] - a[0]) < 0.5 and d2[1] >= 8, T + "Z3. « Voir tout » rend la vue de départ ; le repère y fait %.1f px de haut" % d2[1])
 
