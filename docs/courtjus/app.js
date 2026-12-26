@@ -3,7 +3,7 @@
 // Règles : aucun HTML construit à partir de texte, aucun code évalué ; tout fichier, toute saisie et tout ce qui vient du stockage passe par le cœur.
 (async () => {
   'use strict';
-  const VERSION = '0.3.0', BUILD = '26/12/2026 21:27';
+  const VERSION = '0.3.1', BUILD = '26/12/2026 21:35';
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const NS = 'http://www.w3.org/2000/svg';
@@ -11,6 +11,7 @@
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage refusé : le schéma reste dans la page */ } } };
   const K_DOC = 'courtjus.schema.v1', K_SEC = 'courtjus.secours.v1';
   const COTE = 6000, PAS = 10; // plan de 60 m, cotes en centimètres, posées de 10 en 10
+  const SYMBOLE = 50; // largeur d'un symbole sur le plan, en centimètres : il grandit et rétrécit avec le plan, comme les murs
   const ENCRE = '#16242C', SEC = '#4A5A63';
   $('pastille').textContent = VERSION + ' · ' + BUILD;
 
@@ -211,9 +212,11 @@
     if (x1 < x0) { x0 = 0; y0 = 0; x1 = 800; y1 = 600; }
     return { x: x0 - marge, y: y0 - marge, w: Math.max(200, x1 - x0) + 2 * marge, h: Math.max(200, y1 - y0) + 2 * marge };
   }
-  // Dessine le plan dans `svg`. `k` : centimètres du plan pour un point d'écran (les symboles gardent leur taille).
+  // Dessine le plan dans `svg`. `k` : centimètres du plan pour un point d'écran (ou de papier), pour les zones à toucher et
+  // les traits. À l'écran, symboles, repères et noms ont une taille fixe sur le plan (`ks`) : agrandir le plan les agrandit.
   function dessinePlan(svg, k, ecran) {
     svg.textContent = '';
+    const ks = ecran ? SYMBOLE / 22 : k;
     if (ecran) {
       const defs = sv('defs', {}), pat = sv('pattern', { id: 'metre', width: 100, height: 100, patternUnits: 'userSpaceOnUse' });
       pat.appendChild(sv('path', { d: 'M100 0H0V100', fill: 'none', stroke: '#DFE4E1', 'stroke-width': Math.max(1, k) }));
@@ -244,10 +247,10 @@
     doc.pieces.forEach((p, i) => {
       const on = ecran && choisi && choisi.t === 'pc' && choisi.i === i;
       if (on) svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: 'none', stroke: '#1D5FA6', 'stroke-width': 3 * k, 'pointer-events': 'none' }));
-      const t = sv('text', { x: p.x + murExt / 2 + 6 * k, y: p.y + p.h - murExt / 2 - 7 * k, 'font-size': 13 * k, fill: SEC, 'data-t': 'pc', 'data-i': i }); t.textContent = p.nom || (ecran ? '(pièce sans nom)' : ''); svg.appendChild(t);
+      const t = sv('text', { x: p.x + murExt / 2 + 6 * ks, y: p.y + p.h - murExt / 2 - 7 * ks, 'font-size': 13 * ks, fill: SEC, 'data-t': 'pc', 'data-i': i }); t.textContent = p.nom || (ecran ? '(pièce sans nom)' : ''); svg.appendChild(t);
       // Au doigt, un mur fin ne se touche pas : une bande invisible de 22 points d'écran le double.
       if (ecran) svg.insertBefore(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(mur, 22 * k), 'pointer-events': 'stroke', 'data-t': 'pc', 'data-i': i }), svg.querySelector('g[data-t=bz]'));
-      if (ecran) { const bb = { x: p.x + murExt / 2, y: p.y + p.h - murExt / 2 - 30 * k, w: Math.min(p.l - mur, 150 * k), h: 30 * k }; svg.appendChild(sv('rect', { x: bb.x, y: bb.y, width: Math.max(1, bb.w), height: bb.h, fill: 'transparent', 'data-t': 'pc', 'data-i': i })); }
+      if (ecran) { const hb = Math.max(30 * ks, 44 * k), bb = { x: p.x + murExt / 2, y: p.y + p.h - murExt / 2 - hb, w: Math.min(p.l - mur, Math.max(150 * ks, 120 * k)), h: hb }; svg.appendChild(sv('rect', { x: bb.x, y: bb.y, width: Math.max(1, bb.w), height: bb.h, fill: 'transparent', 'data-t': 'pc', 'data-i': i })); }
       if (on) {
         const hd = sv('g', { 'data-t': 'hd', 'data-i': i, transform: 'translate(' + (p.x + p.l) + ' ' + (p.y + p.h) + ')' });
         hd.appendChild(sv('rect', { x: -22 * k, y: -22 * k, width: 44 * k, height: 44 * k, fill: 'transparent' }));
@@ -257,13 +260,15 @@
     });
     const pose = (x, y, sym, marque, rep, on, fort, data) => {
       const g = sv('g', Object.assign({ transform: 'translate(' + x + ' ' + y + ')' }, data)), coul = on || !ecran ? ENCRE : SEC;
-      if (ecran) g.appendChild(sv('rect', { x: -22 * k, y: -22 * k, width: 44 * k, height: 44 * k, rx: 6 * k, fill: on ? '#DCE8F5' : 'transparent', stroke: on || fort ? '#1D5FA6' : 'none', 'stroke-width': (fort ? 3 : 1.5) * k }));
-      const s = sv('g', { transform: 'translate(0 ' + (-5 * k) + ') scale(' + k * 22 / 24 + ')' });
+      // La zone à toucher garde 44 points d'écran au moins, même quand le symbole est tout petit
+      const d = Math.max(22 * k, 15 * ks);
+      if (ecran) g.appendChild(sv('rect', { x: -d, y: -d, width: 2 * d, height: 2 * d, rx: 6 * k, fill: on ? '#DCE8F5' : 'transparent', stroke: on || fort ? '#1D5FA6' : 'none', 'stroke-width': (fort ? 3 : 1.5) * k }));
+      const s = sv('g', { transform: 'translate(0 ' + (-5 * ks) + ') scale(' + ks * 22 / 24 + ')' });
       // Le tableau : un rectangle vide (« représentation générale d'un tableau de répartition et de manœuvre »)
       if (sym === 'tableau') s.appendChild(sv('path', { d: 'M-12-7h24v14H-12z', fill: 'none', stroke: coul, 'stroke-width': 1.6 }));
       else dessineSym(s, sym, marque, coul);
       g.appendChild(s);
-      if (rep) { const t = sv('text', { x: 0, y: 19 * k, 'font-size': 12 * k, 'font-weight': 700, 'text-anchor': 'middle', fill: rep.slice(-1) === '?' && ecran ? '#8A4413' : coul }); t.textContent = rep; g.appendChild(t); }
+      if (rep) { const t = sv('text', { x: 0, y: 19 * ks, 'font-size': 12 * ks, 'font-weight': 700, 'text-anchor': 'middle', fill: rep.slice(-1) === '?' && ecran ? '#8A4413' : coul }); t.textContent = rep; g.appendChild(t); }
       svg.appendChild(g); return g;
     };
     if (doc.tab) pose(doc.tab.x, doc.tab.y, 'tableau', '', 'TD', false, ecran && choisi && choisi.t === 'tb', { 'data-t': 'tb' });

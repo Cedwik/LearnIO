@@ -37,6 +37,8 @@ Ton des textes, 3 exemples :
 
 Symboles : ceux du tableau 2.23 du Livre 1 du RGIE, redessinés trait par trait (`courtjus/outils/symboles.py`), même épaisseur de trait partout (1,6), jamais remplis d'une couleur. Un repère qui finit par « ? » (commande à relier) est en ocre à l'écran, noir sur le papier.
 
+Taille des symboles : sur le plan, un symbole fait 50 cm de large, son repère et le nom des pièces suivent. Ils grandissent et rétrécissent avec le plan quand on l'agrandit, comme les murs (une taille fixe à l'écran a été essayée en 0.1 à 0.3 et refusée : « c'est bizarre »). La zone à toucher, elle, garde 44 points d'écran au moins. Sur le papier, un symbole fait 6 mm.
+
 Cartouche imprimé : les mentions et la disposition des figures 3.1 et 3.2 du RGIE (document, numéro et version, adresse, tension, nature du courant, responsable, organisme agréé). Ne rien y ajouter de décoratif.
 
 Constantes de la famille : roue des réglages en haut à droite, pastille de version en bas à gauche, onglets qui se changent aussi en glissant le doigt (sauf sur les dessins, où le geste appartient au dessin), une ligne sur deux plus claire dans les listes, textes centrés dans leurs boutons.

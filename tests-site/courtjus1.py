@@ -109,6 +109,15 @@ with sync_playwright() as pw:
     pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
     ok(not pet, T + "M11. aucune commande sous 44 px %s" % pet[:4])
 
+    # Agrandir le plan agrandit tout : murs, symboles, repères et noms de pièces
+    mes = "() => { const g = document.querySelector('#plan g[data-t=pt]'), s = g.querySelector('path').getBoundingClientRect(), t = Array.from(g.children).filter((c) => c.tagName === 'text').pop().getBoundingClientRect(), n = document.querySelector('#plan text[data-t=pc]').getBoundingClientRect(), z = g.querySelector('rect').getBoundingClientRect(); return [s.width, t.height, n.height, z.width]; }"
+    a = ev(pg, mes); pg.tap("#pzPlus"); pg.wait_for_timeout(250); b2 = ev(pg, mes)
+    ok(all(1.3 < b2[i] / a[i] < 1.5 for i in range(3)), T + "Z1. « + » agrandit de 1,4 le symbole (%.0f -> %.0f px), son repère et le nom de la pièce, comme le plan" % (a[0], b2[0]))
+    pg.tap("#pzMoins"); pg.wait_for_timeout(200); pg.tap("#pzMoins"); pg.wait_for_timeout(200); pg.tap("#pzMoins"); pg.wait_for_timeout(250); c2 = ev(pg, mes)
+    ok(c2[0] < a[0] * 0.55 and c2[3] >= 43.5, T + "Z2. réduit, le symbole rétrécit (%.0f px) mais sa zone à toucher garde %.0f px" % (c2[0], c2[3]))
+    pg.tap("#pzTout"); pg.wait_for_timeout(250); d2 = ev(pg, mes)
+    ok(abs(d2[0] - a[0]) < 0.5 and d2[1] >= 8, T + "Z3. « Voir tout » rend la vue de départ ; le repère y fait %.1f px de haut" % d2[1])
+
     # Poser une prise sur le circuit B
     pg.locator("#rangee button", has_text="B").first.tap(); pg.wait_for_timeout(150)
     pg.tap("[data-fam=prises]"); pg.wait_for_timeout(150)
