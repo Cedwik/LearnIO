@@ -22,6 +22,8 @@ Simulateur d'usine **libre** pour apprendre la programmation d'automates, avec s
 
 Détails, choix et feuille de route : [docs/cadrage.md](docs/cadrage.md).
 
+**Court-Jus**, un autre site pour dessiner des schémas électriques, loge dans ce dépôt en attendant le sien : [courtjus/README.md](courtjus/README.md), https://cedwik.github.io/LearnIO/courtjus/ (bouton en bas de Learn I/O).
+
 ## Organisation
 
 - `core/` : le cœur en Rust (automate simulé, physique de la scène), sans dépendance externe.

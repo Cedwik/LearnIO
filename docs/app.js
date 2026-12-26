@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.30.2', BUILD = '26/12/2026 15:00'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.30.3', BUILD = '26/12/2026 20:09'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -4241,6 +4241,17 @@
   if ('serviceWorker' in navigator && !DET && /^https?:$/.test(location.protocol)) {
     let wantReload = false;
     navigator.serviceWorker.register('sw.js').then((reg) => {
+      // Vers Court-Jus : un gardien d'avant la 0.30.3 garderait sa page à la place de celle de Learn I/O.
+      // Si le nouveau gardien attend, on l'active d'abord ; le lien s'ouvre aussitôt après.
+      $('lienCourtJus').addEventListener('click', (e) => {
+        const w = reg.waiting;
+        if (!w || !navigator.serviceWorker.controller) return;
+        e.preventDefault();
+        const va = () => { location.href = $('lienCourtJus').href; };
+        navigator.serviceWorker.addEventListener('controllerchange', va, { once: true });
+        setTimeout(va, 1500);
+        w.postMessage('activer');
+      });
       const offer = (w) => {
         if (!w || !navigator.serviceWorker.controller) return; // première visite : rien à proposer
         $('upBar').hidden = false;

@@ -73,6 +73,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `DESIGN.md` | Les trois thèmes (Pupitre, Folio, Atelier) : matières, couleurs, polices, interdits. À lire avant de toucher à l'apparence |
 | `docs/theme.js` | Met le thème choisi avant le premier affichage (fichier à part : aucun script n'est accepté dans le HTML) |
 | `docs/cadrage.md` | Document de cadrage et feuille de route : **à mettre à jour à chaque version** |
+| `courtjus/`, `docs/courtjus/` | **Court-Jus**, un autre site (schémas électriques), logé ici en attendant son propre dépôt. Il ne partage rien avec Learn I/O : son cœur Rust, sa page, sa version et ses règles sont dans `courtjus/README.md` et `courtjus/DESIGN.md`. Learn I/O n'y mène que par le bouton du bas de page, et son gardien hors connexion (`docs/sw.js`) laisse passer tout ce qui est sous `courtjus/` |
 
 ### Compiler et tester
 ```sh

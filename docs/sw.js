@@ -1,7 +1,7 @@
 // Learn I/O hors connexion : garde une copie des fichiers du site dans ce navigateur.
 // Seuls les fichiers du site lui-même sont gardés ; rien d'autre n'est demandé à internet.
 // Le numéro change à chaque version : l'ancienne copie est alors effacée.
-const VERSION = '0.30.2';
+const VERSION = '0.30.3';
 const CACHE = 'learnio-' + VERSION;
 const BASE = ['./', 'index.html', 'app.js?v=' + VERSION, 'theme.js?v=' + VERSION, 'learnio_core.wasm?v=' + VERSION, 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 
@@ -18,6 +18,9 @@ self.addEventListener('message', (e) => { if (e.data === 'activer') self.skipWai
 self.addEventListener('fetch', (e) => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== self.location.origin) return;
+  // Court-Jus loge dans un dossier du site en attendant le sien : ce gardien ne garde que Learn I/O et le laisse passer.
+  // (Sans cela, ouvrir Court-Jus remplacerait la copie hors connexion de la page de Learn I/O.)
+  if (u.pathname.indexOf('/courtjus/') >= 0) return;
   if (r.mode === 'navigate') {
     // La page : d'abord internet (pour avoir la dernière version), la copie seulement hors connexion
     e.respondWith(fetch(r).then((res) => {

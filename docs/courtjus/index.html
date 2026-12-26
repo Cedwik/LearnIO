@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#E6E9E7">
+<title>Court-Jus : schémas électriques</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--fond:#E6E9E7;--feuille:#FFFFFF;--alt:#F3F5F4;--encre:#16242C;--sec:#4A5A63;--filet:#C5CCC9;--bleu:#1D5FA6;--bleu-pale:#DCE8F5;--ocre:#8A4413;--rouge:#A3261C;
+--titre:Bahnschrift,"DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif;--texte:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--encre);font:15px/1.4 var(--texte);display:flex;flex-direction:column;overscroll-behavior:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:1px solid var(--filet);border-radius:6px;background:var(--feuille);padding:0 12px;font-weight:600}
+button:disabled{color:#7A868C;background:var(--alt);cursor:default}
+button.primaire{background:var(--bleu);border-color:var(--bleu);color:#fff}
+button.danger{color:var(--rouge);border-color:var(--rouge)}
+button[aria-pressed="true"]{background:var(--bleu);border-color:var(--bleu);color:#fff}
+:focus-visible{outline:3px solid var(--bleu);outline-offset:2px}
+input[type=text]{width:100%;min-height:44px;border:1px solid var(--filet);border-radius:6px;background:var(--feuille);padding:0 10px}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px 16px}
+header h1{margin:0;font:700 24px/26px var(--titre)}
+header p{margin:0;font-size:13px;line-height:18px;color:var(--sec);max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bRegl{width:44px;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}
+.onglets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 16px;border-bottom:1px solid var(--filet)}
+.onglets button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--sec);padding:0}
+.onglets button[aria-pressed="true"]{background:transparent;color:var(--encre);border-bottom-color:var(--bleu)}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.vue{flex:1;min-height:0;display:flex;flex-direction:column}
+.feuille{flex:1;min-height:160px;margin:10px 16px 0;background:var(--feuille);border:1px solid var(--filet);border-radius:4px;position:relative;overflow:hidden;touch-action:none}
+.feuille svg{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
+.zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;padding:0;font:700 20px/1 var(--titre)}
+#selBar{margin:8px 16px 0;padding:8px;background:var(--feuille);border:1px solid var(--bleu);border-radius:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#selBar .nom{font:700 18px/22px var(--titre);min-width:36px}
+#selBar input{flex:1 1 140px}
+#selBar .lettres{display:flex;gap:4px;flex-wrap:wrap}
+#selBar .lettres button{width:44px;padding:0;font:700 18px/1 var(--titre)}
+#ligne{margin:8px 16px 0;min-height:44px;display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px}
+#ligne span{flex:1}
+#ligne.err span{color:var(--rouge);font-weight:600}
+#rangee{display:flex;gap:8px;padding:6px 16px 2px;overflow-x:auto;scrollbar-width:thin}
+#rangee button{flex:0 0 62px;height:84px;padding:6px 0 10px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:var(--alt)}
+#rangee button .a{font-size:12px;line-height:14px;font-weight:500;color:var(--sec)}
+#rangee button .l{font:700 30px/30px var(--titre)}
+#rangee button .m{width:26px;height:10px;border-radius:3px;background:#8A969C}
+#rangee button[aria-pressed="true"]{background:var(--feuille);border-color:var(--bleu);color:var(--encre)}
+#rangee button[aria-pressed="true"] .m{background:var(--bleu)}
+#rangee button.plus{font:700 28px/1 var(--titre);justify-content:center;color:var(--bleu);background:var(--feuille)}
+.outils{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 16px 0}
+.outils button{padding:0;font-size:14px;min-height:48px}
+.outils.bas{padding-bottom:6px}
+#vUni p,#vImp p{margin:10px 16px 0;font-size:14px}
+#vImp{overflow:auto;padding-bottom:12px}
+#vImp label{display:block;margin:10px 16px 0;font-size:14px;font-weight:600}
+#vImp label input{margin-top:4px;font-weight:400}
+#vImp .rg{display:flex;gap:8px;margin:14px 16px 0}
+#vImp .rg button{flex:1}
+#pastille{align-self:flex-start;margin:4px 8px 8px;font-size:11px;line-height:16px;color:var(--sec);background:var(--feuille);border:1px solid var(--filet);border-radius:10px;padding:1px 8px}
+#voile{position:fixed;inset:0;background:rgba(22,36,44,.45);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#fiche{width:100%;max-width:560px;max-height:88vh;overflow:auto;background:var(--fond);border-radius:12px 12px 0 0;padding:14px 16px 18px;display:flex;flex-direction:column;gap:10px}
+#fiche h2{margin:0;font:700 22px/26px var(--titre)}
+#fiche label{font-size:14px;font-weight:600;display:block}
+#fiche label input{margin-top:4px;font-weight:400}
+#fiche .seg{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+#fiche .seg button{flex:1 1 56px;padding:0 6px}
+#fiche .note{font-size:14px;color:var(--sec);margin:0}
+#fiche .liste{display:flex;flex-direction:column;gap:8px}
+#fiche a{color:var(--bleu);font-weight:600;min-height:44px;display:flex;align-items:center}
+#print{display:none}
+@media (min-width:900px){
+header,.onglets,.feuille,#selBar,#ligne,#rangee,.outils,#vUni p,#vImp p,#vImp label,#vImp .rg{margin-left:auto;margin-right:auto;width:min(1100px,calc(100% - 32px));padding-left:0;padding-right:0}
+#vImp label,#vImp p,#vImp .rg{width:min(640px,calc(100% - 32px))}
+header{padding:10px 0 4px}
+#pastille{margin-left:max(8px,calc((100% - 1100px)/2))}
+}
+@media print{
+@page{size:A4 landscape;margin:8mm}
+html,body{height:auto;background:#fff}
+body>*:not(#print){display:none!important}
+#print{display:block;color:#000}
+.page{width:281mm;height:192mm;display:flex;flex-direction:column;break-after:page;break-inside:avoid;overflow:hidden}
+.page:last-child{break-after:auto}
+.page svg{flex:1;min-height:0;width:100%}
+.cart{display:grid;grid-template-columns:2fr 2fr 1.4fr 1.2fr;border:0.4mm solid #000;font:9pt/1.3 var(--texte)}
+.cart div{padding:1.2mm 2mm;border-right:0.2mm solid #000;border-top:0.2mm solid #000;min-height:9mm}
+.cart div:nth-child(-n+4){border-top:0}
+.cart div:nth-child(4n){border-right:0}
+.cart small{display:block;font-size:6.5pt;color:#333}
+.cart b{font:700 11pt/1.2 var(--titre)}
+}
+</style>
+</head>
+<body>
+<header>
+<div><h1>Court-Jus</h1><p id="sousTitre">Chargement…</p></div>
+<button id="bRegl" aria-label="Réglages"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.6" stroke-width="2.6" stroke-dasharray="3.38 3.38"></circle><circle cx="12" cy="12" r="6.4"></circle><circle cx="12" cy="12" r="2.4"></circle></svg></button>
+</header>
+<nav class="onglets" id="onglets" aria-label="Vues">
+<button data-vue="plan" aria-pressed="true">Plan</button>
+<button data-vue="uni" aria-pressed="false">Unifilaire</button>
+<button data-vue="imp" aria-pressed="false">Imprimer</button>
+</nav>
+<main>
+<section class="vue" id="vPlan" aria-label="Schéma de position">
+<div class="feuille" id="planBox"><svg id="plan" role="img" aria-label="Plan des pièces et des points"></svg>
+<div class="zoom"><button id="pzPlus" aria-label="Agrandir le plan">+</button><button id="pzMoins" aria-label="Réduire le plan">−</button><button id="pzTout" aria-label="Voir tout le plan">▣</button></div></div>
+<div id="selBar" hidden></div>
+<div id="ligne" role="status"><span id="ligneTxt"></span><button id="bModif">Modifier</button></div>
+<div id="rangee" role="group" aria-label="Circuits"></div>
+<div class="outils" role="group" aria-label="Ajouter un point">
+<button data-outil="prise" aria-pressed="false">+ Prise</button>
+<button data-outil="lumiere" aria-pressed="false">+ Lumière</button>
+<button data-outil="inter" aria-pressed="false">+ Inter.</button>
+<button data-outil="appareil" aria-pressed="false">+ Appareil</button>
+</div>
+<div class="outils bas" role="group" aria-label="Plan">
+<button data-outil="piece" aria-pressed="false">+ Pièce</button>
+<button data-outil="tableau" aria-pressed="false">Tableau</button>
+<button id="bAnnuler" aria-label="Annuler">↶ Annuler</button>
+<button id="bRetablir" aria-label="Rétablir">↷ Rétablir</button>
+</div>
+</section>
+<section class="vue" id="vUni" hidden aria-label="Schéma unifilaire">
+<p id="uniTxt" role="status"></p>
+<div class="feuille" id="uniBox"><svg id="uni" role="img" aria-label="Schéma unifilaire"></svg>
+<div class="zoom"><button id="uzPlus" aria-label="Agrandir le schéma">+</button><button id="uzMoins" aria-label="Réduire le schéma">−</button><button id="uzTout" aria-label="Voir tout le schéma">▣</button></div></div>
+</section>
+<section class="vue" id="vImp" hidden aria-label="Imprimer">
+<p>Le cartouche est le même sur toutes les pages. La signature se fait à la main, sur le papier.</p>
+<label>Titre du schéma<input type="text" id="fTitre" maxlength="60" autocomplete="off"></label>
+<label>Adresse de l'installation<input type="text" id="fAdresse" maxlength="90" autocomplete="off"></label>
+<label>Responsable des travaux<input type="text" id="fResp" maxlength="60" autocomplete="off"></label>
+<label>Date<input type="text" id="fDate" maxlength="20" autocomplete="off" placeholder="jj/mm/aaaa"></label>
+<p id="impTxt" role="status"></p>
+<div class="rg"><button id="bImprimer" class="primaire">Imprimer ou enregistrer en PDF</button></div>
+<p>Court-Jus aide à dessiner : il ne certifie pas la conformité de l'installation. C'est l'organisme agréé qui la contrôle, avec ses schémas.</p>
+</section>
+</main>
+<div id="pastille"></div>
+<div id="voile" hidden><div id="fiche" role="dialog" aria-modal="true" aria-labelledby="ficheTitre"></div></div>
+<div id="print"></div>
+<script src="app.js?v=0.1.0"></script>
+</body>
+</html>

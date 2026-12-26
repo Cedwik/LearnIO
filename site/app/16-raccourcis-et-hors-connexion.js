@@ -26,6 +26,17 @@
   if ('serviceWorker' in navigator && !DET && /^https?:$/.test(location.protocol)) {
     let wantReload = false;
     navigator.serviceWorker.register('sw.js').then((reg) => {
+      // Vers Court-Jus : un gardien d'avant la 0.30.3 garderait sa page à la place de celle de Learn I/O.
+      // Si le nouveau gardien attend, on l'active d'abord ; le lien s'ouvre aussitôt après.
+      $('lienCourtJus').addEventListener('click', (e) => {
+        const w = reg.waiting;
+        if (!w || !navigator.serviceWorker.controller) return;
+        e.preventDefault();
+        const va = () => { location.href = $('lienCourtJus').href; };
+        navigator.serviceWorker.addEventListener('controllerchange', va, { once: true });
+        setTimeout(va, 1500);
+        w.postMessage('activer');
+      });
       const offer = (w) => {
         if (!w || !navigator.serviceWorker.controller) return; // première visite : rien à proposer
         $('upBar').hidden = false;
