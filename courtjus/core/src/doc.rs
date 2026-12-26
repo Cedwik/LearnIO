@@ -17,6 +17,7 @@ pub const MAX_PIECES: usize = 80;
 pub const MAX_CIRCUITS: usize = 26;
 pub const MAX_POINTS: usize = 500;
 pub const MAX_DIFFS: usize = 8;
+pub const MAX_BAIES: usize = 200;
 /// Le plan fait au plus 60 m de côté ; les cotes sont en centimètres.
 pub const COTE_MAX: i32 = 6000;
 
@@ -99,6 +100,27 @@ pub struct Piece {
     pub l: i32,
     pub h: i32,
     pub nom: String,
+}
+
+/// Une porte ou une fenêtre : un passage dans un mur, repéré par son milieu et sa largeur.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Baie {
+    pub porte: bool,
+    /// Vrai si le mur qui la porte est vertical sur le plan
+    pub vertical: bool,
+    pub x: i32,
+    pub y: i32,
+    pub l: i32,
+}
+
+/// Un morceau de mur, horizontal ou vertical : sa cote fixe, ses deux bouts, et s'il donne sur l'extérieur.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mur {
+    pub vertical: bool,
+    pub fixe: i32,
+    pub a: i32,
+    pub b: i32,
+    pub ext: bool,
 }
 
 /// Un dispositif de protection à courant différentiel-résiduel.
@@ -199,6 +221,7 @@ pub struct Doc {
     pub terre: bool,
     pub diffs: Vec<Diff>,
     pub pieces: Vec<Piece>,
+    pub baies: Vec<Baie>,
     pub circuits: Vec<Circuit>,
     pub points: Vec<Point>,
     pub tableau: Option<(i32, i32)>,
@@ -294,6 +317,7 @@ impl Doc {
             terre: true,
             diffs: vec![Diff { id: 1, a: 40, ma: 300, typ: "A".to_string(), amont: 0 }],
             pieces: Vec::new(),
+            baies: Vec::new(),
             circuits: Vec::new(),
             points: Vec::new(),
             tableau: None,
@@ -416,6 +440,29 @@ impl Doc {
                         return err(n, "la pièce sort du plan");
                     }
                     d.pieces.push(Piece { x, y, l: lg, h, nom: texte(r, 30, n, "nom de la pièce")? });
+                }
+                "baie" if format == 2 => {
+                    if d.baies.len() >= MAX_BAIES {
+                        return err(n, &format!("trop de portes et de fenêtres ({} au plus)", MAX_BAIES));
+                    }
+                    let mut m = reste.split_whitespace();
+                    let porte = match m.next() {
+                        Some("porte") => true,
+                        Some("fenetre") => false,
+                        _ => return err(n, "baie : porte ou fenetre"),
+                    };
+                    let vertical = match m.next() {
+                        Some("v") => true,
+                        Some("h") => false,
+                        _ => return err(n, "baie : mur h (horizontal) ou v (vertical)"),
+                    };
+                    let x = entier(m.next(), 0, COTE_MAX, n, "baie, position x")?;
+                    let y = entier(m.next(), 0, COTE_MAX, n, "baie, position y")?;
+                    let l = entier(m.next(), 40, 600, n, "baie, largeur")?;
+                    if m.next().is_some() {
+                        return err(n, "baie : cinq valeurs attendues");
+                    }
+                    d.baies.push(Baie { porte, vertical, x, y, l });
                 }
                 "circuit" => {
                     if d.circuits.len() >= MAX_CIRCUITS {
@@ -654,6 +701,9 @@ impl Doc {
             s.push_str(format!("piece {} {} {} {} {}", p.x, p.y, p.l, p.h, p.nom).trim_end());
             s.push('\n');
         }
+        for b in &self.baies {
+            s.push_str(&format!("baie {} {} {} {} {}\n", if b.porte { "porte" } else { "fenetre" }, if b.vertical { "v" } else { "h" }, b.x, b.y, b.l));
+        }
         for c in &self.circuits {
             s.push_str(
                 format!("circuit {} {} {} {} {} {} {} {} {} | {}", c.lettre, if c.fusible { "fus" } else { "disj" }, c.courbe, c.calibre, c.diff, c.cond, c.pose.mot(), c.ancien as u8, c.cable, c.nom).trim_end(),
@@ -669,6 +719,73 @@ impl Doc {
             s.push_str(&format!("tableau {} {}\n", x, y));
         }
         s
+    }
+
+    /// Les murs du plan, tirés des pièces. Un mur commun à deux pièces est une cloison ; un mur que rien ne
+    /// borde de l'autre côté donne sur l'extérieur. Chaque morceau n'est rendu qu'une fois.
+    pub fn murs(&self) -> Vec<Mur> {
+        // Les quatre côtés de chaque pièce : (vertical, cote fixe, début, fin, pièce, côté du dehors)
+        let mut bords: Vec<(bool, i32, i32, i32, usize, i32)> = Vec::new();
+        for (i, p) in self.pieces.iter().enumerate() {
+            bords.push((false, p.y, p.x, p.x + p.l, i, -1));
+            bords.push((false, p.y + p.h, p.x, p.x + p.l, i, 1));
+            bords.push((true, p.x, p.y, p.y + p.h, i, -1));
+            bords.push((true, p.x + p.l, p.y, p.y + p.h, i, 1));
+        }
+        let dans_une_autre = |i: usize, x: i32, y: i32| self.pieces.iter().enumerate().any(|(j, q)| j != i && x > q.x && x < q.x + q.l && y > q.y && y < q.y + q.h);
+        let mut o: Vec<Mur> = Vec::new();
+        for &(v, f, a, b, i, dehors) in &bords {
+            let mut communs: Vec<(i32, i32)> = bords.iter().filter(|c| c.0 == v && c.1 == f && c.4 != i).map(|c| (a.max(c.2), b.min(c.3))).filter(|(x, y)| y > x).collect();
+            communs.sort_unstable();
+            let mut unis: Vec<(i32, i32)> = Vec::new();
+            for (x, y) in communs {
+                match unis.last_mut() {
+                    Some(d) if x <= d.1 => d.1 = d.1.max(y),
+                    _ => unis.push((x, y)),
+                }
+            }
+            // Ce qui reste du côté, hors des parties communes, donne sur l'extérieur, sauf si une autre pièce le recouvre.
+            let seul = |o: &mut Vec<Mur>, x: i32, y: i32| {
+                let m = (x + y) / 2;
+                let (px, py) = if v { (f + dehors, m) } else { (m, f + dehors) };
+                o.push(Mur { vertical: v, fixe: f, a: x, b: y, ext: !dans_une_autre(i, px, py) });
+            };
+            let mut ici = a;
+            for &(x, y) in &unis {
+                if x > ici {
+                    seul(&mut o, ici, x);
+                }
+                o.push(Mur { vertical: v, fixe: f, a: x, b: y, ext: false });
+                ici = y;
+            }
+            if ici < b {
+                seul(&mut o, ici, b);
+            }
+        }
+        // Une cloison est vue depuis chacune des pièces qu'elle sépare : ses morceaux, sur une même ligne, sont réunis.
+        o.sort_by_key(|m| (m.ext, m.vertical, m.fixe, m.a, m.b));
+        let mut unis: Vec<Mur> = Vec::new();
+        for m in o {
+            match unis.last_mut() {
+                Some(d) if !m.ext && !d.ext && d.vertical == m.vertical && d.fixe == m.fixe && m.a <= d.b => d.b = d.b.max(m.b),
+                Some(d) if *d == m => {}
+                _ => unis.push(m),
+            }
+        }
+        unis
+    }
+
+    /// Vrai si la porte ou la fenêtre tient tout entière sur le côté d'une pièce.
+    pub fn sur_un_mur(&self, b: &Baie) -> bool {
+        let (fixe, c) = if b.vertical { (b.x, b.y) } else { (b.y, b.x) };
+        let (deb, fin) = (c - b.l / 2, c + b.l / 2);
+        self.pieces.iter().any(|p| {
+            if b.vertical {
+                (fixe == p.x || fixe == p.x + p.l) && deb >= p.y && fin <= p.y + p.h
+            } else {
+                (fixe == p.y || fixe == p.y + p.h) && deb >= p.x && fin <= p.x + p.l
+            }
+        })
     }
 
     /// Le repère d'un point, le même sur le plan de position et sur le schéma unifilaire.
@@ -689,6 +806,8 @@ impl Doc {
     ///   A conducteurs pose câble
     ///   D numéro ampères mA type amont étiquette nombre-de-circuits
     ///   P x y largeur hauteur nom
+    ///   M v|h cote-fixe début fin e|i          un mur : extérieur ou intérieur
+    ///   O porte|fenetre v|h x y largeur 0|1    une porte ou une fenêtre ; 1 si elle est bien sur un mur
     ///   C lettre fusible courbe calibre différentiel conducteurs pose ancien câble nom nombre-de-points protection
     ///   X circuit n n2 symbole marque x y texte repère
     ///   B x y
@@ -707,6 +826,12 @@ impl Doc {
         for p in &self.pieces {
             s.push_str(&format!("P\t{}\t{}\t{}\t{}\t{}\n", p.x, p.y, p.l, p.h, p.nom));
         }
+        for m in self.murs() {
+            s.push_str(&format!("M\t{}\t{}\t{}\t{}\t{}\n", if m.vertical { "v" } else { "h" }, m.fixe, m.a, m.b, if m.ext { "e" } else { "i" }));
+        }
+        for b in &self.baies {
+            s.push_str(&format!("O\t{}\t{}\t{}\t{}\t{}\t{}\n", if b.porte { "porte" } else { "fenetre" }, if b.vertical { "v" } else { "h" }, b.x, b.y, b.l, self.sur_un_mur(b) as u8));
+        }
         for c in &self.circuits {
             let n = self.points.iter().filter(|p| p.circuit == c.lettre).count();
             s.push_str(&format!("C\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", c.lettre, c.fusible as u8, c.courbe, c.calibre, c.diff, c.cond, c.pose.mot(), c.ancien as u8, c.cable, c.nom, n, c.protection()));
@@ -722,7 +847,7 @@ impl Doc {
 
     /// Ce qui manque encore pour que les deux schémas portent tout ce que le RGIE demande (sous-sections
     /// 3.1.2.1 à 3.1.2.3). Une ligne par manque : l'endroit à ouvrir, une tabulation, la phrase.
-    /// Endroits : `cartouche`, `alim`, `tableau`, `circuit:A`, `point:12` (rang du point).
+    /// Endroits : `cartouche`, `alim`, `tableau`, `circuit:A`, `point:12` (rang du point), `baie:3`.
     pub fn controle(&self) -> String {
         let mut o: Vec<String> = Vec::new();
         let mut dis = |ou: &str, quoi: String| o.push(format!("{}\t{}", ou, quoi));
@@ -752,6 +877,11 @@ impl Doc {
         }
         if self.tableau.is_none() {
             dis("tableau", "Le tableau n'est pas posé sur le plan.".into());
+        }
+        for (i, b) in self.baies.iter().enumerate() {
+            if !self.sur_un_mur(b) {
+                dis(&format!("baie:{}", i), format!("Une {} n'est plus sur un mur : la déplacer ou la supprimer.", if b.porte { "porte" } else { "fenêtre" }));
+            }
         }
         for c in &self.circuits {
             let ou = format!("circuit:{}", c.lettre);
@@ -836,6 +966,14 @@ piece 0 0 480 890 Séjour
 piece 480 0 370 380 Cuisine
 piece 480 380 370 220 Hall
 piece 480 600 370 290 Salle de bain
+baie porte v 850 440 90
+baie porte v 480 490 80
+baie porte h 560 380 80
+baie porte h 560 600 70
+baie fenetre v 0 300 180
+baie fenetre h 240 890 240
+baie fenetre h 740 0 120
+baie fenetre v 850 720 60
 circuit A disj C 16 1 3 encastre 0 XVB Cca 3G1,5 | Éclairage
 circuit B disj C 20 1 3 encastre 0 XVB Cca 3G2,5 | Prises séjour
 circuit C disj C 20 1 3 encastre 0 XVB Cca 3G2,5 | Prises cuisine

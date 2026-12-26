@@ -1,5 +1,5 @@
 // Tests du cœur de Court-Jus : lecture, repères officiels, traduction du format 1, schéma unifilaire, contrôle du dossier.
-use courtjus_core::doc::{Doc, Nature, Pose, EXEMPLE, MAX_CIRCUITS, MAX_DIFFS, MAX_POINTS, MAX_TEXTE};
+use courtjus_core::doc::{Doc, Nature, Pose, EXEMPLE, MAX_BAIES, MAX_CIRCUITS, MAX_DIFFS, MAX_POINTS, MAX_TEXTE};
 use courtjus_core::sym::{self, Role, SYMBOLES};
 use courtjus_core::uni::{dessin, PAR_BANDE};
 
@@ -19,7 +19,7 @@ const BASE: &str = "courtjus 2\ncircuit A disj C 16 1 3 encastre 0 XVB Cca 3G1,5
 fn la_maison_d_exemple_se_lit_et_se_reecrit_a_l_identique() {
     let d = Doc::lire(EXEMPLE).unwrap();
     assert_eq!(d.texte(), EXEMPLE);
-    assert_eq!((d.pieces.len(), d.circuits.len(), d.points.len(), d.diffs.len()), (4, 5, 13, 2));
+    assert_eq!((d.pieces.len(), d.circuits.len(), d.points.len(), d.diffs.len(), d.baies.len()), (4, 5, 13, 2, 8));
     assert_eq!(d.resume(), "4 pièces, 5 circuits, 13 points");
     assert_eq!(Doc::lire(&d.texte()).unwrap(), d);
 }
@@ -117,6 +117,11 @@ fn tout_ce_qui_est_faux_est_refuse_avec_sa_ligne() {
         ("courtjus 2\ndiff 1 40 5 A 0\n", "sensibilité"),
         ("courtjus 2\npiece 0 0 10 100 x\n", "largeur"),
         ("courtjus 2\npiece 5900 0 200 100 x\n", "sort du plan"),
+        ("courtjus 2\nbaie trappe h 10 10 80\n", "porte ou fenetre"),
+        ("courtjus 2\nbaie porte z 10 10 80\n", "horizontal"),
+        ("courtjus 2\nbaie porte h 10 10 5\n", "largeur"),
+        ("courtjus 2\nbaie porte h 10 10 80 3\n", "cinq valeurs"),
+        ("courtjus 1\nbaie porte h 10 10 80\n", "ligne inconnue"),
         ("courtjus 2\ncircuit a disj C 16 1 3 ? 0 x\n", "lettre majuscule"),
         ("courtjus 2\ncircuit A turbo C 16 1 3 ? 0 x\n", "protection du circuit"),
         ("courtjus 2\ncircuit A disj Z 16 1 3 ? 0 x\n", "courbe du disjoncteur"),
@@ -176,6 +181,9 @@ fn les_limites_tiennent() {
     assert!(Doc::lire(&t).is_ok());
     assert!(refus(&format!("{}diff 1 40 30 A 0\n", t)).contains("trop de différentiels"));
     assert!(refus(&format!("courtjus 2\n{}", "# x\n".repeat(MAX_TEXTE / 4))).contains("trop long"));
+    let b = "baie porte h 50 0 80\n".repeat(MAX_BAIES);
+    assert!(Doc::lire(&format!("courtjus 2\n{}", b)).is_ok());
+    assert!(refus(&format!("courtjus 2\n{}baie porte h 50 0 80\n", b)).contains("trop de portes"));
     let p = "piece 0 0 100 100 x\n".repeat(81);
     assert!(refus(&format!("courtjus 2\n{}", p)).contains("trop de pièces"));
 }
@@ -184,7 +192,7 @@ fn les_limites_tiennent() {
 fn n_importe_quel_texte_est_lu_ou_refuse_sans_tomber() {
     // Un petit générateur au hasard, toujours le même : des morceaux de fichier valides et du bruit, mélangés.
     let mots = [
-        "courtjus 1", "courtjus 2", "piece", "circuit", "point", "tableau", "general", "titre", "diff", "alim", "nature", "mono", "A", "B", "-", "prise", "prise_te", "lumiere", "inter", "inter_double", "boite_d", "compteur",
+        "courtjus 1", "courtjus 2", "piece", "baie", "porte", "fenetre", "h", "v", "80", "100", "circuit", "point", "tableau", "general", "titre", "diff", "alim", "nature", "mono", "A", "B", "-", "prise", "prise_te", "lumiere", "inter", "inter_double", "boite_d", "compteur",
         "autre", "detecteur", "IR", "disj", "fus", "C", "gG", "encastre", "?", "300", "30", "1", "2", "3", "1+2", "-5", "999999", "|", "é", "\u{1F600}", "0", "450", "\t", "#", "  ",
     ];
     let mut g: u64 = 0x9E3779B97F4A7C15;
@@ -368,4 +376,46 @@ fn le_catalogue_des_symboles_est_sain() {
     for p in [Pose::Encastre, Pose::Apparent, Pose::Conduit, Pose::ConduitEncastre, Pose::Souterrain, Pose::Aerien] {
         assert!(sym::trouve(p.symbole().unwrap()).is_some());
     }
+}
+
+#[test]
+fn les_murs_distinguent_l_exterieur_des_cloisons() {
+    let d = Doc::lire(EXEMPLE).unwrap();
+    let m = d.murs();
+    let long = |ext: bool| m.iter().filter(|x| x.ext == ext).map(|x| x.b - x.a).sum::<i32>();
+    // La maison d'exemple fait 850 sur 890 : son tour est extérieur, le reste est fait de cloisons, comptées une fois.
+    assert_eq!(long(true), 2 * (850 + 890));
+    assert_eq!(long(false), 890 + 370 + 370);
+    assert!(m.iter().all(|x| x.b > x.a));
+    // Une pièce seule : quatre murs extérieurs. Deux pièces qui se touchent sur une partie d'un côté : la partie
+    // commune est une cloison, le reste de chaque côté est extérieur.
+    let d = Doc::lire("courtjus 2\npiece 0 0 300 300 A\n").unwrap();
+    assert_eq!((d.murs().len(), d.murs().iter().filter(|x| x.ext).count()), (4, 4));
+    let d = Doc::lire("courtjus 2\npiece 0 0 300 300 A\npiece 300 100 200 400 B\n").unwrap();
+    let m = d.murs();
+    let v300: Vec<(i32, i32, bool)> = m.iter().filter(|x| x.vertical && x.fixe == 300).map(|x| (x.a, x.b, x.ext)).collect();
+    assert_eq!(v300, [(100, 300, false), (0, 100, true), (300, 500, true)]);
+    // Une pièce dessinée dans une autre (un placard) : ses murs sont des cloisons.
+    let d = Doc::lire("courtjus 2\npiece 0 0 500 500 A\npiece 100 100 100 100 Placard\n").unwrap();
+    assert_eq!(d.murs().iter().filter(|x| x.ext).count(), 4);
+    assert_eq!(d.murs().iter().filter(|x| !x.ext).count(), 4);
+    assert!(Doc::lire("courtjus 2\n").unwrap().murs().is_empty());
+}
+
+#[test]
+fn les_portes_et_les_fenetres() {
+    let d = Doc::lire(EXEMPLE).unwrap();
+    assert!(d.baies.iter().all(|b| d.sur_un_mur(b)), "celles de la maison d'exemple sont toutes sur un mur");
+    assert_eq!(d.baies.iter().filter(|b| b.porte).count(), 4);
+    let don = d.donnees();
+    let o: Vec<&str> = don.lines().filter(|l| l.starts_with("O\t")).collect();
+    assert_eq!(o.len(), 8);
+    assert_eq!(o[0], "O\tporte\tv\t850\t440\t90\t1");
+    assert!(d.donnees().lines().filter(|l| l.starts_with("M\t")).count() >= 8);
+    assert_eq!(Doc::lire(&d.texte()).unwrap(), d);
+    // Une porte qui n'est plus sur un mur (la pièce a bougé) est signalée, pas effacée.
+    let d = Doc::lire("courtjus 2\npiece 0 0 300 300 A\nbaie porte h 150 0 80\nbaie fenetre v 300 280 100\nbaie porte h 150 10 80\nbaie porte v 150 0 80\n").unwrap();
+    assert_eq!(d.baies.iter().map(|b| d.sur_un_mur(b)).collect::<Vec<_>>(), [true, false, false, false]);
+    let c = d.controle();
+    assert!(c.contains("baie:1\tUne fenêtre n'est plus sur un mur") && c.contains("baie:2\tUne porte n'est plus sur un mur") && !c.contains("baie:0"), "{}", c);
 }

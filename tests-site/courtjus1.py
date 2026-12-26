@@ -21,6 +21,8 @@ JS = r"""() => {
     centre: (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     pieces: () => q('#plan rect[data-t=pc][stroke-width]').filter((r) => r.getAttribute('fill') !== 'transparent' && r.getAttribute('stroke') !== 'transparent').map((r) => ({ x: +r.getAttribute('x'), y: +r.getAttribute('y'), l: +r.getAttribute('width'), h: +r.getAttribute('height') })),
     noms: () => q('#plan text[data-t=pc]').map((t) => t.textContent),
+    baies: () => q('#plan g[data-t=bz]').length,
+    murs: () => { const l = q('#plan line[style*="stroke-linecap"]').map((e) => parseFloat(/stroke-width:([\d.]+)/.exec(e.getAttribute('style'))[1])); return [l.length, l.filter((w) => w === Math.max.apply(null, l)).length]; },
     circuits: () => q('#rangee button:not(.plus)').map((b) => b.querySelector('.l').textContent + ' ' + b.querySelector('.a').textContent + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')),
     uni: () => q('#uni text').map((t) => t.textContent),
     petits: () => q('button, input[type=text], a').filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim().slice(0, 20), Math.round(r.width), Math.round(r.height), (r.right > innerWidth + 1 || r.left < -1) && !e.closest('#rangee')]; }).filter((a) => a[1] < 44 || a[2] < 44 || a[3])
@@ -80,6 +82,32 @@ with sync_playwright() as pw:
     pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
     ok(not pet, T + "3. aucune commande sous 44 px ni hors de l'écran %s" % pet[:4])
     ok("C16" in ligne(pg) and "DIFF 1" in ligne(pg) and "XVB Cca 3G1,5" in ligne(pg), T + "4. la ligne du circuit : « %s »" % ligne(pg))
+
+    # Le plan : murs extérieurs et cloisons, portes et fenêtres
+    garde = lambda: ev(pg, "(k) => localStorage.getItem(k)", K) or ""
+    m = ev(pg, "() => T.murs()")
+    ok(ev(pg, "() => T.baies()") == 8 and m[0] > m[1] > 0, T + "M1. la maison d'exemple a ses 8 portes et fenêtres ; %d murs dont %d extérieurs, plus épais" % (m[0], m[1]))
+    pg.tap("[data-outil=porte]"); pg.wait_for_timeout(150)
+    ok("mur" in ligne(pg), T + "M2. « Porte » : « %s »" % ligne(pg))
+    toucher(pg, *plan(pg, 240, 200))
+    ok(ev(pg, "() => T.baies()") == 8 and "mur" in ligne(pg), T + "M3. loin d'un mur, rien n'est posé et la ligne le dit : « %s »" % ligne(pg))
+    x, y = plan(pg, 120, 0); toucher(pg, x, y + 9)
+    ok(ev(pg, "() => T.baies()") == 9 and "baie porte h 120 0 80" in garde(), T + "M4. près d'un mur, la porte s'y accroche (80 cm) : « %s »" % ligne(pg))
+    pg.tap("[data-outil=porte]"); pg.wait_for_timeout(150)
+    toucher(pg, *plan(pg, 120, 0))
+    ok(pg.locator("#selBar").is_visible() and pg.inner_text("#selBar .nom") == "Porte" and pg.locator("#selBar .lettres button[aria-pressed=true]").inner_text() == "80", T + "M5. la toucher la choisit : sa largeur se règle d'un toucher")
+    pg.locator("#selBar .lettres button", has_text=re.compile("^120$")).tap(); pg.wait_for_timeout(250)
+    ok("baie porte h 120 0 120" in garde(), T + "M6. 120 cm d'un toucher")
+    x1, y1 = plan(pg, 120, 0); x2, y2 = plan(pg, 320, 0); glisser(pg, x1, y1, x2, y2 + 6)
+    ok("baie porte h 320 0 120" in garde(), T + "M7. glissée le long du mur, elle y reste accrochée")
+    glisser(pg, x2, y2, x2 - 30, y2 + 120)
+    ok("baie porte h 320 0 120" in garde() and "mur" in ligne(pg), T + "M8. lâchée loin de tout mur, elle revient à sa place : « %s »" % ligne(pg))
+    toucher(pg, *plan(pg, 320, 0)); pg.locator("#selBar button.danger").tap(); pg.wait_for_timeout(250)
+    ok(ev(pg, "() => T.baies()") == 8, T + "M9. « Supprimer » la retire")
+    pg.tap("[data-outil=fenetre]"); toucher(pg, *plan(pg, 0, 700)); pg.tap("[data-outil=fenetre]"); pg.wait_for_timeout(150)
+    ok("baie fenetre v 0 700 120" in garde(), T + "M10. une fenêtre de 120 cm sur le mur de gauche")
+    pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
+    ok(not pet, T + "M11. aucune commande sous 44 px %s" % pet[:4])
 
     # Poser une prise sur le circuit B
     pg.locator("#rangee button", has_text="B").first.tap(); pg.wait_for_timeout(150)
@@ -227,6 +255,7 @@ with sync_playwright() as pw:
     ok("Schéma unifilaire" in c2 and "2 / 2" in c2, T + "46. celui de l'unifilaire aussi")
     leg = pg.locator("#print .page .leg").all_inner_texts()
     ok(len(leg) == 2 and all("Ventilation mécanique" in x for x in leg) and pg.locator("#print .page .leg svg").count() == 2, T + "47. la légende du symbole hors tableau est imprimée sur les deux pages : %s" % leg[:1])
+    ok(pg.locator("#print .page").nth(0).locator("svg g[data-t=bz]").count() == 9, T + "47b. le plan imprimé montre les 9 portes et fenêtres")
     labels = pg.locator("#print .page").nth(0).locator("svg text").all_text_contents()
     ok("A1+2" not in labels and labels.count("A2") >= 3 and "TD" in labels, T + "48. le plan imprimé porte les repères (%d textes)" % len(labels))
 
@@ -303,6 +332,24 @@ with sync_playwright() as pw:
     pg.mouse.click(*plan(pg, 50, 150)); pg.wait_for_timeout(200); pg.keyboard.press("Delete"); pg.wait_for_timeout(250)
     r = reps(pg)
     ok(r[0] == "A1" and r[1] == "A?" and len(r) == 59, T + "71. la lampe supprimée, son interrupteur est à relier (%s)" % r[:2])
+    # Une porte qui n'est plus sur un mur est signalée ; une pièce supprimée emporte les siennes
+    open("/tmp/cj-murs.txt", "w", encoding="utf-8").write("courtjus 2\ntitre Murs\npiece 0 0 300 300 Salon\npiece 300 0 200 300 Bureau\nbaie porte v 300 150 80\nbaie fenetre h 400 0 100\nbaie porte h 150 500 80\n")
+    pg.click("#bRegl"); pg.wait_for_timeout(250); pg.set_input_files("#fiche input[type=file]", "/tmp/cj-murs.txt"); pg.wait_for_timeout(500)
+    m = ev(pg, "() => T.murs()")
+    ok(pg.inner_text("#sousTitre") == "Murs" and ev(pg, "() => T.baies()") == 3 and m == [7, 6], T + "71b. deux pièces accolées : 6 murs extérieurs et 1 cloison (%s)" % m)
+    pg.click("button[data-vue=imp]"); pg.wait_for_timeout(300)
+    mq = pg.locator("#manques li", has_text="n'est plus sur un mur")
+    ok(mq.count() == 1, T + "71c. la porte hors de tout mur est signalée dans « À compléter »")
+    mq.locator("button").click(); pg.wait_for_timeout(300)
+    ok(pg.get_attribute("button[data-vue=plan]", "aria-pressed") == "true" and pg.inner_text("#selBar .nom") == "Porte", T + "71d. un clic la choisit sur le plan")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
+    pg.mouse.click(*plan(pg, 400, 285)); pg.wait_for_timeout(200)
+    ok(pg.locator("#selBar input").count() == 1 and pg.input_value("#selBar input") == "Bureau", T + "71e. un clic sur son nom choisit la pièce « Bureau »")
+    pg.locator("#selBar button.danger").click(); pg.wait_for_timeout(300)
+    g = ev(pg, "(k) => localStorage.getItem(k)", K)
+    ok("baie fenetre" not in g and "baie porte v 300 150 80" in g and "Bureau" not in g, T + "71f. la pièce supprimée emporte sa fenêtre ; la porte du mur commun reste sur le salon")
+    pg.keyboard.press("Control+z"); pg.wait_for_timeout(250)
+    ok(ev(pg, "() => T.baies()") == 3 and "Bureau" in ev(pg, "() => T.noms()"), T + "71g. un seul Ctrl+Z fait tout revenir")
     pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
     ok(not pet, T + "72. aucune commande sous 44 px à l'ordinateur %s" % pet[:4])
     ok(not pg.errs, T + "73. aucune erreur dans la page %s" % pg.errs[:2])

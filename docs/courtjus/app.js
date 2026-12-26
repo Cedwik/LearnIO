@@ -3,7 +3,7 @@
 // Règles : aucun HTML construit à partir de texte, aucun code évalué ; tout fichier, toute saisie et tout ce qui vient du stockage passe par le cœur.
 (async () => {
   'use strict';
-  const VERSION = '0.2.0', BUILD = '26/12/2026 21:05';
+  const VERSION = '0.3.0', BUILD = '26/12/2026 21:27';
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const NS = 'http://www.w3.org/2000/svg';
@@ -72,13 +72,15 @@
   let sel = '', outil = '', choisi = null, vue = 'plan';
   const hist = []; let hi = -1;
   function relis() {
-    const d = { info: {}, alim: null, diffs: [], pieces: [], circuits: [], points: [], tab: null };
+    const d = { info: {}, alim: null, diffs: [], pieces: [], murs: [], baies: [], circuits: [], points: [], tab: null };
     rend(X.donnees).split('\n').forEach((l) => {
       const f = l.split('\t');
       if (f[0] === 'I') d.info = { titre: f[1], adresse: f[2], responsable: f[3], qualite: f[4], tva: f[5], numero: f[6], version: f[7], date: f[8], tension: f[9], nature: f[10], compteur: f[11] === '1', terre: f[12] === '1' };
       else if (f[0] === 'A') d.alim = { cond: +f[1], pose: f[2], cable: f[3] };
       else if (f[0] === 'D') d.diffs.push({ id: +f[1], a: +f[2], ma: +f[3], typ: f[4], amont: +f[5], etq: f[6], nb: +f[7] });
       else if (f[0] === 'P') d.pieces.push({ x: +f[1], y: +f[2], l: +f[3], h: +f[4], nom: f[5] });
+      else if (f[0] === 'M') d.murs.push({ v: f[1] === 'v', f: +f[2], a: +f[3], b: +f[4], ext: f[5] === 'e' });
+      else if (f[0] === 'O') d.baies.push({ porte: f[1] === 'porte', v: f[2] === 'v', x: +f[3], y: +f[4], l: +f[5], ok: f[6] === '1' });
       else if (f[0] === 'C') d.circuits.push({ l: f[1], fus: f[2] === '1', courbe: f[3], cal: +f[4], diff: +f[5], cond: +f[6], pose: f[7], ancien: f[8] === '1', cable: f[9], nom: f[10], n: +f[11], prot: f[12] });
       else if (f[0] === 'X') d.points.push({ c: f[1], n: +f[2], n2: +f[3], g: f[4], mq: f[5], x: +f[6], y: +f[7], t: f[8], rep: f[9] });
       else if (f[0] === 'B') d.tab = { x: +f[1], y: +f[2] };
@@ -97,6 +99,7 @@
     if (d.alim && net(d.alim.cable)) L.push('alim ' + d.alim.cond + ' ' + d.alim.pose + ' ' + net(d.alim.cable));
     d.diffs.forEach((x) => L.push('diff ' + [x.id, x.a, x.ma, x.typ, x.amont].join(' ')));
     d.pieces.forEach((p) => L.push(('piece ' + p.x + ' ' + p.y + ' ' + p.l + ' ' + p.h + ' ' + net(p.nom)).trim()));
+    d.baies.forEach((b) => L.push('baie ' + [b.porte ? 'porte' : 'fenetre', b.v ? 'v' : 'h', b.x, b.y, b.l].join(' ')));
     d.circuits.forEach((c) => L.push('circuit ' + [c.l, c.fus ? 'fus' : 'disj', c.courbe, c.cal, c.diff, c.cond, c.pose, c.ancien ? 1 : 0].join(' ') + ' ' + net(c.cable) + ' | ' + net(c.nom)));
     d.points.forEach((p) => L.push(('point ' + p.c + ' ' + (p.n2 ? p.n + '+' + p.n2 : p.n) + ' ' + p.g + ' ' + (net(p.mq).replace(/\s/g, '') || '-') + ' ' + p.x + ' ' + p.y + ' ' + net(p.t)).trim()));
     if (d.tab) L.push('tableau ' + d.tab.x + ' ' + d.tab.y);
@@ -130,6 +133,7 @@
     let s;
     if (outil === 'piece') s = 'Glissez le doigt sur le plan pour tracer la pièce.';
     else if (outil === 'tableau') s = 'Touchez le plan à l\'endroit du tableau.';
+    else if (outil === 'porte' || outil === 'fenetre') s = 'Touchez un mur pour y poser une ' + (outil === 'porte' ? 'porte.' : 'fenêtre.');
     else if (outil) s = 'Touchez le plan pour poser : ' + CAT[outil].nom + (CAT[outil].role === 'amont' ? '.' : ', circuit ' + sel + '.');
     else if (!c) s = 'Aucun circuit : touchez « + » pour créer le premier.';
     else s = [c.l, c.nom, c.prot, c.cable, 'DIFF ' + c.diff, pluriel(c.n, 'point')].filter(Boolean).join(' · ');
@@ -216,15 +220,34 @@
       defs.appendChild(pat); svg.appendChild(defs);
       svg.appendChild(sv('rect', { x: 0, y: 0, width: COTE, height: COTE, fill: 'url(#metre)', stroke: '#C5CCC9', 'stroke-width': 2 * k }));
     }
-    const mur = Math.max(8, 2.2 * k);
+    // Un mur extérieur est épais, une cloison fine : c'est le cœur qui dit lequel est lequel.
+    const mur = Math.max(6, 1.6 * k), murExt = Math.max(20, 5 * k);
+    const epais = (v, f, c) => { const m = doc.murs.find((w) => w.v === v && w.f === f && w.a <= c && c <= w.b); return m && !m.ext ? mur : murExt; };
+    doc.pieces.forEach((p, i) => {
+      // Une pièce se choisit par son nom ou par ses murs ; son intérieur ne répond que si elle est choisie (pour la déplacer).
+      const on = ecran && choisi && choisi.t === 'pc' && choisi.i === i;
+      svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: ecran ? 'rgba(255,255,255,.75)' : 'none', stroke: 'none', 'stroke-width': mur, 'pointer-events': on ? 'all' : 'stroke', 'data-t': 'pc', 'data-i': i }));
+    });
+    doc.murs.forEach((w) => svg.appendChild(sv('line', w.v ? { x1: w.f, y1: w.a, x2: w.f, y2: w.b } : { x1: w.a, y1: w.f, x2: w.b, y2: w.f })).setAttribute('style', 'pointer-events:none;stroke:' + ENCRE + ';stroke-width:' + (w.ext ? murExt : mur) + ';stroke-linecap:square'));
+    // Portes et fenêtres : le mur s'ouvre. Une porte est un passage, une fenêtre un cadre dans l'épaisseur du mur.
+    doc.baies.forEach((z, i) => {
+      const e = epais(z.v, z.v ? z.x : z.y, z.v ? z.y : z.x) + 2 * k, on = ecran && choisi && choisi.t === 'bz' && choisi.i === i, coul = !z.ok && ecran ? '#8A4413' : on ? '#1D5FA6' : ENCRE;
+      const g = sv('g', { transform: 'translate(' + z.x + ' ' + z.y + ')', 'data-t': 'bz', 'data-i': i }), l2 = z.l / 2, e2 = e / 2, fin = Math.max(1.5, 1.2 * k);
+      const boite = (a, b, at) => sv('rect', Object.assign(z.v ? { x: -b, y: -a, width: 2 * b, height: 2 * a } : { x: -a, y: -b, width: 2 * a, height: 2 * b }, at));
+      const trait = (x1, y1, x2, y2) => g.appendChild(sv('line', Object.assign(z.v ? { x1: y1, y1: x1, x2: y2, y2: x2 } : { x1, y1, x2, y2 }, { stroke: coul, 'stroke-width': fin })));
+      if (ecran) g.appendChild(boite(Math.max(l2, 22 * k), Math.max(e2, 22 * k), { fill: on ? 'rgba(29,95,166,.15)' : 'transparent' }));
+      g.appendChild(boite(l2, e2, { fill: '#fff' }));
+      trait(-l2, -e2, -l2, e2); trait(l2, -e2, l2, e2);
+      if (!z.porte) { trait(-l2, -e2 + fin, l2, -e2 + fin); trait(-l2, e2 - fin, l2, e2 - fin); trait(-l2, 0, l2, 0); }
+      svg.appendChild(g);
+    });
     doc.pieces.forEach((p, i) => {
       const on = ecran && choisi && choisi.t === 'pc' && choisi.i === i;
-      // Une pièce se choisit par son nom ou par ses murs ; son intérieur ne répond que si elle est choisie (pour la déplacer).
-      svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: ecran ? 'rgba(255,255,255,.75)' : 'none', stroke: on ? '#1D5FA6' : ENCRE, 'stroke-width': mur, 'pointer-events': on ? 'all' : 'stroke', 'data-t': 'pc', 'data-i': i }));
-      const t = sv('text', { x: p.x + mur / 2 + 6 * k, y: p.y + p.h - mur / 2 - 7 * k, 'font-size': 13 * k, fill: SEC, 'data-t': 'pc', 'data-i': i }); t.textContent = p.nom || (ecran ? '(pièce sans nom)' : ''); svg.appendChild(t);
+      if (on) svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: 'none', stroke: '#1D5FA6', 'stroke-width': 3 * k, 'pointer-events': 'none' }));
+      const t = sv('text', { x: p.x + murExt / 2 + 6 * k, y: p.y + p.h - murExt / 2 - 7 * k, 'font-size': 13 * k, fill: SEC, 'data-t': 'pc', 'data-i': i }); t.textContent = p.nom || (ecran ? '(pièce sans nom)' : ''); svg.appendChild(t);
       // Au doigt, un mur fin ne se touche pas : une bande invisible de 22 points d'écran le double.
-      if (ecran) svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(mur, 22 * k), 'pointer-events': 'stroke', 'data-t': 'pc', 'data-i': i }));
-      if (ecran) { const bb = { x: p.x + mur / 2, y: p.y + p.h - mur / 2 - 30 * k, w: Math.min(p.l - mur, 150 * k), h: 30 * k }; svg.appendChild(sv('rect', { x: bb.x, y: bb.y, width: Math.max(1, bb.w), height: bb.h, fill: 'transparent', 'data-t': 'pc', 'data-i': i })); }
+      if (ecran) svg.insertBefore(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(mur, 22 * k), 'pointer-events': 'stroke', 'data-t': 'pc', 'data-i': i }), svg.querySelector('g[data-t=bz]'));
+      if (ecran) { const bb = { x: p.x + murExt / 2, y: p.y + p.h - murExt / 2 - 30 * k, w: Math.min(p.l - mur, 150 * k), h: 30 * k }; svg.appendChild(sv('rect', { x: bb.x, y: bb.y, width: Math.max(1, bb.w), height: bb.h, fill: 'transparent', 'data-t': 'pc', 'data-i': i })); }
       if (on) {
         const hd = sv('g', { 'data-t': 'hd', 'data-i': i, transform: 'translate(' + (p.x + p.l) + ' ' + (p.y + p.h) + ')' });
         hd.appendChild(sv('rect', { x: -22 * k, y: -22 * k, width: 44 * k, height: 44 * k, fill: 'transparent' }));
@@ -258,6 +281,22 @@
   const planPlus = () => { if (!planDu) { planDu = true; requestAnimationFrame(() => { planDu = false; planEcran(true); }); } };
   const bouge = (el, x, y) => el.setAttribute('transform', 'translate(' + x + ' ' + y + ')');
   const dedans = (p, r) => p.x >= r.x && p.x <= r.x + r.l && p.y >= r.y && p.y <= r.y + r.h;
+  // Le mur le plus proche d'un endroit touché (à 30 points d'écran au plus), et la place d'une baie de largeur `l` dessus.
+  function accroche(m, l) {
+    let mieux = null;
+    doc.pieces.forEach((p) => [[false, p.y, p.x, p.x + p.l], [false, p.y + p.h, p.x, p.x + p.l], [true, p.x, p.y, p.y + p.h], [true, p.x + p.l, p.y, p.y + p.h]].forEach((e) => {
+      const c = e[0] ? m.y : m.x, dist = Math.abs((e[0] ? m.x : m.y) - e[1]);
+      if (c >= e[2] - 10 && c <= e[3] + 10 && (!mieux || dist < mieux.dist)) mieux = { dist, v: e[0], f: e[1], a: e[2], b: e[3], c };
+    }));
+    if (!mieux || mieux.dist > 30 / VP.s) return null;
+    const ll = Math.min(l, Math.floor((mieux.b - mieux.a - 20) / 20) * 20); if (ll < 40) return null;
+    const c = Math.round(Math.max(mieux.a + ll / 2 + 10, Math.min(mieux.b - ll / 2 - 10, mieux.c)) / 10) * 10;
+    return mieux.v ? { v: true, x: mieux.f, y: c, l: ll } : { v: false, x: c, y: mieux.f, l: ll };
+  }
+  // Vrai si la baie est sur un côté de la pièce `p` ; `cote` : 'd' (droit), 'b' (bas) ou rien (n'importe lequel)
+  const surBord = (z, p, cote) => (z.v
+    ? (cote !== 'b' && (z.x === p.x + p.l || (!cote && z.x === p.x)) && z.y >= p.y && z.y <= p.y + p.h)
+    : (cote !== 'd' && (z.y === p.y + p.h || (!cote && z.y === p.y)) && z.x >= p.x && z.x <= p.x + p.l));
   // Un nouvel interrupteur se relie de lui-même au dernier point du circuit que rien ne commande encore.
   function aCommander(c) {
     for (let i = doc.points.length - 1; i >= 0; i--) {
@@ -298,23 +337,33 @@
           fin: (q) => { const n = ou(q), d = copie(); if (t === 'pt') { d.points[i].x = n.x; d.points[i].y = n.y; choisi = { t: 'pt', i }; if (doc.points[i].c !== '-') sel = doc.points[i].c; } else { d.tab = n; choisi = { t: 'tb' }; } applique(d); }
         };
       }
+      if (t === 'bz') {
+        const z = doc.baies[i], dx = z.x - m.x, dy = z.y - m.y;
+        return {
+          va: (q) => bouge(el, q.x + dx, q.y + dy),
+          annule: () => bouge(el, z.x, z.y),
+          fin: (q) => { const n = accroche({ x: q.x + dx, y: q.y + dy }, z.l); if (!n) { bouge(el, z.x, z.y); dis('Lâchez-la sur un mur assez long.', true); return; } const d = copie(); Object.assign(d.baies[i], n); choisi = { t: 'bz', i }; applique(d); }
+        };
+      }
       if (t === 'hd') {
         const p = doc.pieces[i], rect = svg.querySelector('rect[data-t="pc"][data-i="' + i + '"]');
         const dim = (q) => ({ l: Math.max(50, Math.min(3000, cran(q.x) - p.x, COTE - p.x)), h: Math.max(50, Math.min(3000, cran(q.y) - p.y, COTE - p.y)) });
         return {
           va: (q) => { const n = dim(q); rect.setAttribute('width', n.l); rect.setAttribute('height', n.h); bouge(el, p.x + n.l, p.y + n.h); },
           annule: () => planEcran(true),
-          fin: (q) => { const n = dim(q), d = copie(); d.pieces[i].l = n.l; d.pieces[i].h = n.h; applique(d); }
+          // Les portes et fenêtres des deux murs qui bougent les suivent
+          fin: (q) => { const n = dim(q), d = copie(); d.pieces[i].l = n.l; d.pieces[i].h = n.h; d.baies.forEach((z) => { if (surBord(z, p, 'd')) z.x = p.x + n.l; else if (surBord(z, p, 'b')) z.y = p.y + n.h; }); applique(d); }
         };
       }
       if (t === 'pc' && choisi && choisi.t === 'pc' && choisi.i === i) {
         // La pièce choisie se déplace avec ce qu'elle contient
         const p = doc.pieces[i], dx = p.x - m.x, dy = p.y - m.y;
         const lies = doc.points.map((q, n) => (dedans(q, p) ? n : -1)).filter((n) => n >= 0), tabIn = doc.tab && dedans(doc.tab, p);
+        const baies = doc.baies.map((z, n) => (surBord(z, p) ? n : -1)).filter((n) => n >= 0);
         const ou = (q) => ({ x: Math.max(0, Math.min(COTE - p.l, cran(q.x + dx))), y: Math.max(0, Math.min(COTE - p.h, cran(q.y + dy))) });
-        const pose = (n) => { const d = copie(); d.pieces[i].x = n.x; d.pieces[i].y = n.y; lies.forEach((k) => { d.points[k].x += n.x - p.x; d.points[k].y += n.y - p.y; }); if (tabIn) { d.tab.x += n.x - p.x; d.tab.y += n.y - p.y; } return d; };
+        const pose = (n) => { const d = copie(); d.pieces[i].x = n.x; d.pieces[i].y = n.y; lies.forEach((k) => { d.points[k].x += n.x - p.x; d.points[k].y += n.y - p.y; }); baies.forEach((k) => { d.baies[k].x += n.x - p.x; d.baies[k].y += n.y - p.y; }); if (tabIn) { d.tab.x += n.x - p.x; d.tab.y += n.y - p.y; } return d; };
         return {
-          va: (q) => { const vrai = doc, d = pose(ou(q)); doc = d; dessinePlan(svg, 1 / VP.s, true); doc = vrai; },
+          va: (q) => { const n = ou(q); svg.querySelectorAll('[data-i="' + i + '"][data-t=pc]').forEach((r) => { if (r.tagName === 'rect') { r.setAttribute('transform', 'translate(' + (n.x - p.x) + ' ' + (n.y - p.y) + ')'); r.setAttribute('stroke', r.getAttribute('fill') === 'none' || r.getAttribute('stroke') === 'transparent' ? r.getAttribute('stroke') : '#1D5FA6'); } }); },
           annule: () => planEcran(true),
           fin: (q) => { applique(pose(ou(q))); }
         };
@@ -324,6 +373,13 @@
     touche: (g, m) => {
       if (outil === 'piece') { dis('Glissez le doigt sur le plan pour tracer la pièce.'); return; }
       if (outil === 'tableau') { const d = copie(); d.tab = { x: cran(m.x), y: cran(m.y) }; outil = ''; choisi = null; if (applique(d, 'Tableau posé.')) { choisi = { t: 'tb' }; tout(); } return; }
+      if (outil === 'porte' || outil === 'fenetre') {
+        const n = accroche(m, outil === 'porte' ? 80 : 120), nom = outil === 'porte' ? 'Porte' : 'Fenêtre';
+        if (!n) { dis(doc.pieces.length ? 'Touchez un mur assez long : la ' + nom.toLowerCase() + ' s\'y pose.' : 'Tracez d\'abord une pièce.', true); return; }
+        const d = copie(); d.baies.push(Object.assign({ porte: outil === 'porte' }, n)); choisi = null;
+        applique(d, nom + ' posée, de ' + n.l + ' cm. Touchez encore un mur pour la suivante.');
+        return;
+      }
       if (outil) {
         if (m.x < 0 || m.y < 0 || m.x > COTE || m.y > COTE) { dis('Hors du plan.', true); return; }
         const s = CAT[outil], d = copie(), amont = s.role === 'amont';
@@ -338,6 +394,7 @@
       const el = g.cible.closest ? g.cible.closest('[data-t]') : null, t = el ? el.getAttribute('data-t') : '';
       if (t === 'pt') { const i = +el.getAttribute('data-i'); choisi = { t: 'pt', i }; if (doc.points[i].c !== '-') sel = doc.points[i].c; }
       else if (t === 'tb') choisi = { t: 'tb' };
+      else if (t === 'bz') choisi = { t: 'bz', i: +el.getAttribute('data-i') };
       else if (t === 'pc' || t === 'hd') choisi = { t: 'pc', i: +el.getAttribute('data-i') };
       else choisi = null;
       tout();
@@ -350,7 +407,7 @@
   // ---------- La barre de ce qui est choisi ----------
   function barre() {
     const b = $('selBar'); b.textContent = '';
-    if (!choisi || (choisi.t === 'pt' && !doc.points[choisi.i]) || (choisi.t === 'pc' && !doc.pieces[choisi.i]) || (choisi.t === 'tb' && !doc.tab)) { choisi = null; b.hidden = true; return; }
+    if (!choisi || (choisi.t === 'pt' && !doc.points[choisi.i]) || (choisi.t === 'pc' && !doc.pieces[choisi.i]) || (choisi.t === 'bz' && !doc.baies[choisi.i]) || (choisi.t === 'tb' && !doc.tab)) { choisi = null; b.hidden = true; return; }
     b.hidden = false;
     const sup = mk('button', 'danger', 'Supprimer');
     if (choisi.t === 'pt') {
@@ -364,7 +421,15 @@
       f.addEventListener('change', () => { const d = copie(); d.pieces[i].nom = f.value; applique(d); });
       f.addEventListener('keydown', (e) => { if (e.key === 'Enter') f.blur(); });
       b.appendChild(f);
-      sup.addEventListener('click', () => { const d = copie(); d.pieces.splice(i, 1); choisi = null; applique(d, 'Pièce supprimée. Ses points restent en place.'); });
+      // La pièce supprimée emporte les portes et fenêtres qui ne sont plus sur aucun mur.
+      sup.addEventListener('click', () => { const d = copie(); d.pieces.splice(i, 1); choisi = null; if (!charge(ecris(d))[0]) return; relis(); const d2 = copie(); d2.baies = d2.baies.filter((z) => z.ok); applique(d2, 'Pièce supprimée. Ses points restent en place.'); });
+    } else if (choisi.t === 'bz') {
+      const i = choisi.i, z = doc.baies[i], w = mk('div', 'lettres'); w.setAttribute('role', 'group'); w.setAttribute('aria-label', 'Largeur en centimètres');
+      b.appendChild(mk('span', 'nom', z.porte ? 'Porte' : 'Fenêtre'));
+      const larg = z.porte ? [70, 80, 90, 120, 160] : [60, 100, 140, 180, 240]; if (larg.indexOf(z.l) < 0) larg.push(z.l);
+      larg.sort((x, y) => x - y).forEach((l) => { const c = mk('button', null, String(l)); c.setAttribute('aria-pressed', l === z.l); c.addEventListener('click', () => { if (l === z.l) return; const n = accroche(z, l); if (!n || n.l !== l) { dis('Ce mur est trop court pour ' + l + ' cm.', true); return; } const d = copie(); Object.assign(d.baies[i], n); applique(d); }); w.appendChild(c); });
+      b.appendChild(w);
+      sup.addEventListener('click', () => { const d = copie(); d.baies.splice(i, 1); choisi = null; applique(d, (z.porte ? 'Porte' : 'Fenêtre') + ' supprimée.'); });
     } else {
       b.append(mk('span', 'nom', 'TD'), mk('span', null, 'Tableau'));
       sup.addEventListener('click', () => { const d = copie(); d.tab = null; choisi = null; applique(d, 'Tableau retiré.'); });
@@ -615,6 +680,7 @@
     if (ou === 'alim') { ficheAlim(); return; }
     montre('plan');
     if (ou === 'tableau') { outil = 'tableau'; choisi = null; tout(); }
+    else if (ou.indexOf('baie:') === 0) { choisi = { t: 'bz', i: +ou.slice(5) }; tout(); }
     else if (ou.indexOf('circuit:') === 0) { sel = ou.slice(8); choisi = null; tout(); ficheCircuit(sel); }
     else if (ou.indexOf('point:') === 0) { const i = +ou.slice(6); if (doc.points[i]) { choisi = { t: 'pt', i }; sel = doc.points[i].c; tout(); fichePoint(i); } }
     else if (ou === 'legende') { const i = doc.points.findIndex((p) => CAT[p.g].mq === 'c' && p.mq && !p.t); if (i >= 0) { choisi = { t: 'pt', i }; sel = doc.points[i].c; tout(); fichePoint(i); } }

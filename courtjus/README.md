@@ -4,11 +4,12 @@ Site pour dessiner des schémas électriques. **Logé ici en attendant son propr
 
 **Essayer :** https://cedwik.github.io/LearnIO/courtjus/ (ou le bouton « Court-Jus : schémas électriques » en bas de Learn I/O).
 
-## Ce qu'on peut faire (0.2)
+## Ce qu'on peut faire (0.3)
 
 L'installation domestique belge, avec les deux documents que le RGIE demande : le **plan de position** et le **schéma unifilaire**. Ils sont dessinés d'après le texte officiel, Livre 1 (version 2026) : section 3.1.2 pour leur contenu, tableau 2.23 pour les symboles, figures 3.1 et 3.2 pour leur disposition.
 
-- **Dessiner le plan** : pièces, tableau, et tous les symboles du tableau 2.23 (prises, éclairage, interrupteurs et commandes, appareils, sources, boîtes, domotique, compteur et terre).
+- **Dessiner la maison** : des pièces, dont les murs extérieurs (épais) et les cloisons (fines) se distinguent tout seuls, des portes et des fenêtres qui s'accrochent aux murs, comme sur l'exemple de plan du RGIE (figure 3.2).
+- **Y poser l'installation** : tableau, et tous les symboles du tableau 2.23 (prises, éclairage, interrupteurs et commandes, appareils, sources, boîtes, domotique, compteur et terre).
 - **Repères officiels, donnés tout seuls** : une lettre par circuit ; un numéro par point lumineux, prise ou appareil, dans l'ordre du circuit ; un interrupteur porte le numéro de ce qu'il commande ; des lampes commandées ensemble partagent leur numéro (« x3 » sur l'unifilaire).
 - **Obtenir le schéma unifilaire sans le dessiner** : tension et nature du courant, compteur, terre, différentiels (« 40/0.03A type A »), protection de chaque circuit (« C20 », « gG 16A »), câble avec ses conducteurs et son mode de pose, boîtes, mention « partie ancienne ».
 - **Symbole hors tableau** : un code libre ou la batterie, expliqués dans une légende imprimée, comme le RGIE le permet.
@@ -22,6 +23,7 @@ Tout se passe dans le navigateur : aucun compte, aucun serveur, rien n'est envoy
 
 - **Court-Jus dessine les schémas, il ne vérifie pas l'installation** (sections, nombre de prises par circuit, pièces d'eau…). C'est l'organisme agréé qui contrôle, et qui a le dernier mot sur les schémas.
 - Un seul tableau par schéma (pas de tableau divisionnaire).
+- Les pièces sont des rectangles (une pièce en L se fait de deux rectangles accolés, dont la cloison commune reste dessinée). Une porte est un simple passage, sans sens d'ouverture.
 - Les symboles ne se tournent pas sur le plan.
 - Pas de schéma multifilaire, pas de liste des voies d'évacuation ni d'installations de sécurité.
 - Pas encore : implantation du tableau, image du plan de la maison en fond, armoire d'usine, électronique, copie hors connexion.
@@ -67,6 +69,7 @@ compteur 0|1          terre 0|1
 alim 3 encastre XVB Cca 3G10                 conducteurs, mode de pose, câble d'alimentation
 diff 1 40 300 A 0                            numéro, ampères, mA, type (A, AC, B, F), différentiel placé avant (0 : aucun)
 piece x y largeur hauteur nom
+baie porte v 850 440 90                      porte|fenetre, mur h|v, milieu x y, largeur
 circuit A disj C 16 1 3 encastre 0 XVB Cca 3G1,5 | Éclairage
         lettre, disj|fus, courbe (B C D) ou type (gG aM), ampères, différentiel, conducteurs, pose, partie ancienne, câble | nom
 point A 1 lumiere - 240 400 texte            circuit, numéro, symbole, mention (- si aucune), x, y, texte
@@ -76,7 +79,7 @@ tableau x y
 ```
 
 Modes de pose : `encastre`, `apparent`, `conduit`, `conduit_encastre`, `souterrain`, `aerien`, `?` (à préciser).
-Limites : 60 000 octets, 80 pièces, 26 circuits, 8 différentiels, 500 points. Tout fichier est relu et vérifié par le cœur ; une ligne refusée est citée avec son numéro. À la lecture, les numéros d'un circuit sont remis en ordre (1, 2, 3…), un point de numéro 0 prend le suivant.
+Limites : 60 000 octets, 80 pièces, 200 portes et fenêtres, 26 circuits, 8 différentiels, 500 points. Tout fichier est relu et vérifié par le cœur ; une ligne refusée est citée avec son numéro. À la lecture, les numéros d'un circuit sont remis en ordre (1, 2, 3…), un point de numéro 0 prend le suivant.
 
 ## Règles
 
