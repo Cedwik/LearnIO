@@ -1,9 +1,9 @@
-// Court-Jus : le site. Il affiche et transmet. Le cœur (Rust, WebAssembly) vérifie tout ce qui entre,
-// donne les repères (A1, A2, B1…) et dessine le schéma unifilaire. Rien n'est envoyé sur internet.
+// Court-Jus : le site. Il affiche et transmet. Le cœur (Rust, WebAssembly) vérifie tout ce qui entre, donne les
+// repères, les symboles (tableau 2.23 du RGIE), le schéma unifilaire et ce qui manque au dossier. Rien n'est envoyé sur internet.
 // Règles : aucun HTML construit à partir de texte, aucun code évalué ; tout fichier, toute saisie et tout ce qui vient du stockage passe par le cœur.
 (async () => {
   'use strict';
-  const VERSION = '0.1.0', BUILD = '26/12/2026 20:09';
+  const VERSION = '0.2.0', BUILD = '26/12/2026 21:05';
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const NS = 'http://www.w3.org/2000/svg';
@@ -11,14 +11,7 @@
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* stockage refusé : le schéma reste dans la page */ } } };
   const K_DOC = 'courtjus.schema.v1', K_SEC = 'courtjus.secours.v1';
   const COTE = 6000, PAS = 10; // plan de 60 m, cotes en centimètres, posées de 10 en 10
-  const GENRES = { prise: 'Prise', lumiere: 'Point lumineux', inter: 'Interrupteur', appareil: 'Appareil fixe' };
-  // Symboles simplifiés, centrés sur leur point (à redessiner d'après la liste officielle)
-  const SYM = {
-    prise: 'M-7 3a7 7 0 0 1 14 0M0-4V-8M-4-8h8', lumiere: 'M-6-6l12 12M6-6L-6 6',
-    inter: 'M-6.5 5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M-2 3l8-9M6-6l2.5 2.5', appareil: 'M-7-7h14v14H-7zM-3-3h6',
-    disj: 'M0-14V-7M-3-10l6 6M3-10l-6 6M0 14V7L-7-6', diff: 'M0-14V-7M0 14V7L-7-6M-6 10.5a6 2.5 0 1 0 12 0a6 2.5 0 1 0-12 0',
-    tableau: 'M-11-7h22v14H-11z'
-  };
+  const ENCRE = '#16242C', SEC = '#4A5A63';
   $('pastille').textContent = VERSION + ' · ' + BUILD;
 
   // ---------- Le cœur ----------
@@ -48,33 +41,64 @@
     });
   }
 
+  // ---------- Les symboles (catalogue du cœur) ----------
+  const CAT = {}, GROUPES = [['prises', 'Prises'], ['lumieres', 'Éclairage'], ['commandes', 'Interrupteurs et commandes'], ['appareils', 'Appareils'], ['sources', 'Sources'], ['boites', 'Boîtes'], ['amont', 'Avant le tableau']];
+  rend(X.catalogue).split('\n').forEach((l) => { const f = l.split('\t'); if (f.length === 9) CAT[f[0]] = { id: f[0], gr: f[1], role: f[2], mq: f[3], hors: f[4] === '1', nom: f[7], des: f[8] }; });
+  // Dessine un symbole dans `g`, centré. Le dessin vient du cœur : des chemins et de courts textes, rien d'autre.
+  function dessineSym(g, id, marque, coul) {
+    const s = CAT[id]; if (!s) return;
+    const trait = (d, w) => g.appendChild(sv('path', { d, fill: 'none', stroke: coul, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    s.des.split(';').forEach((o) => {
+      const k = o[0], r = o.slice(1);
+      if (k === 'p') trait(r, 1.6);
+      else if (k === 'g') trait(r, 0.9);
+      else if (k === 'f') g.appendChild(sv('path', { d: r, fill: coul, stroke: coul, 'stroke-width': 0.8, 'stroke-linejoin': 'round' }));
+      else if (k === 'w') g.appendChild(sv('path', { d: r, fill: '#fff', stroke: coul, 'stroke-width': 1.6 }));
+      else if (k === '?') { if (marque && marque.indexOf(r[0]) >= 0) trait(r.slice(1), 1.1); }
+      else if (k === 't' || k === 'm') {
+        const a = r.split(','), txt = k === 't' ? a[3] : (marque || (s.mq === 'c' ? '?' : ''));
+        if (txt) { const t = sv('text', { x: a[0], y: a[1], 'font-size': a[2], 'font-weight': 700, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: coul, stroke: 'none' }); t.textContent = txt; g.appendChild(t); }
+      }
+    });
+  }
+  const icone = (id, marque) => { const s = sv('svg', { viewBox: '-20 -17 40 34', 'aria-hidden': 'true' }); dessineSym(s, id, marque, ENCRE); return s; };
+  const MQ0 = { n: '2', d: 'L' }; // mention de départ d'un symbole qui en porte une
+  // Le symbole courant de chaque bouton rapide : le dernier choisi dans sa famille
+  const FAM = { prises: 'prise_te', lumieres: 'lumiere', commandes: 'inter', appareils: 'appareil' };
+
   // ---------- Le schéma ----------
   // `doc` est la copie, pour l'affichage, de ce que le cœur a accepté : il n'est jamais rempli d'une autre source.
-  let doc = null, uniTxt = '';
+  let doc = null, uniTxt = '', manques = [], legende = [];
   let sel = '', outil = '', choisi = null, vue = 'plan';
   const hist = []; let hi = -1;
   function relis() {
-    const d = { info: { titre: '', adresse: '', responsable: '', date: '', arrivee: '', ma: 300, a: 40 }, pieces: [], circuits: [], points: [], tab: null };
+    const d = { info: {}, alim: null, diffs: [], pieces: [], circuits: [], points: [], tab: null };
     rend(X.donnees).split('\n').forEach((l) => {
       const f = l.split('\t');
-      if (f[0] === 'I') d.info = { titre: f[1], adresse: f[2], responsable: f[3], date: f[4], arrivee: f[5], ma: +f[6], a: +f[7] };
+      if (f[0] === 'I') d.info = { titre: f[1], adresse: f[2], responsable: f[3], qualite: f[4], tva: f[5], numero: f[6], version: f[7], date: f[8], tension: f[9], nature: f[10], compteur: f[11] === '1', terre: f[12] === '1' };
+      else if (f[0] === 'A') d.alim = { cond: +f[1], pose: f[2], cable: f[3] };
+      else if (f[0] === 'D') d.diffs.push({ id: +f[1], a: +f[2], ma: +f[3], typ: f[4], amont: +f[5], etq: f[6], nb: +f[7] });
       else if (f[0] === 'P') d.pieces.push({ x: +f[1], y: +f[2], l: +f[3], h: +f[4], nom: f[5] });
-      else if (f[0] === 'C') d.circuits.push({ l: f[1], cal: +f[2], d30: f[3] === '1', cable: f[4], nom: f[5], n: +f[6] });
-      else if (f[0] === 'X') d.points.push({ c: f[1], g: f[2], x: +f[3], y: +f[4], t: f[5], rep: f[6] });
+      else if (f[0] === 'C') d.circuits.push({ l: f[1], fus: f[2] === '1', courbe: f[3], cal: +f[4], diff: +f[5], cond: +f[6], pose: f[7], ancien: f[8] === '1', cable: f[9], nom: f[10], n: +f[11], prot: f[12] });
+      else if (f[0] === 'X') d.points.push({ c: f[1], n: +f[2], n2: +f[3], g: f[4], mq: f[5], x: +f[6], y: +f[7], t: f[8], rep: f[9] });
       else if (f[0] === 'B') d.tab = { x: +f[1], y: +f[2] };
     });
     doc = d; uniTxt = rend(X.unifilaire);
+    manques = rend(X.controle).split('\n').filter(Boolean).map((l) => { const i = l.indexOf('\t'); return { ou: l.slice(0, i), quoi: l.slice(i + 1) }; });
+    legende = rend(X.legende).split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { g: f[0], mq: f[1], nom: f[2] }; });
     if (!doc.circuits.some((c) => c.l === sel)) sel = doc.circuits.length ? doc.circuits[0].l : '';
   }
   // Une saisie devient une ligne de texte : sans saut de ligne ni « | ». Le cœur revérifie de toute façon.
   const net = (s) => String(s == null ? '' : s).replace(/[|\u0000-\u001F\u007F]/g, ' ').trim();
   function ecris(d) {
-    const L = ['courtjus 1'], i = d.info;
-    [['titre', i.titre], ['adresse', i.adresse], ['responsable', i.responsable], ['date', i.date], ['arrivee', i.arrivee]].forEach((p) => { if (net(p[1])) L.push(p[0] + ' ' + net(p[1])); });
-    L.push('general ' + i.ma + ' ' + i.a);
+    const L = ['courtjus 2'], i = d.info;
+    [['titre', i.titre], ['adresse', i.adresse], ['responsable', i.responsable], ['qualite', i.qualite], ['tva', i.tva], ['numero', i.numero], ['version', i.version], ['date', i.date], ['tension', i.tension]].forEach((p) => { if (net(p[1])) L.push(p[0] + ' ' + net(p[1])); });
+    L.push('nature ' + i.nature, 'compteur ' + (i.compteur ? 1 : 0), 'terre ' + (i.terre ? 1 : 0));
+    if (d.alim && net(d.alim.cable)) L.push('alim ' + d.alim.cond + ' ' + d.alim.pose + ' ' + net(d.alim.cable));
+    d.diffs.forEach((x) => L.push('diff ' + [x.id, x.a, x.ma, x.typ, x.amont].join(' ')));
     d.pieces.forEach((p) => L.push(('piece ' + p.x + ' ' + p.y + ' ' + p.l + ' ' + p.h + ' ' + net(p.nom)).trim()));
-    d.circuits.forEach((c) => L.push(('circuit ' + c.l + ' ' + c.cal + ' ' + (c.d30 ? 30 : 300) + ' ' + net(c.cable) + ' | ' + net(c.nom)).trim()));
-    d.points.forEach((p) => L.push(('point ' + p.c + ' ' + p.g + ' ' + p.x + ' ' + p.y + ' ' + net(p.t)).trim()));
+    d.circuits.forEach((c) => L.push('circuit ' + [c.l, c.fus ? 'fus' : 'disj', c.courbe, c.cal, c.diff, c.cond, c.pose, c.ancien ? 1 : 0].join(' ') + ' ' + net(c.cable) + ' | ' + net(c.nom)));
+    d.points.forEach((p) => L.push(('point ' + p.c + ' ' + (p.n2 ? p.n + '+' + p.n2 : p.n) + ' ' + p.g + ' ' + (net(p.mq).replace(/\s/g, '') || '-') + ' ' + p.x + ' ' + p.y + ' ' + net(p.t)).trim()));
     if (d.tab) L.push('tableau ' + d.tab.x + ' ' + d.tab.y);
     return L.join('\n') + '\n';
   }
@@ -95,6 +119,7 @@
     if (!charge(hist[k])[0]) return;
     hi = k; store.set(K_DOC, hist[k]); choisi = null; relis(); tout();
   }
+  const pluriel = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
 
   // ---------- Messages ----------
   let msgT = 0;
@@ -105,9 +130,9 @@
     let s;
     if (outil === 'piece') s = 'Glissez le doigt sur le plan pour tracer la pièce.';
     else if (outil === 'tableau') s = 'Touchez le plan à l\'endroit du tableau.';
-    else if (outil) s = 'Touchez le plan pour poser : ' + GENRES[outil].toLowerCase() + ', circuit ' + sel + '.';
+    else if (outil) s = 'Touchez le plan pour poser : ' + CAT[outil].nom + (CAT[outil].role === 'amont' ? '.' : ', circuit ' + sel + '.');
     else if (!c) s = 'Aucun circuit : touchez « + » pour créer le premier.';
-    else s = [c.l, c.nom, c.cal + ' A', c.cable, c.d30 ? 'différentiel 30 mA' : '', c.n + (c.n > 1 ? ' points' : ' point')].filter(Boolean).join(' · ');
+    else s = [c.l, c.nom, c.prot, c.cable, 'DIFF ' + c.diff, pluriel(c.n, 'point')].filter(Boolean).join(' · ');
     $('ligneTxt').textContent = s;
   }
   function dis(m, err) {
@@ -170,7 +195,7 @@
   }
   const boutonsZoom = (v, p, m, t) => { $(p).disabled = v.s >= v.max - 1e-9; $(m).disabled = v.s <= v.min + 1e-9; $(t).disabled = v.tout; };
 
-  // ---------- Le plan (schéma de position) ----------
+  // ---------- Le plan de position ----------
   const VP = vuePZ($('planBox'), $('plan'), 0.03, 4);
   const cran = (n) => Math.max(0, Math.min(COTE, Math.round(n / PAS) * PAS));
   function bornes(d, marge) {
@@ -185,7 +210,6 @@
   // Dessine le plan dans `svg`. `k` : centimètres du plan pour un point d'écran (les symboles gardent leur taille).
   function dessinePlan(svg, k, ecran) {
     svg.textContent = '';
-    const encre = '#16242C', sec = '#4A5A63';
     if (ecran) {
       const defs = sv('defs', {}), pat = sv('pattern', { id: 'metre', width: 100, height: 100, patternUnits: 'userSpaceOnUse' });
       pat.appendChild(sv('path', { d: 'M100 0H0V100', fill: 'none', stroke: '#DFE4E1', 'stroke-width': Math.max(1, k) }));
@@ -196,8 +220,8 @@
     doc.pieces.forEach((p, i) => {
       const on = ecran && choisi && choisi.t === 'pc' && choisi.i === i;
       // Une pièce se choisit par son nom ou par ses murs ; son intérieur ne répond que si elle est choisie (pour la déplacer).
-      svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: ecran ? 'rgba(255,255,255,.75)' : 'none', stroke: on ? '#1D5FA6' : encre, 'stroke-width': mur, 'pointer-events': on ? 'all' : 'stroke', 'data-t': 'pc', 'data-i': i }));
-      const t = sv('text', { x: p.x + mur / 2 + 6 * k, y: p.y + p.h - mur / 2 - 7 * k, 'font-size': 13 * k, fill: sec, 'data-t': 'pc', 'data-i': i }); t.textContent = p.nom || (ecran ? '(pièce sans nom)' : ''); svg.appendChild(t);
+      svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: ecran ? 'rgba(255,255,255,.75)' : 'none', stroke: on ? '#1D5FA6' : ENCRE, 'stroke-width': mur, 'pointer-events': on ? 'all' : 'stroke', 'data-t': 'pc', 'data-i': i }));
+      const t = sv('text', { x: p.x + mur / 2 + 6 * k, y: p.y + p.h - mur / 2 - 7 * k, 'font-size': 13 * k, fill: SEC, 'data-t': 'pc', 'data-i': i }); t.textContent = p.nom || (ecran ? '(pièce sans nom)' : ''); svg.appendChild(t);
       // Au doigt, un mur fin ne se touche pas : une bande invisible de 22 points d'écran le double.
       if (ecran) svg.appendChild(sv('rect', { x: p.x, y: p.y, width: p.l, height: p.h, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(mur, 22 * k), 'pointer-events': 'stroke', 'data-t': 'pc', 'data-i': i }));
       if (ecran) { const bb = { x: p.x + mur / 2, y: p.y + p.h - mur / 2 - 30 * k, w: Math.min(p.l - mur, 150 * k), h: 30 * k }; svg.appendChild(sv('rect', { x: bb.x, y: bb.y, width: Math.max(1, bb.w), height: bb.h, fill: 'transparent', 'data-t': 'pc', 'data-i': i })); }
@@ -208,18 +232,19 @@
         svg.appendChild(hd);
       }
     });
-    const pose = (x, y, sym, rep, on, fort, data) => {
-      const g = sv('g', Object.assign({ transform: 'translate(' + x + ' ' + y + ')' }, data));
+    const pose = (x, y, sym, marque, rep, on, fort, data) => {
+      const g = sv('g', Object.assign({ transform: 'translate(' + x + ' ' + y + ')' }, data)), coul = on || !ecran ? ENCRE : SEC;
       if (ecran) g.appendChild(sv('rect', { x: -22 * k, y: -22 * k, width: 44 * k, height: 44 * k, rx: 6 * k, fill: on ? '#DCE8F5' : 'transparent', stroke: on || fort ? '#1D5FA6' : 'none', 'stroke-width': (fort ? 3 : 1.5) * k }));
-      const s = sv('g', { transform: 'translate(0 ' + (-5 * k) + ') scale(' + k * 26 / 24 + ')', fill: 'none', stroke: on || !ecran ? encre : sec, 'stroke-width': 1.8, 'stroke-linecap': 'round' });
-      s.appendChild(sv('path', { d: SYM[sym] }));
-      if (sym === 'tableau') s.appendChild(sv('path', { d: 'M-11-7h11v14H-11z', fill: on || !ecran ? encre : sec }));
+      const s = sv('g', { transform: 'translate(0 ' + (-5 * k) + ') scale(' + k * 22 / 24 + ')' });
+      // Le tableau : un rectangle vide (« représentation générale d'un tableau de répartition et de manœuvre »)
+      if (sym === 'tableau') s.appendChild(sv('path', { d: 'M-12-7h24v14H-12z', fill: 'none', stroke: coul, 'stroke-width': 1.6 }));
+      else dessineSym(s, sym, marque, coul);
       g.appendChild(s);
-      const t = sv('text', { x: 0, y: 19 * k, 'font-size': 12 * k, 'font-weight': 700, 'text-anchor': 'middle', fill: on || !ecran ? encre : sec }); t.textContent = rep; g.appendChild(t);
+      if (rep) { const t = sv('text', { x: 0, y: 19 * k, 'font-size': 12 * k, 'font-weight': 700, 'text-anchor': 'middle', fill: rep.slice(-1) === '?' && ecran ? '#8A4413' : coul }); t.textContent = rep; g.appendChild(t); }
       svg.appendChild(g); return g;
     };
-    if (doc.tab) pose(doc.tab.x, doc.tab.y, 'tableau', 'TD', false, ecran && choisi && choisi.t === 'tb', { 'data-t': 'tb' });
-    doc.points.forEach((p, i) => pose(p.x, p.y, p.g, p.rep, p.c === sel, ecran && choisi && choisi.t === 'pt' && choisi.i === i, { 'data-t': 'pt', 'data-i': i }));
+    if (doc.tab) pose(doc.tab.x, doc.tab.y, 'tableau', '', 'TD', false, ecran && choisi && choisi.t === 'tb', { 'data-t': 'tb' });
+    doc.points.forEach((p, i) => pose(p.x, p.y, p.g, p.mq, p.rep, p.c === sel, ecran && choisi && choisi.t === 'pt' && choisi.i === i, { 'data-t': 'pt', 'data-i': i }));
   }
   let planDu = false;
   let cadreDe = '';
@@ -233,6 +258,14 @@
   const planPlus = () => { if (!planDu) { planDu = true; requestAnimationFrame(() => { planDu = false; planEcran(true); }); } };
   const bouge = (el, x, y) => el.setAttribute('transform', 'translate(' + x + ' ' + y + ')');
   const dedans = (p, r) => p.x >= r.x && p.x <= r.x + r.l && p.y >= r.y && p.y <= r.y + r.h;
+  // Un nouvel interrupteur se relie de lui-même au dernier point du circuit que rien ne commande encore.
+  function aCommander(c) {
+    for (let i = doc.points.length - 1; i >= 0; i--) {
+      const p = doc.points[i];
+      if (p.c === c && CAT[p.g].role === 'num' && !doc.points.some((q) => q.c === c && CAT[q.g].role === 'cmd' && (q.n === p.n || q.n2 === p.n))) return p.n;
+    }
+    return 0;
+  }
   gestes($('planBox'), VP, {
     change: (zoom) => { if (zoom) planPlus(); else planEcran(false); },
     prise: (g, m) => {
@@ -262,7 +295,7 @@
         return {
           va: (q) => { const n = ou(q); bouge(el, n.x, n.y); },
           annule: () => bouge(el, o.x, o.y),
-          fin: (q) => { const n = ou(q), d = copie(); if (t === 'pt') { d.points[i].x = n.x; d.points[i].y = n.y; choisi = { t: 'pt', i }; sel = doc.points[i].c; } else { d.tab = n; choisi = { t: 'tb' }; } applique(d); }
+          fin: (q) => { const n = ou(q), d = copie(); if (t === 'pt') { d.points[i].x = n.x; d.points[i].y = n.y; choisi = { t: 'pt', i }; if (doc.points[i].c !== '-') sel = doc.points[i].c; } else { d.tab = n; choisi = { t: 'tb' }; } applique(d); }
         };
       }
       if (t === 'hd') {
@@ -290,15 +323,20 @@
     },
     touche: (g, m) => {
       if (outil === 'piece') { dis('Glissez le doigt sur le plan pour tracer la pièce.'); return; }
-      if (outil === 'tableau') { const d = copie(); d.tab = { x: cran(m.x), y: cran(m.y) }; outil = ''; choisi = { t: 'tb' }; applique(d, 'Tableau posé.'); return; }
+      if (outil === 'tableau') { const d = copie(); d.tab = { x: cran(m.x), y: cran(m.y) }; outil = ''; choisi = null; if (applique(d, 'Tableau posé.')) { choisi = { t: 'tb' }; tout(); } return; }
       if (outil) {
         if (m.x < 0 || m.y < 0 || m.x > COTE || m.y > COTE) { dis('Hors du plan.', true); return; }
-        const d = copie(); d.points.push({ c: sel, g: outil, x: cran(m.x), y: cran(m.y), t: '' }); choisi = null;
-        if (applique(d)) dis(doc.points[doc.points.length - 1].rep + ' posé. Touchez encore pour le suivant, ou le bouton pour arrêter.');
+        const s = CAT[outil], d = copie(), amont = s.role === 'amont';
+        d.points.push({ c: amont ? '-' : sel, n: s.role === 'cmd' ? aCommander(sel) : 0, n2: 0, g: outil, mq: MQ0[s.mq] || '', x: cran(m.x), y: cran(m.y), t: '' }); choisi = null;
+        if (applique(d)) {
+          const p = doc.points[doc.points.length - 1];
+          if (s.role === 'cmd' && !p.n) dis('Posé. Dites ce qu\'il commande : touchez-le, puis « Modifier ».');
+          else dis((p.rep || s.nom) + ' posé. Touchez encore pour le suivant, ou le bouton pour arrêter.');
+        }
         return;
       }
       const el = g.cible.closest ? g.cible.closest('[data-t]') : null, t = el ? el.getAttribute('data-t') : '';
-      if (t === 'pt') { const i = +el.getAttribute('data-i'); choisi = { t: 'pt', i }; sel = doc.points[i].c; }
+      if (t === 'pt') { const i = +el.getAttribute('data-i'); choisi = { t: 'pt', i }; if (doc.points[i].c !== '-') sel = doc.points[i].c; }
       else if (t === 'tb') choisi = { t: 'tb' };
       else if (t === 'pc' || t === 'hd') choisi = { t: 'pc', i: +el.getAttribute('data-i') };
       else choisi = null;
@@ -316,10 +354,11 @@
     b.hidden = false;
     const sup = mk('button', 'danger', 'Supprimer');
     if (choisi.t === 'pt') {
-      const p = doc.points[choisi.i], i = choisi.i;
-      b.append(mk('span', 'nom', p.rep), mk('span', null, GENRES[p.g] + (p.t ? ', ' + p.t : '')));
+      const p = doc.points[choisi.i], i = choisi.i, nom = CAT[p.g].nom;
+      if (p.rep) b.appendChild(mk('span', 'nom', p.rep));
+      b.appendChild(mk('span', null, nom + (p.t ? ', ' + p.t : '')));
       const m = mk('button', null, 'Modifier'); m.addEventListener('click', () => fichePoint(i)); b.appendChild(m);
-      sup.addEventListener('click', () => { const d = copie(); d.points.splice(i, 1); choisi = null; applique(d, p.rep + ' supprimé.'); });
+      sup.addEventListener('click', () => { const d = copie(); d.points.splice(i, 1); choisi = null; applique(d, (p.rep || nom) + ' supprimé.'); });
     } else if (choisi.t === 'pc') {
       const i = choisi.i, f = mk('input'); f.type = 'text'; f.maxLength = 30; f.value = doc.pieces[i].nom; f.placeholder = 'Nom de la pièce'; f.setAttribute('aria-label', 'Nom de la pièce'); f.autocomplete = 'off';
       f.addEventListener('change', () => { const d = copie(); d.pieces[i].nom = f.value; applique(d); });
@@ -337,8 +376,8 @@
   function rangee() {
     const r = $('rangee'); r.textContent = '';
     doc.circuits.forEach((c) => {
-      const b = mk('button'); b.setAttribute('aria-pressed', c.l === sel); b.setAttribute('aria-label', 'Circuit ' + c.l + (c.nom ? ', ' + c.nom : '') + ', ' + c.cal + ' A');
-      b.append(mk('span', 'a', c.cal + ' A'), mk('span', 'l', c.l), mk('span', 'm'));
+      const b = mk('button'); b.setAttribute('aria-pressed', c.l === sel); b.setAttribute('aria-label', 'Circuit ' + c.l + (c.nom ? ', ' + c.nom : '') + ', ' + c.prot);
+      b.append(mk('span', 'a', c.prot), mk('span', 'l', c.l), mk('span', 'm'));
       b.addEventListener('click', () => { if (sel === c.l) { ficheCircuit(c.l); return; } sel = c.l; choisi = null; tout(); });
       r.appendChild(b);
     });
@@ -346,36 +385,38 @@
       const p = mk('button', 'plus', '+'); p.setAttribute('aria-label', 'Ajouter un circuit');
       p.addEventListener('click', () => {
         const libre = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find((l) => !doc.circuits.some((c) => c.l === l));
-        const d = copie(); d.circuits.push({ l: libre, cal: 20, d30: false, cable: 'XVB 3G2,5', nom: '' }); sel = libre; choisi = null;
+        const d = copie(); d.circuits.push({ l: libre, fus: false, courbe: 'C', cal: 20, diff: doc.diffs[0].id, cond: 3, pose: 'encastre', ancien: false, cable: 'XVB Cca 3G2,5', nom: '' }); sel = libre; choisi = null;
         if (applique(d)) ficheCircuit(libre);
       });
       r.appendChild(p);
     }
     const on = r.querySelector('[aria-pressed="true"]'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  document.querySelectorAll('[data-outil]').forEach((b) => b.addEventListener('click', () => {
-    const o = b.getAttribute('data-outil');
-    if (GENRES[o] && !sel) { dis('Créez d\'abord un circuit : touchez « + » dans la rangée.', true); return; }
+  function prendOutil(o) {
+    if (CAT[o] && CAT[o].role !== 'amont' && !sel) { dis('Créez d\'abord un circuit : touchez « + » dans la rangée.', true); return; }
     outil = outil === o ? '' : o; choisi = null; tout();
-  }));
+  }
+  document.querySelectorAll('[data-fam]').forEach((b) => b.addEventListener('click', () => prendOutil(FAM[b.getAttribute('data-fam')])));
+  document.querySelectorAll('[data-outil]').forEach((b) => b.addEventListener('click', () => prendOutil(b.getAttribute('data-outil'))));
+  $('bSymboles').addEventListener('click', () => ficheSymboles(outil, (id) => { if (FAM[CAT[id].gr]) FAM[CAT[id].gr] = id; fermeFiche(); if (outil !== id) prendOutil(id); }));
   $('bAnnuler').addEventListener('click', () => remonte(-1));
   $('bRetablir').addEventListener('click', () => remonte(1));
   $('bModif').addEventListener('click', () => { if (sel) ficheCircuit(sel); });
 
   // ---------- Le schéma unifilaire ----------
   const VU = vuePZ($('uniBox'), $('uni'), 0.1, 4);
-  let uniL = 420, uniH = 300, bandes = [];
+  let uniL = 460, uniH = 300, bandes = [];
   function dessineUni(svg, texte) {
-    svg.textContent = ''; const bs = []; let L = 420, H = 300;
-    const encre = '#16242C';
+    svg.textContent = ''; const bs = []; let L = 460, H = 300;
     texte.split('\n').forEach((l) => {
       const f = l.split(' ');
       if (f[0] === 'taille') { L = +f[1]; H = +f[2]; }
       else if (f[0] === 'bande') bs.push({ y: +f[1], h: +f[2] });
-      else if (f[0] === 'ligne') svg.appendChild(sv('line', { x1: f[1], y1: f[2], x2: f[3], y2: f[4], stroke: encre, 'stroke-width': 1.8, 'stroke-linecap': 'round' }));
-      else if (f[0] === 'noeud') svg.appendChild(sv('circle', { cx: f[1], cy: f[2], r: 3.2, fill: encre }));
-      else if (f[0] === 'symbole' && SYM[f[1]]) { const g = sv('g', { transform: 'translate(' + f[2] + ' ' + f[3] + ')', fill: 'none', stroke: encre, 'stroke-width': 1.8, 'stroke-linecap': 'round' }); g.appendChild(sv('path', { d: SYM[f[1]] })); svg.appendChild(g); }
-      else if (f[0] === 'texte') { const t = sv('text', { x: f[1], y: f[2], 'font-size': f[3], 'font-weight': f[4] === '1' ? 700 : 400, fill: encre }); t.textContent = f.slice(5).join(' '); svg.appendChild(t); }
+      else if (f[0] === 'ligne') svg.appendChild(sv('line', { x1: f[1], y1: f[2], x2: f[3], y2: f[4], stroke: ENCRE, 'stroke-width': 1.6, 'stroke-linecap': 'round' }));
+      else if (f[0] === 'noeud') svg.appendChild(sv('circle', { cx: f[1], cy: f[2], r: 3, fill: ENCRE }));
+      else if (f[0] === 'disque') svg.appendChild(sv('circle', { cx: f[1], cy: f[2], r: f[3], fill: '#fff' }));
+      else if (f[0] === 'symbole' && CAT[f[1]]) { const g = sv('g', { transform: 'translate(' + f[2] + ' ' + f[3] + ')' }); dessineSym(g, f[1], f[4] === '-' ? '' : f[4], ENCRE); svg.appendChild(g); }
+      else if (f[0] === 'texte') { const t = sv('text', { x: f[1], y: f[2], 'font-size': f[3], 'font-weight': f[4] === '1' ? 700 : 400, 'text-anchor': f[5] === 'm' ? 'middle' : f[5] === 'f' ? 'end' : 'start', fill: ENCRE }); t.textContent = f.slice(6).join(' '); svg.appendChild(t); }
     });
     return { L, H, bandes: bs };
   }
@@ -390,16 +431,19 @@
   $('uzPlus').addEventListener('click', () => { if (VU.zoom(1.4)) uniEcran(false); });
   $('uzMoins').addEventListener('click', () => { if (VU.zoom(1 / 1.4)) uniEcran(false); });
   $('uzTout').addEventListener('click', () => { uniCadre(); uniEcran(false); });
+  $('bAlim').addEventListener('click', () => ficheAlim());
 
   // ---------- Fiches (panneau du bas) ----------
   let ferme = null, retour = null;
   function ouvre(titre, remplir) {
-    const f = $('fiche'); f.textContent = '';
+    const f = $('fiche'), haut = f.scrollTop, meme = !$('voile').hidden && f.firstChild && f.firstChild.textContent === titre; f.textContent = '';
     const h = mk('h2', null, titre); h.id = 'ficheTitre'; f.appendChild(h);
     remplir(f);
     const b = mk('button', 'primaire', 'Fermer'); b.addEventListener('click', fermeFiche); f.appendChild(b);
     if ($('voile').hidden) retour = document.activeElement;
-    $('voile').hidden = false; b.focus();
+    $('voile').hidden = false;
+    // Une fiche reconstruite après un choix reste où l'on était ; une nouvelle fiche part du haut.
+    if (meme) f.scrollTop = haut; else { f.scrollTop = 0; b.focus({ preventScroll: true }); }
   }
   function fermeFiche() { if ($('voile').hidden) return; $('voile').hidden = true; if (ferme) { const g = ferme; ferme = null; g(); } if (retour && retour.focus && document.contains(retour)) retour.focus(); retour = null; }
   $('voile').addEventListener('pointerdown', (e) => { if (e.target === $('voile')) fermeFiche(); });
@@ -408,48 +452,136 @@
     i.addEventListener('change', () => change(i.value)); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
     l.appendChild(i); return l;
   };
-  // Un choix entre quelques valeurs : une rangée de boutons
-  const choix = (lab, liste, actuel, change) => {
-    const w = mk('div'), t = mk('label', null, lab), s = mk('div', 'seg'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', lab);
-    liste.forEach((o) => { const b = mk('button', null, o[1]); b.setAttribute('aria-pressed', o[0] === actuel); b.addEventListener('click', () => { if (o[0] !== actuel) change(o[0]); }); s.appendChild(b); });
+  // Un choix entre quelques valeurs : une rangée de boutons. `actifs` : la valeur choisie, ou la liste de celles qui le sont.
+  const choix = (lab, liste, actifs, change) => {
+    const w = mk('div'), t = mk('label', null, lab), s = mk('div', 'seg'), plusieurs = Array.isArray(actifs); s.setAttribute('role', 'group'); s.setAttribute('aria-label', lab);
+    liste.forEach((o) => { const on = plusieurs ? actifs.indexOf(o[0]) >= 0 : o[0] === actifs, b = mk('button', null, o[1]); b.setAttribute('aria-pressed', on); b.addEventListener('click', () => { if (plusieurs || !on) change(o[0]); }); s.appendChild(b); });
     w.append(t, s); return w;
   };
+  const avec = (liste, v, nom) => (liste.some((o) => o[0] === v) ? liste : liste.concat([[v, nom || String(v)]]));
+  const POSES = [['encastre', 'Encastré'], ['apparent', 'Apparent'], ['conduit', 'En conduit'], ['conduit_encastre', 'Conduit encastré'], ['souterrain', 'Souterrain'], ['aerien', 'Aérien'], ['?', 'À préciser']];
+  const condDe = (cable) => { const m = /(?:^|\D)([2-7])[Gx]\d/i.exec(cable); return m ? +m[1] : 0; };
+
+  // Tous les symboles, par famille. `actuel` : celui qui est en place ; `prend(id)` : ce que l'on fait du choix.
+  function ficheSymboles(actuel, prend, roles) {
+    ouvre('Symboles', (f) => {
+      f.appendChild(mk('p', 'note', 'Ce sont ceux du tableau 2.23 du RGIE. « Batterie » et « Autre symbole » n\'y sont pas : ils sont expliqués dans une légende, imprimée avec les schémas.'));
+      GROUPES.forEach((gr) => {
+        const ids = Object.keys(CAT).filter((id) => CAT[id].gr === gr[0] && (!roles || roles.indexOf(CAT[id].role) >= 0)); if (!ids.length) return;
+        f.appendChild(mk('h3', null, gr[1]));
+        const c = mk('div', 'cat');
+        ids.forEach((id) => { const b = mk('button'); b.setAttribute('data-sym', id); b.setAttribute('aria-pressed', id === actuel); b.append(icone(id, MQ0[CAT[id].mq] === 'L' ? 'LSPD' : MQ0[CAT[id].mq] || (CAT[id].mq === 'c' ? 'abc' : '')), mk('span', null, CAT[id].nom)); b.addEventListener('click', () => prend(id)); c.appendChild(b); });
+        f.appendChild(c);
+      });
+    });
+  }
   function ficheCircuit(l) {
     const c = doc.circuits.find((x) => x.l === l); if (!c) return;
     // Un champ de texte ne reconstruit pas la fiche : le bouton que l'on touche juste après disparaîtrait sous le doigt.
-    const maj = (f, garde) => { const d = copie(), k = d.circuits.find((x) => x.l === l); f(k); if (applique(d) && !garde) ficheCircuit(l); };
+    const maj = (f, garde) => { const d = copie(), k = d.circuits.find((x) => x.l === l); f(k, d); if (applique(d) && !garde) ficheCircuit(l); };
     ouvre('Circuit ' + l, (f) => {
       f.appendChild(champ('Nom', c.nom, 24, (v) => maj((k) => { k.nom = v; }, true), 'ex. Prises cuisine'));
-      const cals = [6, 10, 16, 20, 25, 32, 40, 63]; if (cals.indexOf(c.cal) < 0) cals.push(c.cal);
-      f.appendChild(choix('Protection (ampères)', cals.map((n) => [n, String(n)]), c.cal, (v) => maj((k) => { k.cal = v; })));
-      f.appendChild(champ('Câble', c.cable, 24, (v) => maj((k) => { k.cable = v; }, true), 'ex. XVB 3G2,5'));
-      f.appendChild(choix('Câbles courants', ['XVB 3G1,5', 'XVB 3G2,5', 'XVB 3G4', 'XVB 3G6'].map((n) => [n, n.slice(4)]), c.cable, (v) => maj((k) => { k.cable = v; })));
-      f.appendChild(choix('Différentiel', [[false, 'Général (' + doc.info.ma + ' mA)'], [true, '30 mA']], c.d30, (v) => maj((k) => { k.d30 = v; })));
-      if (c.n) f.appendChild(mk('p', 'note', 'Ce circuit a ' + c.n + (c.n > 1 ? ' points' : ' point') + ' : pour le supprimer, retirez-les ou passez-les sur un autre circuit.'));
+      f.appendChild(choix('Protection', [[false, 'Disjoncteur'], [true, 'Fusible']], c.fus, (v) => maj((k) => { k.fus = v; k.courbe = v ? 'gG' : 'C'; })));
+      f.appendChild(choix(c.fus ? 'Type du fusible' : 'Courbe du disjoncteur', (c.fus ? ['gG', 'aM'] : ['B', 'C', 'D']).map((n) => [n, n]), c.courbe, (v) => maj((k) => { k.courbe = v; })));
+      f.appendChild(choix('Intensité nominale (ampères)', avec([6, 10, 16, 20, 25, 32, 40, 63].map((n) => [n, String(n)]), c.cal), c.cal, (v) => maj((k) => { k.cal = v; })));
+      f.appendChild(champ('Câble : type et section', c.cable, 24, (v) => maj((k) => { k.cable = v; const n = condDe(v); if (n) k.cond = n; }), 'ex. XVB Cca 3G2,5'));
+      f.appendChild(choix('Câbles courants (XVB Cca)', ['3G1,5', '3G2,5', '3G4', '3G6', '5G2,5', '5G6'].map((n) => ['XVB Cca ' + n, n]), c.cable, (v) => maj((k) => { k.cable = v; k.cond = condDe(v); })));
+      f.appendChild(choix('Nombre de conducteurs', avec([2, 3, 4, 5].map((n) => [n, String(n)]), c.cond), c.cond, (v) => maj((k) => { k.cond = v; })));
+      f.appendChild(choix('Mode de pose', POSES, c.pose, (v) => maj((k) => { k.pose = v; })));
+      f.appendChild(choix('Différentiel qui le protège', doc.diffs.map((x) => [x.id, 'DIFF ' + x.id + ' · ' + x.etq]), c.diff, (v) => maj((k) => { k.diff = v; })));
+      f.appendChild(choix('Partie ancienne (commencée avant le 1/10/1981)', [[false, 'Non'], [true, 'Oui']], c.ancien, (v) => maj((k) => { k.ancien = v; })));
+      // L'ordre des numéros : celui où l'on rencontre les éléments en partant de la protection
+      const nums = []; doc.points.forEach((p) => { if (p.c === l && CAT[p.g].role === 'num' && nums.indexOf(p.n) < 0) nums.push(p.n); }); nums.sort((a, b) => a - b);
+      if (nums.length > 1) {
+        f.appendChild(mk('label', null, 'Ordre des numéros, en partant de la protection'));
+        const box = mk('div', 'rangs');
+        nums.forEach((n, k) => {
+          const pts = doc.points.filter((p) => p.c === l && CAT[p.g].role === 'num' && p.n === n), r = mk('div');
+          r.append(mk('b', null, l + n), mk('span', null, CAT[pts[0].g].nom + (pts.length > 1 ? ' (x' + pts.length + ')' : '') + (pts[0].t ? ', ' + pts[0].t : '')));
+          const va = (lab, aria, vers) => { const b = mk('button', null, lab); b.setAttribute('aria-label', aria + ' ' + l + n); b.disabled = vers < 1 || vers > nums.length; b.addEventListener('click', () => maj((kk, d) => { const ech = (v) => (v === n ? vers : v === vers ? n : v); d.points.forEach((p) => { if (p.c === l && CAT[p.g].role !== 'boite') { p.n = ech(p.n); if (p.n2) p.n2 = ech(p.n2); } }); })); return b; };
+          r.append(va('↑', 'Monter', nums[k - 1] || 0), va('↓', 'Descendre', nums[k + 1] || 0)); box.appendChild(r);
+        });
+        f.appendChild(box);
+      }
+      if (c.n) f.appendChild(mk('p', 'note', 'Ce circuit a ' + pluriel(c.n, 'point') + ' : pour le supprimer, retirez-les ou passez-les sur un autre circuit.'));
       else { const s = mk('button', 'danger', 'Supprimer ce circuit'); s.addEventListener('click', () => { const d = copie(); d.circuits = d.circuits.filter((x) => x.l !== l); fermeFiche(); applique(d, 'Circuit ' + l + ' supprimé.'); }); f.appendChild(s); }
     });
   }
   function fichePoint(i) {
     const p = doc.points[i]; if (!p) return;
-    const maj = (f, garde) => { const d = copie(); f(d.points[i]); if (applique(d)) { sel = doc.points[i].c; choisi = { t: 'pt', i }; tout(); if (!garde) fichePoint(i); } };
-    ouvre('Point ' + p.rep, (f) => {
-      f.appendChild(choix('Genre', Object.keys(GENRES).map((g) => [g, GENRES[g]]), p.g, (v) => maj((q) => { q.g = v; })));
-      f.appendChild(choix('Circuit', doc.circuits.map((c) => [c.l, c.l]), p.c, (v) => maj((q) => { q.c = v; })));
-      f.appendChild(champ('Texte (facultatif)', p.t, 30, (v) => maj((q) => { q.t = v; }, true), 'ex. Four, Lave-linge'));
-      f.appendChild(mk('p', 'note', 'Le repère suit le circuit : il se recalcule tout seul.'));
+    const s = CAT[p.g];
+    const maj = (f, garde) => { const d = copie(); f(d.points[i]); if (applique(d)) { if (doc.points[i].c !== '-') sel = doc.points[i].c; choisi = { t: 'pt', i }; tout(); if (!garde) fichePoint(i); } };
+    ouvre(p.rep ? 'Point ' + p.rep : s.nom, (f) => {
+      const sy = mk('div', 'symb'), ch = mk('button', null, 'Changer de symbole'); sy.append(icone(p.g, p.mq), mk('span', null, s.nom), ch); sy.firstChild.setAttribute('width', 40); sy.firstChild.setAttribute('height', 34); f.appendChild(sy);
+      ch.addEventListener('click', () => ficheSymboles(p.g, (id) => {
+        const n = CAT[id];
+        if (n.role !== 'amont' && p.c === '-' && !sel) { fermeFiche(); dis('Créez d\'abord un circuit.', true); return; }
+        maj((q) => { if (n.role !== s.role) { q.n = 0; q.n2 = 0; } q.g = id; if (n.mq !== s.mq) q.mq = MQ0[n.mq] || ''; q.c = n.role === 'amont' ? '-' : (q.c === '-' ? sel : q.c); });
+      }));
+      if (s.role !== 'amont') f.appendChild(choix('Circuit', doc.circuits.map((c) => [c.l, c.l]), p.c, (v) => maj((q) => { q.c = v; q.n = 0; q.n2 = 0; })));
+      // Les numéros du circuit, pour dire ce qu'un point partage, commande ou précède
+      const autres = []; doc.points.forEach((q, k) => { if (k !== i && q.c === p.c && CAT[q.g].role === 'num' && autres.indexOf(q.n) < 0) autres.push(q.n); }); autres.sort((a, b) => a - b);
+      const nums = autres.map((n) => [n, p.c + n]);
+      if (s.role === 'num') {
+        const partage = doc.points.some((q, k) => k !== i && q.c === p.c && CAT[q.g].role === 'num' && q.n === p.n);
+        if (nums.length) f.appendChild(choix('Même repère qu\'un autre point (commandés ensemble)', [[0, 'Non']].concat(nums), partage ? p.n : 0, (v) => maj((q) => { q.n = v; })));
+      } else if (s.role === 'cmd') {
+        if (nums.length) f.appendChild(choix('Commande (un ou deux numéros)', nums, [p.n, p.n2].filter(Boolean), (v) => maj((q) => { if (q.n === v) { q.n = q.n2; q.n2 = 0; } else if (q.n2 === v) q.n2 = 0; else if (!q.n) q.n = v; else q.n2 = v; })));
+        else f.appendChild(mk('p', 'note', 'Posez d\'abord sur ce circuit le point lumineux ou l\'appareil que cette commande pilote : elle portera son numéro.'));
+      } else if (s.role === 'boite') {
+        f.appendChild(choix('Placée sur le circuit', nums.map((o) => [o[0], 'Avant ' + o[1]]).concat([[0, 'En fin de circuit']]), p.n, (v) => maj((q) => { q.n = v; })));
+      }
+      if (s.mq === 'n') f.appendChild(choix('Nombre', ['2', '3', '4', '5', '6'].map((n) => [n, n]), p.mq, (v) => maj((q) => { q.mq = v; })));
+      else if (s.mq === 't') f.appendChild(choix('Technologie', [['', 'Non dite'], ['IR', 'Infrarouge'], ['RAD', 'Radar'], ['MIX', 'Les deux']], p.mq, (v) => maj((q) => { q.mq = v; })));
+      else if (s.mq === 'd') f.appendChild(choix('Type de commande', [['L', 'Bouton local'], ['S', 'Sans fil'], ['P', 'Programmée'], ['D', 'Détection'], ['E', 'Extension par bouton']], p.mq.split(''), (v) => maj((q) => { q.mq = q.mq.indexOf(v) >= 0 ? q.mq.replace(v, '') : q.mq + v; })));
+      else if (s.mq === 'c') f.appendChild(champ('Code écrit dans le symbole (4 lettres ou chiffres au plus)', p.mq, 4, (v) => maj((q) => { q.mq = v.replace(/[^\p{L}\p{N}]/gu, ''); }), 'ex. VMC'));
+      f.appendChild(champ(s.hors && s.mq === 'c' ? 'Description, pour la légende' : s.gr === 'sources' ? 'Caractéristiques (facultatif)' : 'Texte (facultatif)', p.t, 30, (v) => maj((q) => { q.t = v; }, true), s.gr === 'sources' ? 'ex. 10 panneaux de 400 Wc' : s.hors ? 'ex. Ventilation mécanique' : 'ex. Four, Terrasse'));
+      if (s.role === 'num') f.appendChild(mk('p', 'note', 'Le numéro suit l\'ordre du circuit : il se règle dans la fiche du circuit.'));
     });
   }
+  function ficheAlim() {
+    const maj = (f, garde) => { const d = copie(); f(d); if (applique(d) && !garde) ficheAlim(); };
+    ouvre('Alimentation et différentiels', (f) => {
+      const i = doc.info;
+      f.appendChild(champ('Tension', i.tension, 24, (v) => maj((d) => { d.info.tension = v; }, true), 'ex. 230 V, 3x400 V + N'));
+      f.appendChild(choix('Nature du courant', [['mono', 'Alternatif monophasé'], ['tri', 'Alternatif triphasé'], ['continu', 'Continu']], i.nature, (v) => maj((d) => { d.info.nature = v; })));
+      f.appendChild(choix('Dessiner le compteur', [[true, 'Oui'], [false, 'Non']], i.compteur, (v) => maj((d) => { d.info.compteur = v; })));
+      f.appendChild(choix('Dessiner la prise de terre et son sectionneur', [[true, 'Oui'], [false, 'Non']], i.terre, (v) => maj((d) => { d.info.terre = v; })));
+      f.appendChild(champ('Câble d\'alimentation du tableau (vide : non dessiné)', doc.alim ? doc.alim.cable : '', 24, (v) => maj((d) => { d.alim = net(v) ? { cond: condDe(v) || (d.alim ? d.alim.cond : 3), pose: d.alim ? d.alim.pose : 'encastre', cable: v } : null; }), 'ex. XVB Cca 3G10'));
+      if (doc.alim) {
+        f.appendChild(choix('Ses conducteurs', avec([2, 3, 4, 5].map((n) => [n, String(n)]), doc.alim.cond), doc.alim.cond, (v) => maj((d) => { d.alim.cond = v; })));
+        f.appendChild(choix('Son mode de pose', POSES, doc.alim.pose, (v) => maj((d) => { d.alim.pose = v; })));
+      }
+      doc.diffs.forEach((x, k) => {
+        f.appendChild(mk('h3', null, 'DIFF ' + x.id + ' · ' + x.etq + ' type ' + x.typ));
+        const m = (g) => maj((d) => g(d.diffs[k]));
+        f.appendChild(choix('Intensité nominale (ampères)', avec([25, 40, 63, 80, 100].map((n) => [n, String(n)]), x.a), x.a, (v) => m((y) => { y.a = v; })));
+        f.appendChild(choix('Sensibilité (mA)', avec([30, 100, 300, 500].map((n) => [n, String(n)]), x.ma), x.ma, (v) => m((y) => { y.ma = v; })));
+        f.appendChild(choix('Type', ['A', 'AC', 'B', 'F'].map((n) => [n, n]), x.typ, (v) => m((y) => { y.typ = v; })));
+        // Un différentiel se place sur l'alimentation, ou derrière un autre qui y est lui-même
+        const devant = doc.diffs.filter((y) => y.id !== x.id && y.amont === 0 && !doc.diffs.some((z) => z.amont === x.id));
+        if (devant.length) f.appendChild(choix('Placé', [[0, 'Sur l\'alimentation']].concat(devant.map((y) => [y.id, 'Derrière DIFF ' + y.id])), x.amont, (v) => m((y) => { y.amont = v; })));
+        if (!x.nb && doc.diffs.length > 1) { const s = mk('button', 'danger', 'Supprimer DIFF ' + x.id); s.addEventListener('click', () => maj((d) => { d.diffs.splice(k, 1); })); f.appendChild(s); }
+        else if (doc.diffs.length > 1) f.appendChild(mk('p', 'note', 'Il protège ' + pluriel(x.nb, 'départ') + ' : pour le supprimer, passez-les sur un autre différentiel.'));
+      });
+      if (doc.diffs.length < 8) {
+        const a = mk('button', null, 'Ajouter un différentiel');
+        a.addEventListener('click', () => maj((d) => { let id = 1; while (d.diffs.some((y) => y.id === id)) id++; const tete = d.diffs.find((y) => y.amont === 0); d.diffs.push({ id, a: 40, ma: 30, typ: 'A', amont: tete ? tete.id : 0 }); }));
+        f.appendChild(a);
+      }
+    });
+  }
+  // La maison d'exemple de la version 0.1, telle qu'elle restait enregistrée chez qui n'avait rien dessiné : on montre la nouvelle à la place.
+  const EX1 = ['courtjus 1', 'titre Maison d\'exemple', 'arrivee 230 V monophasé', 'general 300 40', 'piece 0 0 480 890 Séjour', 'piece 480 0 370 380 Cuisine', 'piece 480 380 370 220 Hall', 'piece 480 600 370 290 Salle de bain',
+    'circuit A 10 300 XVB 3G1,5 | Éclairage', 'circuit B 20 300 XVB 3G2,5 | Prises séjour', 'circuit C 20 300 XVB 3G2,5 | Prises cuisine', 'circuit D 20 300 XVB 3G2,5 | Four', 'circuit E 16 30 XVB 3G2,5 | Salle de bain',
+    'point A lumiere 240 400', 'point A inter 430 500', 'point A lumiere 660 180', 'point A inter 700 330', 'point B prise 30 150', 'point B prise 30 620', 'point B prise 250 30', 'point C prise 640 30', 'point C prise 820 200',
+    'point D appareil 530 30 Four', 'point E lumiere 660 740', 'point E prise 820 790', 'tableau 800 490', ''].join('\n');
   function ficheReglages() {
-    const maj = (f, garde) => { const d = copie(); f(d.info); if (applique(d) && !garde) ficheReglages(); };
     ouvre('Réglages', (f) => {
-      f.appendChild(champ('Arrivée', doc.info.arrivee, 40, (v) => maj((k) => { k.arrivee = v; }, true), 'ex. 230 V monophasé'));
-      const mas = [30, 100, 300, 500]; if (mas.indexOf(doc.info.ma) < 0) mas.push(doc.info.ma);
-      f.appendChild(choix('Différentiel général (mA)', mas.map((n) => [n, String(n)]), doc.info.ma, (v) => maj((k) => { k.ma = v; })));
-      const as = [25, 40, 63, 80, 100]; if (as.indexOf(doc.info.a) < 0) as.push(doc.info.a);
-      f.appendChild(choix('Différentiel général (ampères)', as.map((n) => [n, String(n)]), doc.info.a, (v) => maj((k) => { k.a = v; })));
       const l = mk('div', 'liste'), msg = mk('p', 'note'); msg.setAttribute('role', 'status');
+      const al = mk('button', null, 'Alimentation et différentiels'); al.addEventListener('click', ficheAlim); l.appendChild(al);
       const deux = (lab, conf, fait) => { const b = mk('button', null, lab); let t = 0; b.addEventListener('click', () => { if (b.textContent === lab) { b.textContent = conf; b.className = 'danger'; t = setTimeout(() => { b.textContent = lab; b.className = ''; }, 4000); } else { clearTimeout(t); fait(); } }); return b; };
-      l.appendChild(deux('Nouveau schéma vide', 'Touchez encore pour tout effacer', () => { choisi = null; outil = ''; fermeFiche(); applique('courtjus 1\n', 'Schéma vide. « Annuler » le fait revenir.'); planCadre(); planEcran(true); }));
+      l.appendChild(deux('Nouveau schéma vide', 'Touchez encore pour tout effacer', () => { choisi = null; outil = ''; fermeFiche(); applique('courtjus 2\n', 'Schéma vide. « Annuler » le fait revenir.'); planCadre(); planEcran(true); }));
       l.appendChild(deux('Reprendre la maison d\'exemple', 'Touchez encore pour remplacer le schéma', () => { choisi = null; outil = ''; fermeFiche(); applique(rend(X.exemple), 'Maison d\'exemple. « Annuler » fait revenir votre schéma.'); planCadre(); planEcran(true); }));
       const ex = mk('button', null, 'Enregistrer dans un fichier');
       ex.addEventListener('click', () => {
@@ -461,42 +593,65 @@
       inp.addEventListener('change', () => {
         const fi = inp.files && inp.files[0]; inp.value = ''; if (!fi) return;
         if (fi.size > 60000) { msg.textContent = 'Ce fichier est trop gros pour être un schéma Court-Jus.'; return; }
-        fi.text().then((t) => { const r = charge(t); if (!r[0]) { msg.textContent = 'Fichier refusé. ' + r[1]; return; } choisi = null; outil = ''; fermeFiche(); applique(t, 'Fichier repris : ' + r[1] + '.'); planCadre(); planEcran(true); }, () => { msg.textContent = 'Fichier illisible.'; });
+        fi.text().then((t) => { const r = charge(t); if (!r[0]) { msg.textContent = 'Fichier refusé. ' + r[1]; charge(hist[hi]); return; } choisi = null; outil = ''; fermeFiche(); applique(t, 'Fichier repris : ' + r[1] + '.'); planCadre(); planEcran(true); }, () => { msg.textContent = 'Fichier illisible.'; });
       });
       const re = mk('button', null, 'Reprendre un fichier'); re.addEventListener('click', () => inp.click());
       l.append(ex, re, inp, msg); f.appendChild(l);
       const a = mk('a', null, 'Retour à Learn I/O'); a.href = '../'; f.appendChild(a);
-      f.appendChild(mk('p', 'note', 'Court-Jus ' + VERSION + ', du ' + BUILD + '. Logiciel libre sous licence MIT. Tout reste dans votre navigateur : rien n\'est envoyé sur internet.'));
+      f.appendChild(mk('p', 'note', 'Court-Jus ' + VERSION + ', du ' + BUILD + '. Schémas dessinés d\'après le Livre 1 du RGIE (section 3.1.2 et tableau 2.23). Logiciel libre sous licence MIT. Tout reste dans votre navigateur : rien n\'est envoyé sur internet.'));
     });
   }
   $('bRegl').addEventListener('click', ficheReglages);
 
   // ---------- Imprimer ----------
-  [['fTitre', 'titre'], ['fAdresse', 'adresse'], ['fResp', 'responsable'], ['fDate', 'date']].forEach((p) => {
+  const CHAMPS = [['fTitre', 'titre'], ['fAdresse', 'adresse'], ['fResp', 'responsable'], ['fQualite', 'qualite'], ['fTva', 'tva'], ['fNumero', 'numero'], ['fVersion', 'version'], ['fDate', 'date']];
+  CHAMPS.forEach((p) => {
     $(p[0]).addEventListener('change', () => { const d = copie(); d.info[p[1]] = $(p[0]).value; if (!applique(d)) $(p[0]).value = doc.info[p[1]]; });
     $(p[0]).addEventListener('keydown', (e) => { if (e.key === 'Enter') $(p[0]).blur(); });
   });
+  // Aller là où un manque se corrige
+  function vaA(ou) {
+    if (ou === 'cartouche') { const c = CHAMPS.slice(1).find((p) => !$(p[0]).value); if (c) $(c[0]).focus(); return; }
+    if (ou === 'alim') { ficheAlim(); return; }
+    montre('plan');
+    if (ou === 'tableau') { outil = 'tableau'; choisi = null; tout(); }
+    else if (ou.indexOf('circuit:') === 0) { sel = ou.slice(8); choisi = null; tout(); ficheCircuit(sel); }
+    else if (ou.indexOf('point:') === 0) { const i = +ou.slice(6); if (doc.points[i]) { choisi = { t: 'pt', i }; sel = doc.points[i].c; tout(); fichePoint(i); } }
+    else if (ou === 'legende') { const i = doc.points.findIndex((p) => CAT[p.g].mq === 'c' && p.mq && !p.t); if (i >= 0) { choisi = { t: 'pt', i }; sel = doc.points[i].c; tout(); fichePoint(i); } }
+  }
+  const NATURES = { mono: 'Alternatif monophasé', tri: 'Alternatif triphasé', continu: 'Continu' };
+  // Le cartouche porte les mentions de la sous-section 3.1.2.1, disposées comme sur les figures 3.1 et 3.2 du RGIE.
   function cartouche(quoi, n, total) {
     const c = mk('div', 'cart'), i = doc.info;
-    const cas = (pet, gros, fort) => { const d = mk('div'); d.appendChild(mk('small', null, pet)); d.appendChild(mk(fort ? 'b' : 'span', null, gros)); return d; };
-    c.append(cas('Titre', i.titre || 'Sans titre', true), cas('Document', quoi, true), cas('Arrivée et différentiel général', i.arrivee + ' · ' + i.ma + ' mA, ' + i.a + ' A'), cas('Page', n + ' / ' + total),
-      cas('Adresse de l\'installation', i.adresse), cas('Responsable des travaux', i.responsable), cas('Date', i.date), cas('Signature', ''));
+    const cas = (cls, pet, lignes, fort) => { const d = mk('div', cls); d.appendChild(mk('small', null, pet)); lignes.forEach((t) => d.appendChild(mk(fort ? 'b' : 'span', null, t)).after(mk('br'))); return d; };
+    c.append(cas('h', 'Document', [quoi], true), cas('h', 'Installation', [i.titre || ''], true), cas('h c4', 'Numéro, version et date de la version', [[i.numero, i.version ? 'version ' + i.version : '', i.date].filter(Boolean).join(' · ')]), cas('h c2 d', 'Page', [n + ' / ' + total]),
+      cas('c6', 'Adresse du lieu où est placée l\'installation électrique', [i.adresse]), cas('', 'Tension', [i.tension]), cas('d', 'Nature du courant', [NATURES[i.nature] || '']),
+      cas('c6 s', 'Le responsable de l\'exécution du travail (nom, qualité et n° de TVA si d\'application) · signature et date', [[i.responsable, i.qualite, i.tva ? 'TVA ' + i.tva : ''].filter(Boolean).join(' · ')]),
+      cas('c6 s d', 'Le délégué de l\'organisme agréé · signature et date', []));
     return c;
+  }
+  // La légende des symboles hors tableau, imprimée sur chaque page (sous-section 3.1.2.1)
+  function blocLegende() {
+    if (!legende.length) return null;
+    const b = mk('div', 'leg'); b.appendChild(mk('b', null, 'Légende :'));
+    legende.forEach((e) => { const s = mk('span'); s.append(icone(e.g, e.mq), mk('span', null, e.nom || '(à décrire)')); b.appendChild(s); });
+    return b;
   }
   function prepare() {
     const P = $('print'); P.textContent = '';
     const tmp = sv('svg', {}), r = dessineUni(tmp, uniTxt), total = 1 + r.bandes.length;
-    // Page 1 : le schéma de position, cadré sur ce qui est dessiné ; symboles d'environ 6 mm sur le papier
-    const b = bornes(doc, 60), mm = Math.max(b.w / 270, b.h / 150), k = mm * 6 / 26;
-    const p1 = mk('div', 'page'), s1 = sv('svg', { viewBox: b.x + ' ' + b.y + ' ' + b.w + ' ' + b.h, preserveAspectRatio: 'xMidYMid meet' });
-    dessinePlan(s1, k, false); p1.append(s1, cartouche('Schéma de position', 1, total)); P.appendChild(p1);
+    const page = (s, quoi, n) => { const p = mk('div', 'page'), l = blocLegende(); p.appendChild(s); if (l) p.appendChild(l); p.appendChild(cartouche(quoi, n, total)); P.appendChild(p); };
+    // Page 1 : le plan de position, cadré sur ce qui est dessiné ; symboles d'environ 6 mm sur le papier
+    const b = bornes(doc, 60), mm = Math.max(b.w / 270, b.h / 140), k = mm * 6 / 22;
+    const s1 = sv('svg', { viewBox: b.x + ' ' + b.y + ' ' + b.w + ' ' + b.h, preserveAspectRatio: 'xMidYMid meet' });
+    dessinePlan(s1, k, false); page(s1, 'Plan de position', 1);
     // Pages suivantes : le schéma unifilaire, une rangée de circuits par page
     r.bandes.forEach((bd, n) => {
-      const p = mk('div', 'page'), s = sv('svg', { viewBox: '-10 ' + (bd.y - 6) + ' ' + (r.L + 20) + ' ' + (bd.h + 12), preserveAspectRatio: 'xMidYMin meet' });
+      const s = sv('svg', { viewBox: '-60 ' + (bd.y - 6) + ' ' + (r.L + 70) + ' ' + (bd.h + 12), preserveAspectRatio: 'xMidYMin meet' });
       // Seule cette rangée est montrée : sans cela le début de la suivante dépasserait en bas de page.
       const defs = sv('defs', {}), cp = sv('clipPath', { id: 'bande' + n }), g = sv('g', { 'clip-path': 'url(#bande' + n + ')' });
-      cp.appendChild(sv('rect', { x: -10, y: bd.y - 6, width: r.L + 20, height: bd.h + 12 })); defs.appendChild(cp); s.append(defs, g);
-      dessineUni(g, uniTxt); p.append(s, cartouche('Schéma unifilaire', n + 2, total)); P.appendChild(p);
+      cp.appendChild(sv('rect', { x: -60, y: bd.y - 6, width: r.L + 70, height: bd.h + 12 })); defs.appendChild(cp); s.append(defs, g);
+      dessineUni(g, uniTxt); page(s, 'Schéma unifilaire', n + 2);
     });
     return total;
   }
@@ -527,6 +682,8 @@
     if (vue === 'plan') {
       rangee(); barre();
       document.querySelectorAll('[data-outil]').forEach((b) => b.setAttribute('aria-pressed', b.getAttribute('data-outil') === outil));
+      document.querySelectorAll('[data-fam]').forEach((b) => b.setAttribute('aria-pressed', !!CAT[outil] && FAM[b.getAttribute('data-fam')] === outil));
+      $('bSymboles').setAttribute('aria-pressed', !!CAT[outil] && !Object.keys(FAM).some((k) => FAM[k] === outil));
       $('bAnnuler').disabled = hi <= 0; $('bRetablir').disabled = hi >= hist.length - 1;
       $('planBox').style.cursor = outil ? 'crosshair' : '';
       clearTimeout(msgT); ligneNormale();
@@ -535,12 +692,15 @@
       uniEcran(true);
       // La vue ne repart du début que si le dessin a changé de taille : sinon on garde l'endroit où l'on était.
       if (uniVu !== uniL + 'x' + uniH) { uniVu = uniL + 'x' + uniH; uniDepart(); uniEcran(false); }
-      const n = doc.points.length, c = doc.circuits.length;
-      $('uniTxt').textContent = 'Dessiné tout seul à partir du plan : ' + n + (n > 1 ? ' points, ' : ' point, ') + c + (c > 1 ? ' circuits.' : ' circuit.');
+      $('uniTxt').textContent = 'Dessiné tout seul à partir du plan : ' + pluriel(doc.points.length, 'point') + ', ' + pluriel(doc.circuits.length, 'circuit') + '.';
     } else {
-      $('fTitre').value = doc.info.titre; $('fAdresse').value = doc.info.adresse; $('fResp').value = doc.info.responsable; $('fDate').value = doc.info.date;
-      const nb = Math.max(1, Math.ceil(doc.circuits.length / 8));
-      $('impTxt').textContent = 'À imprimer : le schéma de position (1 page) et le schéma unifilaire (' + nb + (nb > 1 ? ' pages' : ' page') + '), en A4 couché.';
+      CHAMPS.forEach((p) => { if (document.activeElement !== $(p[0])) $(p[0]).value = doc.info[p[1]]; });
+      const ul = $('manques'); ul.textContent = '';
+      manques.forEach((m) => { const li = mk('li'), b = mk('button', null, m.quoi); b.addEventListener('click', () => vaA(m.ou)); li.appendChild(b); ul.appendChild(li); });
+      ul.hidden = !manques.length; $('manquesTitre').hidden = !manques.length;
+      $('manquesTitre').textContent = 'À compléter (' + manques.length + ')';
+      const nb = dessineUni(sv('svg', {}), uniTxt).bandes.length;
+      $('impTxt').textContent = (manques.length ? '' : 'Les deux schémas portent toutes les mentions demandées. ') + 'À imprimer : le plan de position (1 page) et le schéma unifilaire (' + pluriel(nb, 'page') + '), en A4 couché.';
     }
   }
   window.addEventListener('resize', () => { if (vue === 'plan') { if (VP.tout) planCadre(); planEcran(true); } else if (vue === 'uni') { if (VU.tout) uniCadre(); uniEcran(false); } });
@@ -553,9 +713,10 @@
   });
 
   // ---------- Démarrage ----------
-  // Le schéma enregistré est revérifié par le cœur comme n'importe quel fichier. S'il fait tomber le cœur, il est
-  // mis de côté et la page relancée une seule fois, pour ne jamais rester bloqué au démarrage.
-  const garde0 = store.get(K_DOC);
+  // Le schéma enregistré est revérifié par le cœur comme n'importe quel fichier (un schéma de la version 0.1 y est
+  // traduit). S'il fait tomber le cœur, il est mis de côté et la page relancée une seule fois, pour ne jamais rester bloqué.
+  let garde0 = store.get(K_DOC);
+  if (garde0 === EX1) garde0 = null;
   let depart = false;
   try {
     depart = !!garde0 && charge(garde0)[0];
@@ -569,4 +730,5 @@
   planCadre();
   tout();
   if (garde0 && !depart) dis('Le schéma enregistré n\'a pas pu être relu : voici la maison d\'exemple.', true);
+  else if (depart && garde0.indexOf('courtjus 1') === 0) dis('Votre schéma a été mis au format du RGIE : voyez « À compléter » dans l\'onglet Imprimer.');
 })();

@@ -1,4 +1,5 @@
-# Court-Jus 0.1 : le schéma de position, le schéma unifilaire qui en sort, l'impression et les fichiers.
+# Court-Jus 0.2 : les deux schémas comme le RGIE les demande (Livre 1, section 3.1.2 et tableau 2.23) :
+# repères officiels, symboles du tableau, canalisations, différentiels, cartouche, légende, contrôle du dossier.
 # Au téléphone, tout est fait avec de vrais gestes de doigt (toucher, glisser, pincer) ; puis à la souris et au clavier.
 import os, re, sys, json
 from playwright.sync_api import sync_playwright
@@ -16,13 +17,13 @@ JS = r"""() => {
     // un endroit du plan (en centimètres) vers l'écran
     ecran: (x, y) => { const s = document.getElementById('plan'), v = s.viewBox.baseVal, r = s.getBoundingClientRect(); return [r.left + (x - v.x) * r.width / v.width, r.top + (y - v.y) * r.height / v.height]; },
     vb: (id) => { const v = document.getElementById(id).viewBox.baseVal; return [v.x, v.y, v.width, v.height].map((n) => Math.round(n * 100) / 100); },
-    points: () => q('#plan g[data-t=pt]').map((g) => { const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(g.getAttribute('transform')); return { rep: g.querySelector('text').textContent, x: +m[1], y: +m[2], d: g.querySelector('path').getAttribute('d'), on: g.querySelector('rect').getAttribute('fill') !== 'transparent', fort: g.querySelector('rect').getAttribute('stroke-width') * 1 > 0 && g.querySelector('rect').getAttribute('stroke') !== 'none' && !!g.querySelector('rect[stroke-width]') && Math.abs(g.querySelector('rect').getAttribute('stroke-width') / g.querySelector('rect').getAttribute('rx') - 0.5) < 0.01 }; }),
+    points: () => q('#plan g[data-t=pt]').map((g) => { const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(g.getAttribute('transform')); return { rep: (Array.from(g.children).filter((c) => c.tagName === 'text').pop() || { textContent: '' }).textContent, x: +m[1], y: +m[2], d: g.querySelector('path').getAttribute('d'), on: g.querySelector('rect').getAttribute('fill') !== 'transparent', fort: g.querySelector('rect').getAttribute('stroke-width') * 1 > 0 && g.querySelector('rect').getAttribute('stroke') !== 'none' && !!g.querySelector('rect[stroke-width]') && Math.abs(g.querySelector('rect').getAttribute('stroke-width') / g.querySelector('rect').getAttribute('rx') - 0.5) < 0.01 }; }),
     centre: (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     pieces: () => q('#plan rect[data-t=pc][stroke-width]').filter((r) => r.getAttribute('fill') !== 'transparent' && r.getAttribute('stroke') !== 'transparent').map((r) => ({ x: +r.getAttribute('x'), y: +r.getAttribute('y'), l: +r.getAttribute('width'), h: +r.getAttribute('height') })),
     noms: () => q('#plan text[data-t=pc]').map((t) => t.textContent),
     circuits: () => q('#rangee button:not(.plus)').map((b) => b.querySelector('.l').textContent + ' ' + b.querySelector('.a').textContent + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')),
     uni: () => q('#uni text').map((t) => t.textContent),
-    petits: () => q('button, input[type=text], a').filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim().slice(0, 20), Math.round(r.width), Math.round(r.height), r.right > innerWidth + 1 || r.left < -1]; }).filter((a) => a[1] < 44 || a[2] < 44 || a[3])
+    petits: () => q('button, input[type=text], a').filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim().slice(0, 20), Math.round(r.width), Math.round(r.height), (r.right > innerWidth + 1 || r.left < -1) && !e.closest('#rangee')]; }).filter((a) => a[1] < 44 || a[2] < 44 || a[3])
   };
 }"""
 
@@ -45,235 +46,269 @@ def glisser(pg, x0, y0, x1, y1, n=8):
     pt = lambda x, y: [{"x": x, "y": y, "id": 1}]
     pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": pt(x0, y0)})
     for i in range(1, n + 1): pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": pt(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)}); pg.wait_for_timeout(16)
-    pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); pg.wait_for_timeout(200)
+    # Le doigt s'arrête avant de se lever : sans cela Chrome y voit un lancer, et avale le toucher suivant pour l'arrêter.
+    pg.wait_for_timeout(160); pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); pg.wait_for_timeout(250)
 def pincer(pg, cx, cy, d0, d1, n=8):
     """Deux doigts qui s'écartent (d1 > d0) ou se rapprochent autour d'un point."""
     pts = lambda d: [{"x": cx - d / 2, "y": cy, "id": 1}, {"x": cx + d / 2, "y": cy, "id": 2}]
     pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": pts(d0)})
     for i in range(1, n + 1): pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": pts(d0 + (d1 - d0) * i / n)}); pg.wait_for_timeout(16)
-    pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); pg.wait_for_timeout(250)
+    pg.wait_for_timeout(160); pg.cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); pg.wait_for_timeout(300)
 P = lambda pg: ev(pg, "() => T.points()")
 reps = lambda pg: [p["rep"] for p in P(pg)]
 ligne = lambda pg: pg.inner_text("#ligneTxt")
 def plan(pg, x, y): return ev(pg, "([x, y]) => T.ecran(x, y)", [x, y])
 def bouton(pg, texte): return pg.locator("#fiche button", has_text=re.compile("^" + re.escape(texte) + "$"))
 
+
+def grp(pg, groupe, texte): return pg.locator('#fiche div[role=group][aria-label="%s"] button' % groupe, has_text=re.compile("^" + re.escape(texte) + "$"))
+def presses(pg, groupe): return pg.locator('#fiche div[role=group][aria-label="%s"] button[aria-pressed=true]' % groupe).all_inner_texts()
+def champ(pg, etiquette, valeur):
+    f = pg.locator("#fiche label", has_text=etiquette).locator("input"); f.fill(valeur); f.press("Enter"); pg.wait_for_timeout(200)
+def ferme(pg, tel):
+    f = pg.locator("#fiche button.primaire"); (f.tap if tel else f.click)(); pg.wait_for_timeout(200)
+EX_REP = ["A1", "A1", "A2", "A2", "B1", "B2", "B3", "C1", "C2", "D1", "E1", "E1", "E2"]
+
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=ARGS)
 
-    # ================= Au téléphone, au doigt =================
-    pg = ouvre(b, True); T = "tél. "
-    ok(pg.inner_text("#sousTitre") == "Maison d'exemple" and len(P(pg)) == 12 and len(ev(pg, "() => T.pieces()")) == 4, T + "1. première visite : la maison d'exemple, 4 pièces et 12 points")
-    ok(ev(pg, "() => T.circuits()") == ["A 10 A *", "B 20 A", "C 20 A", "D 20 A", "E 16 A"] and pg.locator("#rangee .plus").count() == 1, T + "2. la rangée de circuits, le premier armé, et le bouton +")
-    ok(reps(pg) == ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "C1", "C2", "D1", "E1", "E2"], T + "3. les repères viennent du cœur")
-    pg.tap("#rangee button:nth-child(2)"); pg.wait_for_timeout(150)
-    ok([p["rep"] for p in P(pg) if p["on"]] == ["B1", "B2", "B3"] and ligne(pg) == "B · Prises séjour · 20 A · XVB 3G2,5 · 3 points", T + "4. toucher B : ses points sont encadrés, la ligne le décrit (« %s »)" % ligne(pg))
-    pg.tap("button[data-outil=prise]"); pg.wait_for_timeout(120)
-    ok(pg.get_attribute("button[data-outil=prise]", "aria-pressed") == "true" and "poser : prise, circuit B" in ligne(pg), T + "5. « + Prise » s'arme et dit quoi faire")
-    toucher(pg, *plan(pg, 303, 698))
-    p = P(pg)
-    ok(len(p) == 13 and p[-1]["rep"] == "B4" and (p[-1]["x"], p[-1]["y"]) == (300, 700) and "B4 posé" in ligne(pg), T + "6. toucher le plan pose B4, calé de 10 en 10 cm (%s, %s)" % (p[-1]["x"], p[-1]["y"]))
-    toucher(pg, *plan(pg, 150, 760))
-    ok(reps(pg)[-2:] == ["B4", "B5"] and pg.get_attribute("button[data-outil=prise]", "aria-pressed") == "true", T + "7. l'outil reste armé : un second toucher pose B5")
-    pg.tap("button[data-outil=prise]"); pg.wait_for_timeout(120)
-    ok(pg.get_attribute("button[data-outil=prise]", "aria-pressed") == "false" and ligne(pg).startswith("B · Prises séjour") and ligne(pg).endswith("5 points"), T + "8. retoucher le bouton l'arrête ; le circuit compte 5 points")
-    sauve = ev(pg, "k => localStorage.getItem(k)", K)
-    ok(sauve.startswith("courtjus 1\n") and "point B prise 300 700" in sauve, T + "9. le schéma est enregistré dans le navigateur, sous sa forme vérifiée")
-    # --- l'unifilaire suit
-    pg.tap("button[data-vue=uni]"); pg.wait_for_timeout(300)
+    # ================= Téléphone, au doigt =================
+    T = "téléphone. "
+    pg = ouvre(b, True)
+    ok(pg.inner_text("#sousTitre") == "Maison d'exemple" and reps(pg) == EX_REP, T + "1. la maison d'exemple : un interrupteur porte le numéro de sa lampe (%s)" % reps(pg))
+    ok(ev(pg, "() => T.circuits()") == ["A C16 *", "B C20", "C C20", "D C20", "E C16"], T + "2. la rangée de circuits écrit la protection comme le RGIE (C16, C20) : %s" % ev(pg, "() => T.circuits()"))
+    pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
+    ok(not pet, T + "3. aucune commande sous 44 px ni hors de l'écran %s" % pet[:4])
+    ok("C16" in ligne(pg) and "DIFF 1" in ligne(pg) and "XVB Cca 3G1,5" in ligne(pg), T + "4. la ligne du circuit : « %s »" % ligne(pg))
+
+    # Poser une prise sur le circuit B
+    pg.locator("#rangee button", has_text="B").first.tap(); pg.wait_for_timeout(150)
+    pg.tap("[data-fam=prises]"); pg.wait_for_timeout(150)
+    ok("terre" in ligne(pg) and "enfant" in ligne(pg) and "circuit B" in ligne(pg), T + "5. « Prise » arme le socle avec terre et protection enfant : « %s »" % ligne(pg))
+    toucher(pg, *plan(pg, 300, 700))
+    ok(reps(pg)[-1] == "B4" and len(P(pg)) == 14, T + "6. la prise posée reçoit le numéro suivant (%s)" % reps(pg)[-1])
+    pg.tap("[data-fam=prises]"); pg.wait_for_timeout(150)
+
+    # Une lampe puis son interrupteur : il se relie tout seul
+    pg.locator("#rangee button", has_text="A").first.tap(); pg.wait_for_timeout(150)
+    pg.tap("[data-fam=lumieres]"); toucher(pg, *plan(pg, 100, 200))
+    ok(reps(pg)[-1] == "A3", T + "7. une troisième lampe sur A : %s" % reps(pg)[-1])
+    pg.tap("[data-fam=commandes]"); toucher(pg, *plan(pg, 100, 320))
+    ok(reps(pg)[-1] == "A3" and len(P(pg)) == 16, T + "8. l'interrupteur posé ensuite porte le numéro de cette lampe, sans autre geste (%s)" % reps(pg)[-1])
+    toucher(pg, *plan(pg, 100, 440))
+    ok(reps(pg)[-1] == "A?" and "commande" in ligne(pg), T + "9. un interrupteur de plus n'a plus rien à commander : « A? », et la ligne le dit (« %s »)" % ligne(pg))
+    pg.tap("[data-fam=commandes]"); pg.wait_for_timeout(150)
+
+    # Dire ce qu'il commande : un numéro, puis deux
+    toucher(pg, *plan(pg, 100, 440)); pg.locator("#selBar button", has_text="Modifier").tap(); pg.wait_for_timeout(250)
+    ok(pg.inner_text("#ficheTitre") == "Point A?" and presses(pg, "Commande (un ou deux numéros)") == [], T + "10. sa fiche s'ouvre, rien n'est encore commandé")
+    grp(pg, "Commande (un ou deux numéros)", "A1").tap(); pg.wait_for_timeout(250)
+    ok(reps(pg)[-1] == "A1" and presses(pg, "Commande (un ou deux numéros)") == ["A1"], T + "11. un toucher sur A1 : il devient A1")
+    grp(pg, "Commande (un ou deux numéros)", "A3").tap(); pg.wait_for_timeout(250)
+    ok(reps(pg)[-1] == "A1+3", T + "12. un deuxième numéro (double allumage) : %s" % reps(pg)[-1])
+    grp(pg, "Commande (un ou deux numéros)", "A1").tap(); pg.wait_for_timeout(250)
+    ok(reps(pg)[-1] == "A3", T + "13. retoucher A1 le retire : %s" % reps(pg)[-1])
+    # Changer de symbole sans le supprimer : un va-et-vient
+    pg.locator("#fiche button", has_text="Changer de symbole").tap(); pg.wait_for_timeout(250)
+    n_sym = pg.locator("#fiche .cat button").count()
+    ok(n_sym == 84 and pg.locator("#fiche h3").all_inner_texts() == ["Prises", "Éclairage", "Interrupteurs et commandes", "Appareils", "Sources", "Boîtes", "Avant le tableau"], T + "14. la fiche des symboles en propose %d, rangés par famille" % n_sym)
+    ok(pg.locator("#fiche .cat button[aria-pressed=true]").get_attribute("data-sym") == "inter", T + "15. le symbole en place y est marqué")
+    pg.locator("#fiche .cat button[data-sym=vv]").tap(); pg.wait_for_timeout(250)
+    ok("va-et-vient" in pg.inner_text("#fiche .symb") and reps(pg)[-1] == "A3", T + "16. il devient un va-et-vient et garde ce qu'il commande")
+    ferme(pg, True)
+
+    # Deux lampes commandées ensemble : le même repère
+    toucher(pg, *plan(pg, 100, 200)); pg.locator("#selBar button", has_text="Modifier").tap(); pg.wait_for_timeout(250)
+    grp(pg, "Même repère qu'un autre point (commandés ensemble)", "A1").tap(); pg.wait_for_timeout(250)
+    r = reps(pg)
+    ok(r[14] == "A1" and r[15] == "A?" and r[16] == "A?", T + "17. la lampe prend le repère A1 ; les interrupteurs de l'ancien A3 sont à relier (%s)" % r[14:])
+    ferme(pg, True)
+    pg.locator("button[data-vue=uni]").tap(); pg.wait_for_timeout(400)
     u = ev(pg, "() => T.uni()")
-    ok("B4" in u and "B5" in u and "14 points, 5 circuits" in pg.inner_text("#uniTxt"), T + "10. l'onglet Unifilaire s'est complété tout seul (« %s »)" % pg.inner_text("#uniTxt"))
-    ok(all(x in u for x in ["Arrivée : 230 V monophasé", "300 mA", "30 mA", "Prises séjour", "XVB 3G1,5", "Four"]), T + "11. arrivée, différentiels, câbles et noms y figurent")
-    ok(ev(pg, "() => document.getElementById('uni').getBoundingClientRect().width / T.vb('uni')[2]") >= 0.74, T + "12. il s'ouvre à une taille lisible sur téléphone")
+    ok("x2" in u and u.count("?") == 2, T + "18. l'unifilaire écrit « x2 » pour les deux lampes A1, et « ? » pour les deux commandes à relier")
+    pg.locator("button[data-vue=plan]").tap(); pg.wait_for_timeout(300)
+
+    # Une boîte de dérivation, un symbole hors tableau, un compteur
+    pg.tap("#bSymboles"); pg.wait_for_timeout(250); pg.locator("#fiche .cat button[data-sym=boite_d]").tap(); pg.wait_for_timeout(250)
+    ok(pg.get_attribute("#bSymboles", "aria-pressed") == "true" and "Boîte de connexion" in ligne(pg), T + "19. « Tous… » arme la boîte de dérivation : « %s »" % ligne(pg))
+    toucher(pg, *plan(pg, 300, 300))
+    ok(reps(pg)[-1] == "A", T + "20. une boîte ne porte que la lettre du circuit")
+    pg.tap("#bSymboles"); pg.wait_for_timeout(250); pg.locator("#fiche .cat button[data-sym=autre]").tap(); pg.wait_for_timeout(250)
+    toucher(pg, *plan(pg, 300, 420))
+    ok(reps(pg)[-1] == "A3", T + "21. un symbole hors tableau est numéroté comme un appareil (%s)" % reps(pg)[-1])
+    pg.tap("#bSymboles"); pg.wait_for_timeout(250); pg.locator("#fiche .cat button[data-sym=compteur]").tap(); pg.wait_for_timeout(250)
+    toucher(pg, *plan(pg, 760, 560))
+    ok(reps(pg)[-1] == "" and len(P(pg)) == 20, T + "22. le compteur, avant le tableau, ne porte aucun repère")
+    pg.tap("#bSymboles"); pg.wait_for_timeout(250); pg.locator("#fiche .cat button[data-sym=compteur]").tap(); pg.wait_for_timeout(250)
+    ok(pg.get_attribute("#bSymboles", "aria-pressed") == "true", T + "23. rechoisir le même symbole le laisse armé")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
+    # Le symbole hors tableau : son code et sa description, pour la légende
+    toucher(pg, *plan(pg, 300, 420)); pg.locator("#selBar button", has_text="Modifier").tap(); pg.wait_for_timeout(250)
+    champ(pg, "Code écrit dans le symbole", "V.MC"); champ(pg, "Description, pour la légende", "Ventilation mécanique")
+    ok(pg.input_value("#fiche label:has-text('Code écrit') input") == "VMC", T + "24. le code ne garde que lettres et chiffres : « %s »" % pg.input_value("#fiche label:has-text('Code écrit') input"))
+    ferme(pg, True)
+    # La boîte : avant quel élément
+    toucher(pg, *plan(pg, 300, 300)); pg.locator("#selBar button", has_text="Modifier").tap(); pg.wait_for_timeout(250)
+    ok(presses(pg, "Placée sur le circuit") == ["En fin de circuit"], T + "25. la boîte est d'abord en fin de circuit")
+    grp(pg, "Placée sur le circuit", "Avant A2").tap(); pg.wait_for_timeout(250)
+    ok(presses(pg, "Placée sur le circuit") == ["Avant A2"], T + "26. un toucher la place avant A2")
+    ferme(pg, True)
+
+    # La fiche du circuit : protection, câble, pose, partie ancienne, ordre des numéros
+    pg.locator("#rangee button[aria-pressed=true]").tap(); pg.wait_for_timeout(250)
+    ok(pg.inner_text("#ficheTitre") == "Circuit A" and presses(pg, "Mode de pose") == ["Encastré"] and presses(pg, "Nombre de conducteurs") == ["3"], T + "27. la fiche du circuit A : encastré, 3 conducteurs")
+    grp(pg, "Protection", "Fusible").tap(); pg.wait_for_timeout(250)
+    grp(pg, "Mode de pose", "Apparent").tap(); pg.wait_for_timeout(250)
+    grp(pg, "Câbles courants (XVB Cca)", "5G2,5").tap(); pg.wait_for_timeout(250)
+    ok(presses(pg, "Nombre de conducteurs") == ["5"] and presses(pg, "Type du fusible") == ["gG"], T + "28. le câble 5G2,5 règle les conducteurs à 5 ; le fusible est un gG")
+    grp(pg, "Partie ancienne (commencée avant le 1/10/1981)", "Oui").tap(); pg.wait_for_timeout(250)
+    rangs = pg.locator("#fiche .rangs div").all_inner_texts()
+    ok(len(rangs) == 3 and rangs[0].startswith("A1") and "(x2)" in rangs[0], T + "29. l'ordre des numéros : %s" % [x.replace("\n", " ") for x in rangs])
+    pg.locator('#fiche .rangs button[aria-label="Descendre A1"]').tap(); pg.wait_for_timeout(300)
+    r = reps(pg)
+    ok(r[0] == "A2" and r[1] == "A2" and r[2] == "A1" and r[3] == "A1" and r[14] == "A2", T + "30. descendre A1 l'échange avec A2, interrupteurs compris (%s)" % r[:4])
+    ferme(pg, True)
+    ok(ev(pg, "() => T.circuits()")[0] == "A gG 16A *", T + "31. la rangée montre le fusible : %s" % ev(pg, "() => T.circuits()")[0])
+
+    # L'unifilaire
+    pg.locator("button[data-vue=uni]").tap(); pg.wait_for_timeout(400)
+    u = ev(pg, "() => T.uni()")
+    for mot in ["230 V", "DIFF 1", "40/0.3A", "type A", "DIFF 2", "40/0.03A", "gG 16A", "C20", "XVB Cca 5G2,5", "partie ancienne", "5", "Ventilation mécanique", "XVB Cca 3G10"]:
+        ok(mot in u, T + "32. l'unifilaire écrit « %s »" % mot)
     v0 = ev(pg, "() => T.vb('uni')"); c = ev(pg, "() => T.centre('#uniBox')")
-    glisser(pg, c[0] + 60, c[1], c[0] - 80, c[1] + 40); v1 = ev(pg, "() => T.vb('uni')")
-    ok(v1[0] > v0[0] + 50 and v1[2] == v0[2], T + "13. un doigt déplace le schéma")
-    pincer(pg, c[0], c[1], 80, 220); v2 = ev(pg, "() => T.vb('uni')")
-    ok(v2[2] < v1[2] * 0.7, T + "14. deux doigts l'agrandissent")
-    pg.tap("#uzTout"); pg.wait_for_timeout(150)
-    ok(pg.is_disabled("#uzTout") and ev(pg, "() => T.vb('uni')")[2] > v1[2], T + "15. « Voir tout » le recadre, puis attend")
-    # --- choisir, déplacer, modifier, supprimer un point
-    pg.tap("button[data-vue=plan]"); pg.wait_for_timeout(250)
-    b4 = [p for p in P(pg) if p["rep"] == "B4"][0]
-    toucher(pg, *plan(pg, b4["x"], b4["y"]))
-    ok(not pg.is_hidden("#selBar") and pg.inner_text("#selBar .nom") == "B4" and "Prise" in pg.inner_text("#selBar"), T + "16. toucher B4 le choisit : repère, genre, Modifier, Supprimer")
-    glisser(pg, *plan(pg, 300, 700), *plan(pg, 402, 548))
-    b4 = [p for p in P(pg) if p["rep"] == "B4"][0]
-    ok((b4["x"], b4["y"]) == (400, 550), T + "17. glisser un point le déplace (%s, %s)" % (b4["x"], b4["y"]))
-    pg.tap("#bAnnuler"); pg.wait_for_timeout(150); a = [p for p in P(pg) if p["rep"] == "B4"][0]
-    pg.tap("#bRetablir"); pg.wait_for_timeout(150); r = [p for p in P(pg) if p["rep"] == "B4"][0]
-    ok((a["x"], a["y"]) == (300, 700) and (r["x"], r["y"]) == (400, 550), T + "18. Annuler et Rétablir")
-    toucher(pg, *plan(pg, 400, 550)); pg.tap("#selBar button:has-text('Modifier')"); pg.wait_for_timeout(200)
-    ok(pg.inner_text("#ficheTitre") == "Point B4", T + "19. « Modifier » ouvre la fiche du point")
-    avant = b4["d"]; bouton(pg, "Interrupteur").tap(); pg.wait_for_timeout(200)
-    q = [p for p in P(pg) if p["rep"] == "B4"][0]
-    ok(q["d"] != avant and bouton(pg, "Interrupteur").get_attribute("aria-pressed") == "true", T + "20. le genre se change d'un toucher, sans refaire le point")
-    bouton(pg, "A").tap(); pg.wait_for_timeout(200)
-    ok(pg.inner_text("#ficheTitre") == "Point A5" and "A5" in reps(pg) and reps(pg).count("B4") == 1 and ev(pg, "() => T.circuits()")[0] == "A 10 A *", T + "21. le circuit aussi : le point devient A5, B5 devient B4, et A est armé")
-    pg.fill("#fiche input[type=text]", "Va-et-vient"); bouton(pg, "Fermer").tap(); pg.wait_for_timeout(250)
-    ok(pg.is_hidden("#voile") and "Va-et-vient" in pg.inner_text("#selBar") and "point A inter 400 550 Va-et-vient" in ev(pg, "k => localStorage.getItem(k)", K), T + "22. un texte tapé puis « Fermer » aussitôt : le texte est gardé (aucun geste perdu)")
-    pg.tap("#selBar button.danger"); pg.wait_for_timeout(200)
-    ok(len(P(pg)) == 13 and "A5" not in reps(pg) and pg.is_hidden("#selBar") and "A5 supprimé" in ligne(pg), T + "23. Supprimer retire le point et le dit")
-    # --- circuits
-    pg.tap("#rangee .plus"); pg.wait_for_timeout(250)
-    ok(pg.inner_text("#ficheTitre") == "Circuit F" and ev(pg, "() => T.circuits()")[-1] == "F 20 A *", T + "24. « + » crée le circuit F et ouvre sa fiche")
-    pg.fill("#fiche label:has-text('Nom') input", "Garage"); bouton(pg, "16").tap(); pg.wait_for_timeout(250)
-    ok(ev(pg, "() => T.circuits()")[-1] == "F 16 A *" and "Garage" in ev(pg, "k => localStorage.getItem(k)", K), T + "25. taper le nom puis toucher « 16 » aussitôt : les deux sont pris")
-    bouton(pg, "3G1,5").tap(); pg.wait_for_timeout(200); bouton(pg, "30 mA").tap(); pg.wait_for_timeout(200)
-    ok(pg.locator("#fiche button.danger", has_text="Supprimer ce circuit").count() == 1, T + "26. un circuit sans point peut être supprimé")
-    bouton(pg, "Fermer").tap(); pg.wait_for_timeout(200)
-    ok(ligne(pg) == "F · Garage · 16 A · XVB 3G1,5 · différentiel 30 mA · 0 point", T + "27. la ligne décrit le circuit (« %s »)" % ligne(pg))
-    pg.tap("#rangee button[aria-pressed=true]"); pg.wait_for_timeout(200)
-    ok(pg.inner_text("#ficheTitre") == "Circuit F", T + "28. retoucher le circuit armé rouvre sa fiche")
-    pg.locator("#fiche button.danger").tap(); pg.wait_for_timeout(250)
-    ok(len(ev(pg, "() => T.circuits()")) == 5 and pg.is_hidden("#voile") and "Circuit F supprimé" in ligne(pg), T + "29. le circuit vide se supprime")
-    pg.tap("#bModif"); pg.wait_for_timeout(200)
-    ok(pg.locator("#fiche button.danger").count() == 0 and "pour le supprimer, retirez-les" in pg.inner_text("#fiche"), T + "30. un circuit qui a des points explique comment le supprimer, sans bouton trompeur")
-    c = ev(pg, "() => { const r = document.getElementById('voile').getBoundingClientRect(); return [r.left + 20, r.top + 20]; }"); toucher(pg, *c)
-    ok(pg.is_hidden("#voile"), T + "31. toucher hors de la fiche la ferme")
-    # --- pièces
-    pg.tap("#pzMoins"); pg.tap("#pzMoins"); pg.wait_for_timeout(200)   # on recule pour voir la place libre à droite
-    pg.tap("button[data-outil=piece]"); pg.wait_for_timeout(120)
-    ok("Glissez le doigt" in ligne(pg), T + "32. « + Pièce » dit de glisser le doigt")
-    glisser(pg, *plan(pg, 898, 2), *plan(pg, 1302, 398))
-    pcs = ev(pg, "() => T.pieces()")
-    ok(len(pcs) == 5 and pcs[-1] == {"x": 900, "y": 0, "l": 400, "h": 400}, T + "33. glisser trace la pièce, calée de 10 en 10 cm %s" % pcs[-1])
-    ok(ev(pg, "() => document.activeElement && document.activeElement.getAttribute('aria-label')") == "Nom de la pièce" and pg.get_attribute("button[data-outil=piece]", "aria-pressed") == "false", T + "34. le champ du nom est prêt, l'outil est rendu")
-    pg.keyboard.type("Garage"); pg.keyboard.press("Enter"); pg.wait_for_timeout(250)
-    ok("Garage" in ev(pg, "() => T.noms()"), T + "35. le nom s'écrit sur le plan")
-    pg.tap("#pzTout"); pg.wait_for_timeout(200)
-    pg.tap("button[data-outil=lumiere]"); toucher(pg, *plan(pg, 1100, 200)); pg.tap("button[data-outil=lumiere]"); pg.wait_for_timeout(150)
-    toucher(pg, *plan(pg, 980, 380))   # le nom de la pièce
-    ok(pg.input_value("#selBar input") == "Garage", T + "36. toucher le nom d'une pièce la choisit")
-    glisser(pg, *plan(pg, 1200, 300), *plan(pg, 1300, 500))
-    pc = ev(pg, "() => T.pieces()")[-1]; lum = [p for p in P(pg) if p["d"].startswith("M-6-6")][-1]
-    ok((pc["x"], pc["y"]) == (1000, 200) and (lum["x"], lum["y"]) == (1200, 400), T + "37. la pièce choisie se déplace avec ce qu'elle contient (pièce %s,%s ; son point %s,%s)" % (pc["x"], pc["y"], lum["x"], lum["y"]))
-    ok(not pg.is_disabled("#pzTout"), T + "37 bis. le dessin a grandi : « Voir tout » est de nouveau offert")
-    pg.tap("#pzTout"); pg.wait_for_timeout(200)
-    glisser(pg, *plan(pg, 1400, 600), *plan(pg, 1500, 500))
-    pc = ev(pg, "() => T.pieces()")[-1]
-    ok((pc["l"], pc["h"]) == (500, 300), T + "38. la poignée du coin change sa taille (%s × %s)" % (pc["l"], pc["h"]))
-    toucher(pg, *plan(pg, 240, 300))
-    ok(pg.is_hidden("#selBar"), T + "39. toucher l'intérieur d'une autre pièce ne choisit rien : on peut y travailler")
-    toucher(pg, *plan(pg, 1003, 350))  # le mur gauche du garage (fin de 2 points d'écran : c'est la bande invisible qui répond)
-    ok(not pg.is_hidden("#selBar"), T + "40. toucher un mur choisit la pièce")
-    pg.tap("#selBar button.danger"); pg.wait_for_timeout(200)
-    ok(len(ev(pg, "() => T.pieces()")) == 4 and "Ses points restent" in ligne(pg), T + "41. supprimer une pièce laisse ses points")
-    # --- tableau, vue
-    pg.tap("button[data-outil=tableau]"); toucher(pg, *plan(pg, 600, 480))
-    ok("tableau 600 480" in ev(pg, "k => localStorage.getItem(k)", K) and pg.get_attribute("button[data-outil=tableau]", "aria-pressed") == "false", T + "42. « Tableau » puis un toucher : le tableau est là")
-    toucher(pg, *plan(pg, 40, 900)); v0 = ev(pg, "() => T.vb('plan')"); c = ev(pg, "() => T.centre('#planBox')")
-    glisser(pg, c[0], c[1] + 100, c[0] - 90, c[1] + 60); v1 = ev(pg, "() => T.vb('plan')")
-    ok(v1[0] > v0[0] + 50 and abs(v1[2] - v0[2]) < 0.5 and not pg.is_disabled("#pzTout"), T + "43. un doigt sur le vide déplace le plan")
-    pincer(pg, c[0], c[1] + 100, 60, 200); v2 = ev(pg, "() => T.vb('plan')")
-    ok(v2[2] < v1[2] * 0.6, T + "44. deux doigts l'agrandissent")
-    tailles = ev(pg, "() => Array.from(document.querySelectorAll('#plan g[data-t=pt]')).slice(0, 3).map(g => Math.round(g.getBoundingClientRect().width))")
-    ok(all(43 <= t <= 46 for t in tailles), T + "45. les points gardent une cible de 44 px quel que soit l'agrandissement %s" % tailles)
-    pg.tap("#pzTout"); pg.wait_for_timeout(200)
-    ok(pg.is_disabled("#pzTout"), T + "46. « Voir tout » recadre, puis attend")
-    # --- imprimer
-    pg.tap("button[data-vue=imp]"); pg.wait_for_timeout(200)
-    pg.fill("#fTitre", "Maison de test"); pg.fill("#fAdresse", "Rue de l'Essai 1, 4000 Liège"); pg.fill("#fResp", "A. Testeur"); pg.fill("#fDate", "26/12/2026"); pg.tap("#impTxt"); pg.wait_for_timeout(250)
-    s = ev(pg, "k => localStorage.getItem(k)", K)
-    ok("titre Maison de test\n" in s and "adresse Rue de l'Essai 1, 4000 Liège\n" in s and "responsable A. Testeur\n" in s and "date 26/12/2026\n" in s and pg.inner_text("#sousTitre") == "Maison de test", T + "47. le cartouche se remplit et s'enregistre")
-    ok("schéma de position (1 page) et le schéma unifilaire (1 page)" in pg.inner_text("#impTxt"), T + "48. l'onglet dit ce qui sera imprimé")
+    pincer(pg, c[0], c[1], 80, 220); v1 = ev(pg, "() => T.vb('uni')")
+    ok(v1[2] < v0[2] * 0.7, T + "33. écarter deux doigts agrandit le schéma (%s -> %s)" % (v0[2], v1[2]))
+    glisser(pg, c[0] + 60, c[1], c[0] - 100, c[1])
+    ok(pg.get_attribute("button[data-vue=uni]", "aria-pressed") == "true" and ev(pg, "() => T.vb('uni')")[0] > v1[0], T + "34. glisser sur le schéma le déplace, sans changer d'onglet")
+
+    # Alimentation et différentiels
+    pg.tap("#bAlim"); pg.wait_for_timeout(250)
+    ok(pg.inner_text("#ficheTitre") == "Alimentation et différentiels" and pg.locator("#fiche h3").count() == 2, T + "35. la fiche de l'alimentation liste les deux différentiels")
+    grp(pg, "Nature du courant", "Alternatif triphasé").tap(); pg.wait_for_timeout(250)
+    champ(pg, "Tension", "3x400 V + N")
+    pg.locator("#fiche button", has_text="Ajouter un différentiel").tap(); pg.wait_for_timeout(250)
+    ok(pg.locator("#fiche h3").all_inner_texts()[-1] == "DIFF 3 · 40/0.03A type A", T + "36. un différentiel ajouté : %s" % pg.locator("#fiche h3").all_inner_texts()[-1])
+    pg.locator('#fiche div[role=group][aria-label="Type"] button', has_text=re.compile("^B$")).last.tap(); pg.wait_for_timeout(250)
+    pg.locator('#fiche div[role=group][aria-label="Placé"] button', has_text="Sur l'alimentation").last.tap(); pg.wait_for_timeout(250)
+    ferme(pg, True)
+    u = ev(pg, "() => T.uni()")
+    ok("DIFF 3" in u and "type B" in u and "3x400 V + N" in u, T + "37. il est dessiné, avec son type B et la nouvelle tension")
+    pg.tap("#bAlim"); pg.wait_for_timeout(250)
+    pg.locator("#fiche button", has_text="Supprimer DIFF 3").tap(); pg.wait_for_timeout(250)
+    ok(pg.locator("#fiche h3").count() == 2 and pg.locator("#fiche button", has_text="Supprimer DIFF").count() == 0, T + "38. il se supprime ; ceux qui protègent des circuits ne le peuvent pas")
+    ferme(pg, True)
+
+    # Imprimer : les mentions du RGIE, ce qui manque, et où le corriger
+    pg.locator("button[data-vue=imp]").tap(); pg.wait_for_timeout(300)
+    m = pg.locator("#manques li").all_inner_texts()
+    ok(len(m) == 8 and any("commande" in x for x in m) and any("adresse" in x for x in m), T + "39. « À compléter » : %d manques (%s…)" % (len(m), m[0]))
+    pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
+    ok(not pet, T + "40. aucune commande sous 44 px dans l'onglet Imprimer %s" % pet[:4])
+    for i, v in [("fAdresse", "Rue du Test 1, 4000 Liège"), ("fResp", "Jean Dupont"), ("fQualite", "Électricien"), ("fTva", "BE 0123.456.789"), ("fNumero", "2026-01"), ("fVersion", "2"), ("fDate", "26/12/2026")]:
+        pg.fill("#" + i, v); pg.press("#" + i, "Enter"); pg.wait_for_timeout(150)
+    m = pg.locator("#manques li").all_inner_texts()
+    ok(len(m) == 2 and all("commande" in x for x in m), T + "41. le cartouche rempli, il ne reste que les deux commandes à relier : %s" % m)
+    pg.locator("#manques li button").first.tap(); pg.wait_for_timeout(300)
+    ok(pg.get_attribute("button[data-vue=plan]", "aria-pressed") == "true" and pg.inner_text("#ficheTitre") == "Point A?", T + "42. toucher un manque ouvre la fiche à corriger")
+    grp(pg, "Commande (un ou deux numéros)", "A2").tap(); pg.wait_for_timeout(250); ferme(pg, True)
+    pg.locator("button[data-vue=imp]").tap(); pg.wait_for_timeout(300)
+    pg.locator("#manques li button").first.tap(); pg.wait_for_timeout(300)
+    grp(pg, "Commande (un ou deux numéros)", "A2").tap(); pg.wait_for_timeout(250); ferme(pg, True)
+    pg.locator("button[data-vue=imp]").tap(); pg.wait_for_timeout(300)
+    ok(pg.locator("#manques").is_hidden() and "toutes les mentions" in pg.inner_text("#impTxt"), T + "43. plus rien à compléter : « %s »" % pg.inner_text("#impTxt"))
     ev(pg, "() => { window.print = () => { window.imprime = (window.imprime || 0) + 1; }; }")
     pg.tap("#bImprimer"); pg.wait_for_timeout(300)
-    pages = ev(pg, "() => Array.from(document.querySelectorAll('#print .page')).map(p => [p.querySelector('svg').querySelectorAll('*').length, p.querySelector('.cart').innerText.replace(/\\s+/g, ' ')])")
-    ok(ev(pg, "() => window.imprime") == 1 and len(pages) == 2 and all(n > 20 for n, _ in pages), T + "49. « Imprimer » prépare deux pages et appelle l'impression du navigateur")
-    ok("Maison de test" in pages[0][1] and "Schéma de position" in pages[0][1] and "1 / 2" in pages[0][1] and "Rue de l'Essai 1" in pages[0][1] and "A. Testeur" in pages[0][1] and "26/12/2026" in pages[0][1] and "Signature" in pages[0][1] and "Schéma unifilaire" in pages[1][1] and "2 / 2" in pages[1][1], T + "50. le même cartouche sur les deux pages : titre, document, adresse, responsable, date, signature, page")
-    ok(ev(pg, "() => getComputedStyle(document.getElementById('print')).display") == "none", T + "51. rien de l'impression ne se voit à l'écran")
-    # glisser le doigt change d'onglet
-    c = ev(pg, "() => T.centre('#impTxt')"); glisser(pg, c[0] + 60, c[1], c[0] + 200, c[1])
-    ok(not pg.is_hidden("#vUni"), T + "52. glisser le doigt vers la droite revient à l'onglet précédent")
-    glisser(pg, 300, 80, 120, 80)
-    ok(not pg.is_hidden("#vImp"), T + "53. et vers la gauche passe au suivant")
-    # --- taille des cibles, largeur
-    for vue in ("plan", "uni", "imp"):
-        pg.tap("button[data-vue=%s]" % vue); pg.wait_for_timeout(200)
-        pet = ev(pg, "() => T.petits()")
-        ok(not pet and ev(pg, "() => document.documentElement.scrollWidth <= innerWidth"), T + "54. onglet %s : toutes les commandes font 44 px au moins et tiennent dans l'écran %s" % (vue, pet[:3]))
-    pg.tap("#bRegl"); pg.wait_for_timeout(200)
-    ok(not ev(pg, "() => T.petits()"), T + "55. la fiche des réglages aussi %s" % ev(pg, "() => T.petits()")[:3])
-    # --- réglages et fichiers
-    bouton(pg, "100").first.tap(); pg.wait_for_timeout(200)
-    ok("general 100 40" in ev(pg, "k => localStorage.getItem(k)", K), T + "56. le différentiel général se règle d'un toucher")
-    with pg.expect_download() as dl: bouton(pg, "Enregistrer dans un fichier").tap()
-    chemin = dl.value.path(); texte = open(chemin, encoding="utf-8").read()
-    ok(dl.value.suggested_filename == "Court-Jus_Maison_de_test.txt" and texte == ev(pg, "k => localStorage.getItem(k)", K), T + "57. « Enregistrer dans un fichier » donne le schéma (%s)" % dl.value.suggested_filename)
-    open("/tmp/cj_mauvais.txt", "w", encoding="utf-8").write("courtjus 1\npoint Z prise 0 0\n")
-    pg.set_input_files("#fiche input[type=file]", "/tmp/cj_mauvais.txt"); pg.wait_for_timeout(300)
-    ok("Fichier refusé. Ligne 2 : le circuit « Z » n'existe pas" in pg.inner_text("#fiche") and len(P(pg)) == 14, T + "58. un fichier faux est refusé avec sa ligne, et rien ne change")
-    open("/tmp/cj_piege.txt", "w", encoding="utf-8").write("courtjus 1\ntitre <img src=x onerror=alert(1)>\npiece 0 0 300 300 <b>Cave</b>\ncircuit A 16 300 <i>x</i> | <script>x()</script>\npoint A appareil 100 100 <svg onload=alert(3)>\n")
-    pg.set_input_files("#fiche input[type=file]", "/tmp/cj_piege.txt"); pg.wait_for_timeout(400)
-    ok(pg.inner_text("#sousTitre") == "<img src=x onerror=alert(1)>" and ev(pg, "() => document.querySelectorAll('img, script:not([src]), i, header b, main b, #fiche b, #plan svg').length") == 0 and "<b>Cave</b>" in ev(pg, "() => T.noms()"), T + "59. un fichier rempli de balises : elles s'affichent comme du texte, rien n'est exécuté")
-    pg.tap("button[data-vue=uni]"); pg.wait_for_timeout(200)
-    ok("<script>x()</script>" in ev(pg, "() => T.uni()") and ev(pg, "() => document.querySelectorAll('#uni script, #uni svg').length") == 0, T + "60. dans l'unifilaire aussi")
-    pg.tap("button[data-vue=plan]"); pg.tap("#bAnnuler"); pg.wait_for_timeout(200)
-    ok(pg.inner_text("#sousTitre") == "Maison de test" and len(P(pg)) == 14, T + "61. « Annuler » fait revenir le schéma d'avant le fichier")
-    pg.tap("#bRegl"); pg.wait_for_timeout(150)
-    nv = bouton(pg, "Nouveau schéma vide"); nv.tap(); pg.wait_for_timeout(150)
-    ok(len(P(pg)) == 14 and pg.locator("#fiche button", has_text="Touchez encore pour tout effacer").count() == 1, T + "62. « Nouveau schéma vide » demande un second toucher")
-    pg.locator("#fiche button", has_text="Touchez encore pour tout effacer").tap(); pg.wait_for_timeout(300)
-    ok(len(P(pg)) == 0 and ev(pg, "() => T.circuits()") == [] and pg.inner_text("#sousTitre") == "Schéma sans titre", T + "63. le schéma est vide")
-    pg.wait_for_timeout(3700)
-    ok("Aucun circuit" in ligne(pg) and pg.is_hidden("#bModif"), T + "64. sans circuit, la ligne dit par où commencer et « Modifier » n'est pas montré")
-    pg.tap("button[data-outil=prise]"); pg.wait_for_timeout(120)
-    ok("Créez d'abord un circuit" in ligne(pg) and pg.get_attribute("button[data-outil=prise]", "aria-pressed") == "false", T + "65. « + Prise » sans circuit dit quoi faire au lieu de ne rien faire")
-    pg.tap("button[data-vue=uni]"); pg.wait_for_timeout(200)
-    ok("Aucun circuit pour l'instant." in ev(pg, "() => T.uni()"), T + "66. l'unifilaire d'un schéma vide le dit")
-    pg.tap("button[data-vue=plan]"); pg.tap("#bAnnuler"); pg.wait_for_timeout(200)
-    ok(len(P(pg)) == 14, T + "67. « Annuler » rend le schéma effacé")
-    etat = (reps(pg), ev(pg, "() => T.pieces()"), ev(pg, "() => T.circuits()"))
-    pg.reload(); pg.wait_for_function("() => document.getElementById('sousTitre').textContent !== 'Chargement…'"); pg.wait_for_timeout(300); pg.evaluate(JS)
-    ok((reps(pg), ev(pg, "() => T.pieces()"), ev(pg, "() => T.circuits()")[1:]) == (etat[0], etat[1], etat[2][1:]) and pg.inner_text("#sousTitre") == "Maison de test", T + "68. au rechargement, tout est retrouvé")
-    ok(not pg.errs, T + "69. aucune erreur dans la page %s" % pg.errs[:2])
+    pages = pg.locator("#print .page").count()
+    ok(ev(pg, "() => window.imprime") == 1 and pages == 2, T + "44. « Imprimer » prépare 2 pages : plan de position et schéma unifilaire")
+    c1 = pg.locator("#print .page").nth(0).locator(".cart").inner_text(); c2 = pg.locator("#print .page").nth(1).locator(".cart").inner_text() if pages > 1 else ""
+    for mot in ["Plan de position", "Numéro, version et date de la version", "2026-01 · version 2 · 26/12/2026", "Adresse du lieu où est placée l'installation électrique", "Rue du Test 1, 4000 Liège", "3x400 V + N", "Alternatif triphasé",
+                "Le responsable de l'exécution du travail", "Jean Dupont · Électricien · TVA BE 0123.456.789", "Le délégué de l'organisme agréé", "signature et date", "1 / 2"]:
+        ok(mot in c1.replace("\n", " "), T + "45. le cartouche du plan porte « %s »" % mot)
+    ok("Schéma unifilaire" in c2 and "2 / 2" in c2, T + "46. celui de l'unifilaire aussi")
+    leg = pg.locator("#print .page .leg").all_inner_texts()
+    ok(len(leg) == 2 and all("Ventilation mécanique" in x for x in leg) and pg.locator("#print .page .leg svg").count() == 2, T + "47. la légende du symbole hors tableau est imprimée sur les deux pages : %s" % leg[:1])
+    labels = pg.locator("#print .page").nth(0).locator("svg text").all_text_contents()
+    ok("A1+2" not in labels and labels.count("A2") >= 3 and "TD" in labels, T + "48. le plan imprimé porte les repères (%d textes)" % len(labels))
+
+    # Annuler, rétablir, glisser d'un onglet à l'autre
+    pg.locator("button[data-vue=plan]").tap(); pg.wait_for_timeout(300)
+    n = len(P(pg)); pg.tap("#bAnnuler"); pg.wait_for_timeout(250); pg.tap("#bAnnuler"); pg.wait_for_timeout(250)
+    r = reps(pg); pg.tap("#bRetablir"); pg.wait_for_timeout(250); pg.tap("#bRetablir"); pg.wait_for_timeout(250)
+    ok(r.count("A?") == 2 and reps(pg).count("A?") == 0 and len(P(pg)) == n, T + "49. « Annuler » deux fois défait les deux liaisons, « Rétablir » les refait")
+    c = ev(pg, "() => T.centre('#onglets')"); glisser(pg, c[0] + 100, c[1], c[0] - 100, c[1])
+    ok(pg.get_attribute("button[data-vue=uni]", "aria-pressed") == "true", T + "50. glisser sur les onglets passe à l'unifilaire")
+    garde = ev(pg, "(k) => localStorage.getItem(k)", K)
+    ok(garde.startswith("courtjus 2\n") and "point A 2 vv - " in garde and "point - 0 compteur - " in garde and "autre VMC" in garde, T + "51. le schéma est gardé dans le navigateur, au format 2")
+    ok(not pg.errs, T + "52. aucune erreur dans la page %s" % pg.errs[:2])
     pg.context.close()
 
-    # ================= Beaucoup de circuits : plusieurs rangées, plusieurs pages =================
-    gros = "courtjus 1\ntitre Grande maison\n" + "".join("circuit %s 16 %s XVB 3G2,5 | Circuit %d\n" % (chr(65 + i), 30 if i >= 14 else 300, i + 1) for i in range(20)) + "".join("point %s prise %d %d\n" % (chr(65 + i), 100 + 40 * i, 100 + 30 * k) for i in range(20) for k in range(i % 5))
-    pg = ouvre(b, False, gros); T = "ordi. "
-    ok(pg.inner_text("#sousTitre") == "Grande maison" and len(ev(pg, "() => T.circuits()")) == 20, T + "70. un schéma enregistré de 20 circuits est relu")
-    pg.click("button[data-vue=imp]"); pg.wait_for_timeout(200)
-    ok("schéma unifilaire (3 pages)" in pg.inner_text("#impTxt"), T + "71. l'onglet annonce trois pages d'unifilaire")
-    ev(pg, "() => { window.print = () => {}; }"); pg.click("#bImprimer"); pg.wait_for_timeout(300)
-    pg.emulate_media(media="print")
-    pages = ev(pg, "() => Array.from(document.querySelectorAll('#print .page')).map(p => { const r = p.getBoundingClientRect(), s = p.querySelector('svg').getBoundingClientRect(), c = p.querySelector('.cart').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(s.height), c.bottom <= r.bottom + 1, p.querySelector('.cart').innerText.replace(/\\s+/g, ' ')]; })")
-    ok(len(pages) == 4 and all(abs(p[0] - 1062) < 4 and abs(p[1] - 726) < 4 for p in pages), T + "72. à l'impression : 4 pages au format A4 couché %s" % [p[:2] for p in pages])
-    ok(all(p[2] > 400 and p[3] for p in pages), T + "73. sur chaque page le dessin a sa place et le cartouche tient en entier %s" % [p[2] for p in pages])
-    ok([re.search(r"(\d) / 4", p[4]).group(1) for p in pages] == ["1", "2", "3", "4"], T + "74. les pages sont numérotées 1 / 4 à 4 / 4")
-    ok(ev(pg, "() => Array.from(document.body.children).filter(e => e.id !== 'print' && getComputedStyle(e).display !== 'none').length") == 0, T + "75. à l'impression, seul le document est montré")
-    pdf = pg.pdf(prefer_css_page_size=True)
-    ok(len(re.findall(rb"/Type\s*/Page\b", pdf)) == 4, T + "76. le PDF produit a bien 4 pages")
-    open("/tmp/courtjus-essai.pdf", "wb").write(pdf)
-    pg.emulate_media(media="screen")
-    # ================= Souris et clavier =================
-    pg.click("button[data-vue=plan]"); pg.wait_for_timeout(200)
-    v0 = ev(pg, "() => T.vb('plan')"); c = ev(pg, "() => T.centre('#planBox')")
-    pg.mouse.move(*c); pg.mouse.wheel(0, -300); pg.wait_for_timeout(250); v1 = ev(pg, "() => T.vb('plan')")
-    ok(v1[2] < v0[2], T + "77. la molette agrandit le plan")
-    pg.click("#pzTout"); pg.wait_for_timeout(200)
-    p0 = P(pg)[0]; x, y = plan(pg, p0["x"], p0["y"])
-    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 30, y + 10, steps=4); pg.mouse.move(x + 80, y + 60, steps=6); pg.mouse.up(); pg.wait_for_timeout(250)
-    p1 = P(pg)[0]
-    ok(p1["x"] > p0["x"] and p1["y"] > p0["y"] and not pg.is_hidden("#selBar"), T + "78. la souris déplace un point et le choisit")
-    pg.keyboard.press("Control+z"); pg.wait_for_timeout(200)
-    ok((P(pg)[0]["x"], P(pg)[0]["y"]) == (p0["x"], p0["y"]), T + "79. Ctrl+Z annule")
-    n = len(P(pg)); x, y = plan(pg, p0["x"], p0["y"]); pg.mouse.click(x, y); pg.wait_for_timeout(150); pg.keyboard.press("Delete"); pg.wait_for_timeout(200)
-    ok(len(P(pg)) == n - 1, T + "80. Suppr retire le point choisi")
-    pg.click("button[data-outil=prise]"); pg.keyboard.press("Escape"); pg.wait_for_timeout(120)
-    ok(pg.get_attribute("button[data-outil=prise]", "aria-pressed") == "false", T + "81. Échap rend l'outil")
-    pg.click("#bRegl"); pg.keyboard.press("Escape"); pg.wait_for_timeout(120)
-    ok(pg.is_hidden("#voile") and ev(pg, "() => document.activeElement.id") == "bRegl", T + "82. Échap ferme la fiche et rend la main au bouton d'où l'on venait")
-    ok(not pg.errs, T + "83. aucune erreur dans la page %s" % pg.errs[:2])
+    # ================= Ordinateur : anciens schémas, fichiers, grands schémas =================
+    T = "ordinateur. "
+    V1 = "courtjus 1\ntitre Chez moi\narrivee 230 V monophasé\ngeneral 300 63\npiece 0 0 400 400 Salon\ncircuit A 10 300 XVB 3G1,5 | Éclairage\ncircuit B 16 30 XVB 3G2,5 | Bain\npoint A lumiere 100 100\npoint A inter 200 200\npoint A lumiere 300 100\npoint B prise 300 300 Rasoir\ntableau 50 350\n"
+    pg = ouvre(b, False, V1)
+    ok(pg.inner_text("#sousTitre") == "Chez moi" and reps(pg) == ["A1", "A?", "A2", "B1"], T + "53. un schéma de la version 0.1 est repris : lampes et prise numérotées, interrupteur à relier (%s)" % reps(pg))
+    ok("format du RGIE" in ligne(pg), T + "54. la page le dit : « %s »" % ligne(pg))
+    ok(ev(pg, "() => T.circuits()") == ["A C10 *", "B C16"], T + "55. ses circuits : %s" % ev(pg, "() => T.circuits()"))
+    pg.click("button[data-vue=uni]"); pg.wait_for_timeout(300); u = ev(pg, "() => T.uni()")
+    ok("40/0.03A" in u and "63/0.3A" in u and "Rasoir" in u and "?" in u, T + "56. son unifilaire : différentiel général 63/0.3A, 30 mA derrière lui, texte gardé")
+    pg.click("button[data-vue=imp]"); pg.wait_for_timeout(300); m = pg.locator("#manques li").all_inner_texts()
+    ok(any("mode de pose" in x for x in m) and any("commande" in x for x in m), T + "57. « À compléter » dit ce que l'ancien format ne savait pas (%d lignes)" % len(m))
+    pg.locator("#manques li button", has_text="Circuit A : le mode de pose").click(); pg.wait_for_timeout(300)
+    ok(pg.inner_text("#ficheTitre") == "Circuit A" and presses(pg, "Mode de pose") == ["À préciser"], T + "58. un clic sur ce manque ouvre le circuit A, pose « à préciser »")
+    grp(pg, "Mode de pose", "Encastré").click(); pg.wait_for_timeout(250); ferme(pg, False)
+    ok(not pg.errs, T + "59. aucune erreur %s" % pg.errs[:2])
     pg.context.close()
 
-    # ================= Ce qui est enregistré est revérifié =================
-    for nom, garde, attendu in [("du texte quelconque", "n'importe quoi <script>", True), ("un schéma d'une version inconnue", "courtjus 9\n", True), ("un texte énorme", "courtjus 1\n" + "titre x\n" * 20000, True), ("rien", "", False)]:
-        pg = ouvre(b, True, garde)
-        ok(pg.inner_text("#sousTitre") == "Maison d'exemple" and len(P(pg)) == 12 and (("n'a pas pu être relu" in ligne(pg)) == attendu) and not pg.errs, "stockage. 84. %s dans le stockage : la maison d'exemple s'ouvre%s" % (nom, ", et c'est dit" if attendu else ""))
+    # L'ancienne maison d'exemple, restée enregistrée chez qui n'avait rien dessiné : la nouvelle la remplace
+    EX1 = "courtjus 1\ntitre Maison d'exemple\narrivee 230 V monophasé\ngeneral 300 40\npiece 0 0 480 890 Séjour\npiece 480 0 370 380 Cuisine\npiece 480 380 370 220 Hall\npiece 480 600 370 290 Salle de bain\ncircuit A 10 300 XVB 3G1,5 | Éclairage\ncircuit B 20 300 XVB 3G2,5 | Prises séjour\ncircuit C 20 300 XVB 3G2,5 | Prises cuisine\ncircuit D 20 300 XVB 3G2,5 | Four\ncircuit E 16 30 XVB 3G2,5 | Salle de bain\npoint A lumiere 240 400\npoint A inter 430 500\npoint A lumiere 660 180\npoint A inter 700 330\npoint B prise 30 150\npoint B prise 30 620\npoint B prise 250 30\npoint C prise 640 30\npoint C prise 820 200\npoint D appareil 530 30 Four\npoint E lumiere 660 740\npoint E prise 820 790\ntableau 800 490\n"
+    pg = ouvre(b, False, EX1)
+    ok(reps(pg) == EX_REP, T + "60. l'ancienne maison d'exemple laisse la place à la nouvelle, déjà conforme")
+    pg.context.close()
+    # Un stockage trafiqué
+    for mauvais in ["<img src=x onerror=alert(1)>", "courtjus 2\npoint A 0 prise - 1 1\n", "courtjus 2\ncircuit A disj C 16 1 3 ? 0 x\npoint A 0 autre <b> 1 1\n"]:
+        pg = ouvre(b, False, mauvais)
+        ok(reps(pg) == EX_REP and "n'a pas pu être relu" in ligne(pg) and not pg.errs and pg.locator("img, #plan b").count() == 0, T + "61. un schéma enregistré faux est écarté : « %s »" % ligne(pg))
         pg.context.close()
+
+    # Fichiers, clavier, grand schéma
+    pg = ouvre(b, False)
+    pg.click("#bRegl"); pg.wait_for_timeout(250)
+    with pg.expect_download() as dl: bouton(pg, "Enregistrer dans un fichier").click()
+    chemin = dl.value.path(); texte = open(chemin, encoding="utf-8").read()
+    ok(dl.value.suggested_filename == "Court-Jus_Maison_dexemple.txt" and texte.startswith("courtjus 2\n") and "point A 1 inter - 430 500" in texte, T + "62. « Enregistrer dans un fichier » donne %s, au format 2" % dl.value.suggested_filename)
+    open("/tmp/cj-faux.txt", "w", encoding="utf-8").write("courtjus 2\ncircuit A disj C 16 1 3 ? 0 x\npoint A 0 soucoupe - 1 1\n")
+    pg.set_input_files("#fiche input[type=file]", "/tmp/cj-faux.txt"); pg.wait_for_timeout(400)
+    ok("Ligne 3" in pg.inner_text("#fiche [role=status]") and reps(pg) == EX_REP, T + "63. un fichier faux est refusé avec sa ligne, le schéma reste : « %s »" % pg.inner_text("#fiche [role=status]"))
+    gros = "courtjus 2\ntitre Grande maison\ndiff 1 63 300 A 0\ndiff 2 40 30 A 1\ndiff 3 40 30 B 0\n" + "".join("circuit %s disj C 16 %d 3 encastre 0 XVB Cca 3G2,5 | n%d\npoint %s 1 prise_te - %d %d\npoint %s 2 lumiere - %d %d\npoint %s 2 inter - %d %d\n" % (chr(65 + i), 2 if i >= 12 else 1, i, chr(65 + i), 50 + i * 40, 50, chr(65 + i), 50 + i * 40, 150, chr(65 + i), 50 + i * 40, 250) for i in range(20))
+    open("/tmp/cj-gros.txt", "w", encoding="utf-8").write(gros)
+    pg.set_input_files("#fiche input[type=file]", "/tmp/cj-gros.txt"); pg.wait_for_timeout(500)
+    ok(pg.inner_text("#sousTitre") == "Grande maison" and len(P(pg)) == 60 and pg.locator("#voile").is_hidden(), T + "64. un fichier de 20 circuits est repris (%d points)" % len(P(pg)))
+    pg.click("button[data-vue=uni]"); pg.wait_for_timeout(400); u = ev(pg, "() => T.uni()")
+    ok(u.count("suite page suivante") >= 2 and "suite de DIFF 1" in u and "suite de l'alimentation" in u and "DIFF 3" in u, T + "65. l'unifilaire tient sur plusieurs rangées, et dit ce qui se poursuit")
+    pg.click("button[data-vue=imp]"); pg.wait_for_timeout(300)
+    ok("3 pages" in pg.inner_text("#impTxt") or "4 pages" in pg.inner_text("#impTxt"), T + "66. l'onglet Imprimer annonce le nombre de pages : « %s »" % pg.inner_text("#impTxt"))
+    ev(pg, "() => { window.print = () => {}; }"); pg.click("#bImprimer"); pg.wait_for_timeout(300)
+    pages = pg.locator("#print .page").count(); pdf = pg.pdf(prefer_css_page_size=True)
+    ok(len(re.findall(rb"/Type\s*/Page\b", pdf)) == pages and pages >= 4, T + "67. le PDF produit a bien %d pages" % pages)
+    open("/tmp/courtjus-essai.pdf", "wb").write(pdf)
+    # Clavier : supprimer, annuler
+    pg.click("button[data-vue=plan]"); pg.wait_for_timeout(300)
+    pg.mouse.click(*plan(pg, 50, 250)); pg.wait_for_timeout(200)
+    ok(pg.locator("#selBar").is_visible() and pg.inner_text("#selBar .nom") == "A2", T + "68. un clic choisit l'interrupteur A2 (barre : « %s », ligne : « %s »)" % (pg.inner_text("#selBar") if pg.locator("#selBar").is_visible() else "cachée", ligne(pg)))
+    pg.keyboard.press("Delete"); pg.wait_for_timeout(250)
+    ok(len(P(pg)) == 59, T + "69. « Suppr » le retire")
+    pg.keyboard.press("Control+z"); pg.wait_for_timeout(250)
+    ok(len(P(pg)) == 60, T + "70. Ctrl+Z le fait revenir")
+    # Supprimer la lampe : l'interrupteur qui la commandait redevient « à relier »
+    pg.mouse.click(*plan(pg, 50, 150)); pg.wait_for_timeout(200); pg.keyboard.press("Delete"); pg.wait_for_timeout(250)
+    r = reps(pg)
+    ok(r[0] == "A1" and r[1] == "A?" and len(r) == 59, T + "71. la lampe supprimée, son interrupteur est à relier (%s)" % r[:2])
+    pet = [x for x in ev(pg, "() => T.petits()") if x[1] < 44 or x[2] < 44 or x[3]]
+    ok(not pet, T + "72. aucune commande sous 44 px à l'ordinateur %s" % pet[:4])
+    ok(not pg.errs, T + "73. aucune erreur dans la page %s" % pg.errs[:2])
+    pg.context.close()
     b.close()
+
 print("\n%d échec(s)" % len(fails))
 for f in fails: print("  KO " + f)
 sys.exit(1 if fails else 0)

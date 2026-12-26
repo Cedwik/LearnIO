@@ -26,7 +26,7 @@ with sync_playwright() as pw:
         ok(pg.evaluate("() => !!navigator.serviceWorker.controller || navigator.serviceWorker.ready.then(() => true)"), T + "3. le gardien hors connexion de Learn I/O est en place")
         (lien.tap if tel else lien.click)()
         pg.wait_for_function("() => location.pathname.indexOf('/courtjus/') >= 0 && document.getElementById('sousTitre') && document.getElementById('sousTitre').textContent === \"Maison d'exemple\"")
-        ok(pg.inner_text("h1") == "Court-Jus" and pg.locator("#plan g[data-t=pt]").count() == 12, T + "4. le bouton ouvre Court-Jus, qui démarre sur sa maison d'exemple")
+        ok(pg.inner_text("h1") == "Court-Jus" and pg.locator("#plan g[data-t=pt]").count() == 13, T + "4. le bouton ouvre Court-Jus, qui démarre sur sa maison d'exemple")
         pg.wait_for_timeout(800)
         c = pg.evaluate(CACHE)
         ok(c["cj"] == 0 and "<title>Learn I/O" in c["index"], T + "5. rien de Court-Jus n'est gardé par Learn I/O, dont la page hors connexion reste la sienne (%d fichier de Court-Jus gardé, page gardée : %s)" % (c["cj"], c["index"][:60]))

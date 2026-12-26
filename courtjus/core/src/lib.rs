@@ -1,7 +1,8 @@
 //! Cœur de Court-Jus, compilé en WebAssembly. Le site lui donne le texte d'une installation ; le cœur le
-//! vérifie, donne les repères et dessine le schéma unifilaire. Aucune dépendance, aucun accès au réseau.
+//! vérifie, donne les repères, dessine le schéma unifilaire et dit ce qui manque au dossier. Aucune dépendance, aucun accès au réseau.
 
 pub mod doc;
+pub mod sym;
 pub mod uni;
 
 use doc::{Doc, EXEMPLE, MAX_TEXTE};
@@ -85,6 +86,26 @@ pub extern "C" fn donnees() {
 pub extern "C" fn unifilaire() {
     let h = hote();
     h.sortie = uni::dessin(&h.doc);
+}
+
+/// Le catalogue des symboles (voir `sym::catalogue`).
+#[no_mangle]
+pub extern "C" fn catalogue() {
+    hote().sortie = sym::catalogue();
+}
+
+/// Ce qui manque encore aux schémas pour porter tout ce que le RGIE demande (voir `Doc::controle`).
+#[no_mangle]
+pub extern "C" fn controle() {
+    let h = hote();
+    h.sortie = h.doc.controle();
+}
+
+/// La légende des symboles hors tableau (voir `Doc::legende`).
+#[no_mangle]
+pub extern "C" fn legende() {
+    let h = hote();
+    h.sortie = h.doc.legende();
 }
 
 /// Le texte de la maison d'exemple.
