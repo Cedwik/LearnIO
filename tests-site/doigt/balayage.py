@@ -36,6 +36,10 @@ def atelier_tags(t): atelier("LAD")(t); t.ev("(()=>{const b=[...document.querySe
 def atelier_nouveau(t): atelier("LAD")(t); t.ev("(()=>{const b=[...document.querySelectorAll('#atTree button, .at-tree button')].find(x=>x.textContent.includes('Ajouter un nouveau bloc')); b.click();})()"); t.pg.wait_for_timeout(400)
 def atelier_iface(t): atelier("LAD")(t); t.tap("#atIface summary")
 def agrandi(t): t.tap("#fsPanel")
+def prof_lecon(t): onglet("exo")(t); t.tap("#profList li button", 0)
+def prof_cours(t): prof_lecon(t); t.tap("#profStart"); t.tap("#profStart", wait=900)
+def prof_avis(t): prof_cours(t); t.tap("#profGo", wait=600)
+def prof_atelier(t): prof_cours(t); t.tap("#profCode", wait=900)
 def menu_piece(t):
     p=part_xy(t); t.appui_long(p[0],p[1])   # au doigt : appui long
 def arrivees(t): t.tap(".srcpanel summary")
@@ -58,7 +62,11 @@ CONTEXTES=[
  ("Onglet Variables", onglet("vars")),
  ("Onglet Table de forçage, deux lignes", forcage),
  ("Onglet Dépannage", onglet("fault")),
- ("Onglet Exercices", onglet("exo")),
+ ("Onglet Prof : les leçons et les exercices", onglet("exo")),
+ ("Prof, une leçon ouverte", prof_lecon),
+ ("Prof, leçon en cours", prof_cours),
+ ("Prof, leçon en cours, avec son avis", prof_avis),
+ ("Atelier pendant une leçon", prof_atelier),
  ("Exercice en cours", exercice),
  ("Onglet Câblage", onglet("wire")),
  ("Onglet Aide", onglet("help")),

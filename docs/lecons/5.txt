@@ -1,0 +1,59 @@
+titre: 5. Set et Reset : mémoriser un défaut
+--- notion
+Autre façon de mémoriser : deux bobines spéciales. S (Set) met la sortie à 1 et elle y reste, même quand le courant ne passe plus. R (Reset) la remet à 0.
+      CAPTEUR        DEFAUT
+  ────┤ ├────────────(S)────
+      ACQUIT         DEFAUT
+  ────┤ ├────────────(R)────
+En SCL :
+  IF CAPTEUR THEN DEFAUT := TRUE; END_IF;
+  IF ACQUIT THEN DEFAUT := FALSE; END_IF;
+Le réseau écrit en dernier a le dernier mot : si S et R sont vrais ensemble, c'est celui du bas qui gagne. Mettez donc le Reset en dessous quand l'effacement doit l'emporter.
+C'est pratique pour un défaut : il doit rester affiché, même si sa cause a disparu, jusqu'à ce que quelqu'un l'acquitte.
+--- a-faire
+Le prof a déjà écrit la marche et l'arrêt de M1 (réseau 1, comme à la leçon 4). Ajoutez ceci : dès qu'une caisse passe devant le capteur S1, le voyant rouge H_DEFAUT s'allume et reste allumé. Un appui sur BP_ACQ l'éteint.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+sens 4 3 opt S1
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_ACQ
+lamp rouge H_DEFAUT
+--- depart
+// Leçon 5 : Set et Reset. La marche et l'arrêt de M1 sont déjà écrits.
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+--- essai
+durée 8 s
+à 0,3 s : vérifier H_DEFAUT = 0 | Au départ, pas de défaut | H_DEFAUT est allumé dès le départ. Vérifiez que la bobine S est commandée par un contact S1 non inversé.
+à 1 s : forcer S1 = 1
+à 1,2 s : vérifier H_DEFAUT = 1 | Une caisse devant S1 allume H_DEFAUT | H_DEFAUT ne s'allume pas quand S1 voit une caisse. Il faut un réseau : contact S1, bobine S sur H_DEFAUT.
+à 1,3 s : relâcher S1
+à 3 s : vérifier H_DEFAUT = 1 | Le défaut reste affiché quand la caisse est passée | H_DEFAUT s'éteint dès que la caisse est passée : il n'est pas mémorisé. Utilisez une bobine S (Set), pas une bobine simple.
+à 4 s : appuie BP_ACQ pendant 0,3 s
+à 5 s : vérifier H_DEFAUT = 0 | BP_ACQ efface le défaut | H_DEFAUT ne s'éteint pas avec BP_ACQ. Ajoutez un réseau : contact BP_ACQ, bobine R sur H_DEFAUT.
+à 6 s : vérifier H_DEFAUT = 0 | Il reste effacé | H_DEFAUT se rallume tout seul après l'acquittement. Vérifiez que seul S1 commande la bobine S.
+--- indice
+Deux réseaux de plus, sous celui de M1 : un qui allume (S), un qui éteint (R).
+--- indice
+Réseau 2 : contact S1, bobine S sur H_DEFAUT. Réseau 3 : contact BP_ACQ, bobine R sur H_DEFAUT. En SCL : IF S1 THEN H_DEFAUT := TRUE; END_IF; puis IF BP_ACQ THEN H_DEFAUT := FALSE; END_IF;
+--- piege | Le défaut reste affiché quand la caisse est passée
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+H_DEFAUT := S1;
+--- piege | BP_ACQ efface le défaut
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+IF S1 THEN H_DEFAUT := TRUE; END_IF;
+--- piege | Une caisse devant S1 allume H_DEFAUT
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+IF BP_ACQ THEN H_DEFAUT := FALSE; END_IF;
+--- solution
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+IF S1 THEN H_DEFAUT := TRUE; END_IF;
+IF BP_ACQ THEN H_DEFAUT := FALSE; END_IF;

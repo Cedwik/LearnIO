@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.29.0"></script>
+<script src="theme.js?v=0.30.0"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -598,6 +598,30 @@ html[data-theme=atelier] .count span{color:#16181a;font-weight:500}
 .gr-pick .at-pg{font-size:11px}
 #grafSvg .gr-hit{cursor:pointer}
 button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);border-color:var(--red);text-decoration:line-through;font-weight:400}
+/* Le prof : liste des leçons, notion, consigne, verdict */
+.plist{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.plist button{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;border:0;border-radius:0;background:var(--row);text-align:left}
+.plist li:nth-child(even) button{background:var(--zebra)}
+.plist .pst{flex:none;width:22px;text-align:center;font-weight:700;color:var(--mut)}
+.plist li.done .pst{color:var(--green)}
+.plist li.next button{box-shadow:inset 4px 0 0 var(--amber)}
+.plist .pnx{margin-left:auto;flex:none;font-size:12px;font-weight:700;color:var(--amber)}
+.pnotion p{margin:0 0 8px}
+.pnotion pre{margin:0 0 8px;padding:8px 10px;border-radius:8px;background:var(--deep);overflow-x:auto;font-size:13px;line-height:1.3}
+.ptask{margin:0;padding:10px 12px;border-left:4px solid var(--amber);background:var(--bg);border-radius:0 10px 10px 0;font-weight:600}
+.goals li.miss{border-color:var(--red)}
+.goals li.miss::before{content:"✗";color:var(--red)}
+.pverdict{margin:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;gap:6px}
+.pverdict.err{border-color:var(--red)}
+.pverdict.win{border-color:var(--green)}
+.pverdict b{font-size:15px}
+.pverdict .sub{margin:0}
+.at-prof{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--sel)}
+.at-prof[hidden]{display:none}
+.at-prof-t{flex:1 1 320px;padding:4px 2px;font-size:13px;line-height:1.35}
+@media (max-width:760px){.at-prof-t{flex-basis:100%}}
+.at-prof-t.err{color:var(--warntxt)}
+.at-prof-t.win,.at-prof-t.ok{color:var(--oktxt);font-weight:700}
 /* Aucun bouton mort : « Voir le programme » seul dans son groupe (l'ancien éditeur ladder est remplacé par l'atelier) ne s'affiche pas */
 .seg:has(> #ladMod[hidden]){display:none}
 /* Au doigt : aucune cible sous 44 px (à la souris, la densité du bureau est gardée) */
@@ -757,7 +781,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <button data-tab="prog" aria-pressed="true">Programme</button>
 <button data-tab="lad" aria-pressed="false">Ladder</button>
 <button data-tab="graf" aria-pressed="false">Grafcet</button>
-<button data-tab="exo" aria-pressed="false">Exercices</button>
+<button data-tab="exo" aria-pressed="false">Prof</button>
 <button data-tab="vars" aria-pressed="false">Variables</button>
 <button data-tab="watch" aria-pressed="false">Table de forçage</button>
 <button data-tab="wire" aria-pressed="false">Câblage</button>
@@ -818,6 +842,32 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 </div>
 
 <div class="card" id="tab-exo" hidden>
+<section id="profBox" class="stack" aria-label="Le cours du prof">
+<h2>Le cours du prof</h2>
+<p class="sub" id="profNone" hidden>Les leçons n'ont pas pu être chargées.</p>
+<div id="profHome" class="stack">
+<p class="sub">Le prof explique une notion, vous laisse la faire dans l'usine, puis essaie votre programme et vous dit ce qui ne va pas, et pourquoi. Tout se passe ici, sans internet.</p>
+<div class="row"><span class="sub">Je programme en</span><div class="seg" id="profLang" role="group" aria-label="Langage du cours"></div></div>
+<p class="sub" id="profProg" role="status"></p>
+<ol id="profList" class="plist"></ol>
+</div>
+<div id="profLesson" class="stack" hidden>
+<div class="row"><button id="profBack" aria-label="Revenir à la liste des leçons">‹ Les leçons</button><b id="profTitle"></b></div>
+<div id="profNotion" class="pnotion"></div>
+<p id="profTask" class="ptask"></p>
+<p id="profErr" class="err" role="status" hidden></p>
+<div class="row" id="profStartRow"><button class="primary" id="profStart">Commencer la leçon</button></div>
+<div id="profPlay" class="stack" hidden>
+<div class="row"><button class="primary" id="profGo">Montrer au prof</button><button id="profCode">⌨ Programmer</button></div>
+<div id="profMsg" role="status"></div>
+<h3>Ce que le prof vérifie</h3>
+<ul id="profChecks" class="goals"></ul>
+<div id="profHints" class="stack"></div>
+<div class="row"><button id="profHint">Un indice</button><button id="profSol">Voir la solution</button><button id="profRedo">Recommencer</button><button id="profQuit">Quitter la leçon</button></div>
+</div>
+</div>
+</section>
+<h2>Exercices libres</h2>
 <p class="sub" id="exoNone" hidden>Les exercices n'ont pas pu être chargés.</p>
 <div id="exoPick" class="stack">
 <label for="exoSel" class="sub">Exercice</label>
@@ -830,7 +880,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <p id="exoMsg" role="status"></p>
 <div id="exoHints" class="stack"></div>
 <div class="row"><button id="exoHint">Un indice</button><button id="exoSol">Voir la solution</button><button id="exoQuit">Quitter l'exercice</button></div>
-<p class="sub">Écrivez votre programme dans l'onglet Programme (ou en Ladder, ou en Grafcet), chargez-le, puis faites tourner l'usine. Les objectifs se cochent tout seuls.</p>
+<p class="sub">Écrivez votre programme dans l'atelier (« ⌨ Programmer »), l'onglet Programme ou l'onglet Grafcet, chargez-le, puis faites tourner l'usine. Les objectifs se cochent tout seuls.</p>
 </div>
 </div>
 </div>
@@ -1007,9 +1057,11 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <li>Une <b>cellule</b> se règle sur trois hauteurs. Basse : elle voit toutes les caisses. Moyenne : les moyennes et les grandes. Haute : les grandes seulement.</li>
 <li>On peut monter jusqu'à trois cellules au même endroit, une par hauteur : reposez un capteur là où il y en a déjà un. Avec l'outil Sélection, touchez plusieurs fois l'endroit pour passer de l'une à l'autre.</li>
 </ul>
-<h3>Exercices et câblage</h3>
+<h3>Le prof, les exercices et le câblage</h3>
 <ul>
-<li>Onglet <b>Exercices</b> : sept exercices, du plus simple à la citerne. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
+<li>Onglet <b>Prof</b>, le cours : neuf leçons, de la première bobine au cycle complet (ET, OU, NON, mémoire, Set et Reset, temporisation, compteur, front, séquence). Chaque leçon explique une notion, installe une petite usine et vous laisse faire, en LAD, en LOG ou en SCL.</li>
+<li>Le prof essaie votre programme dès que vous le chargez (ou avec « Montrer au prof »), sur une usine à part : il coche ce qui marche et explique la première chose qui ne va pas, et pourquoi. Il donne des indices, et sa solution si vous la demandez (elle ne valide pas la leçon : refaites-la). Dans l'atelier, un bandeau porte sa consigne et son avis. Aucune IA, rien n'est envoyé : tout marche hors connexion.</li>
+<li>Plus bas dans l'onglet, les <b>exercices libres</b> : dix exercices, du plus simple au tri par couleur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
 <li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
 </ul>
 <h3>Atelier de programmation (façon TIA Portal)</h3>
@@ -1085,6 +1137,7 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <button id="atUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler">↶</button><button id="atRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">↷</button>
 <button id="atClose" class="at-close" aria-label="Retour à l'usine">✕<span class="lg"> Retour à l'usine</span></button>
 </div>
+<div class="at-prof" id="atProf" hidden><span id="atProfTxt" class="at-prof-t" role="status"></span><button id="atProfGo" class="primary">Montrer au prof</button><button id="atProfHint">Indice</button><button id="atProfNext" hidden>Leçon suivante</button></div>
 <div class="at-main">
 <nav class="at-tree" id="atTree" aria-label="Projet"></nav>
 <section class="at-ed" aria-label="Bloc ouvert"><div id="atHead"></div><div id="atIface"></div><div id="atProps" class="at-props" hidden></div><div id="atBody" class="at-body"></div></section>
@@ -1093,6 +1146,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.29.0"></script>
+<script src="app.js?v=0.30.0"></script>
 </body>
 </html>

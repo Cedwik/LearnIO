@@ -201,6 +201,7 @@
     atInfo(ok ? 'Chargé dans l\'automate. ' + msg : msg, ok ? 'ok' : 'err', ok ? null : atErrWhere(msg));
     if (ok) store.set(K_DRAFT, '');
     atStatus();
+    if (ok && lecon) profCheck(true); // en leçon : le prof essaie le programme qui vient d'être chargé
   }
 
   // ---------- Renommages ----------

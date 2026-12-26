@@ -22,6 +22,7 @@
   function openCreation(c) {
     const before = snapAll(toText(scene));
     if (exo) quitExo('Une création a été ouverte : exercice arrêté.');
+    if (lecon) quitLecon('Une création a été ouverte : la leçon est arrêtée.');
     src.value = c.programme; lad = c.ladder; graf = c.grafcet; grafReset();
     const e = setScene(c.scene);
     if (e) {

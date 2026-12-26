@@ -56,6 +56,7 @@
   twoStep($('exoStart'), 'Commencer cet exercice', 'Confirmer : remplacer la scène et le programme', () => {
     const x = EXOS[parseInt(exoSel.value, 10) || 0];
     if (!x) return;
+    if (lecon) quitLecon('');
     exo = null;
     const e = replaceScene(x.scene);
     if (e) { $('exoMsg').textContent = e; $('exoMsg').className = 'err'; return; }
@@ -137,7 +138,7 @@
   $('bRun').addEventListener('click', () => { wantRun = true; if (mode === 'sim' && progOk) X.set_run(1); });
   $('bStop').addEventListener('click', () => { wantRun = false; X.set_run(0); });
   $('bReset').addEventListener('click', () => { X.reset(); });
-  $('bLoad').addEventListener('click', () => { const [ok] = compile(true); if (!ok) $('loadMsg').textContent += " L'automate est arrêté en attendant la correction."; });
+  $('bLoad').addEventListener('click', () => { const [ok] = compile(true); if (!ok) $('loadMsg').textContent += " L'automate est arrêté en attendant la correction."; else if (lecon) profCheck(true); });
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-pressed', o === b));
     curTab = b.dataset.tab;

@@ -1,0 +1,68 @@
+titre: 9. La séquence : un cycle en plusieurs étapes
+--- notion
+Beaucoup de machines font les choses dans l'ordre : avancer, attendre d'être arrivé, revenir. On découpe alors le travail en étapes. Une seule étape est active à la fois ; on passe à la suivante quand une condition (la transition) devient vraie.
+  étape 0 : attendre      ── BP_DEPART ──▶  étape 1
+  étape 1 : sortir        ── arrivé au bout ──▶  étape 2
+  étape 2 : rentrer       ── revenu ──▶  étape 0
+C'est exactement ce que dessine un GRAFCET. L'onglet Grafcet écrit le programme pour vous : des étapes, leurs sorties, et des transitions.
+En LAD ou en SCL, chaque étape est une mémoire (un S pour y entrer, un R pour en sortir), et les sorties recopient les étapes.
+Un vérin a deux capteurs : V1_RENTRE (il est rentré) et V1_SORTI (il est au bout). On ne suppose jamais qu'il est arrivé : on attend son capteur.
+--- a-faire
+Un appui sur BP_DEPART lance un cycle : le vérin V1 sort ; arrivé au bout (V1_SORTI), il rentre ; le cycle est fini quand il est rentré (V1_RENTRE). Le voyant H_CYCLE est allumé pendant tout le cycle. Vous pouvez le faire dans l'onglet Grafcet, en LAD ou en SCL.
+--- scene
+learnio-scene 1
+grid 12 8
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+push 5 2 S V1
+bin 5 4
+btn vert BP_DEPART
+lamp jaune H_CYCLE
+--- depart
+// Leçon 9 : la séquence.
+// Entrées : BP_DEPART, V1_RENTRE, V1_SORTI. Sorties : V1 (vérin), H_CYCLE (voyant).
+--- essai
+durée 14 s
+à 0,5 s : vérifier V1 = 0 | Au repos, le vérin ne sort pas | V1 sort sans qu'on ait appuyé sur BP_DEPART. La sortie V1 ne doit être à 1 que pendant l'étape « sortir ».
+à 0,5 s : vérifier H_CYCLE = 0 | Au repos, H_CYCLE est éteint | H_CYCLE est allumé au repos. Il ne doit l'être que pendant les étapes « sortir » et « rentrer ».
+à 1 s : appuie BP_DEPART pendant 0,3 s
+à 1,2 s : vérifier V1 = 1 | BP_DEPART fait sortir le vérin | V1 ne sort pas quand on appuie sur BP_DEPART. La transition de l'étape d'attente vers l'étape « sortir » doit être BP_DEPART, et V1 doit être à 1 dans cette étape.
+à 1,2 s : vérifier H_CYCLE = 1 | H_CYCLE s'allume pendant le cycle | H_CYCLE reste éteint pendant le cycle. Mettez-le à 1 dans les étapes « sortir » et « rentrer ».
+attendre V1_SORTI = 1 avant 5 s | Le vérin va jusqu'au bout | Le vérin n'arrive pas au bout : V1 retombe trop tôt. Il doit rester à 1 après avoir lâché le bouton, jusqu'au capteur V1_SORTI. C'est l'étape qui le mémorise.
+à 6 s : vérifier V1 = 0 | Arrivé au bout, il rentre | V1 reste à 1 une fois au bout. La transition de l'étape « sortir » vers l'étape « rentrer » doit être V1_SORTI.
+à 9 s : vérifier V1_RENTRE = 1 | Le vérin est revenu | Le vérin n'est pas rentré. Dans l'étape « rentrer », V1 doit être à 0.
+à 9 s : vérifier H_CYCLE = 0 | Le cycle est fini : H_CYCLE s'éteint | H_CYCLE reste allumé après le retour du vérin. L'étape « rentrer » doit se terminer avec V1_RENTRE.
+à 10 s : appuie BP_DEPART pendant 0,3 s
+à 10,2 s : vérifier V1 = 1 | Un nouvel appui lance un nouveau cycle | Le deuxième cycle ne démarre pas. Après « rentrer », il faut revenir à l'étape d'attente.
+--- indice
+Le plus simple : l'onglet Grafcet, avec trois étapes. E0 attend, E1 sort le vérin, E2 le laisse rentrer.
+--- indice
+E0 vers E1 : BP_DEPART. E1 (sorties V1 et H_CYCLE) vers E2 : V1_SORTI. E2 (sortie H_CYCLE) vers E0 : V1_RENTRE. Puis « Appliquer au programme ».
+--- indice
+En LAD : deux mémoires SORT et RENTRE. S sur SORT avec BP_DEPART ; S sur RENTRE et R sur SORT avec V1_SORTI ; R sur RENTRE avec V1_RENTRE ; puis V1 recopie SORT, et H_CYCLE est à 1 si SORT ou RENTRE.
+--- piege | Le vérin va jusqu'au bout
+V1 := BP_DEPART;
+H_CYCLE := BP_DEPART;
+--- piege | Arrivé au bout, il rentre
+IF BP_DEPART THEN V1 := TRUE; END_IF;
+H_CYCLE := V1;
+--- piege | Le cycle est fini : H_CYCLE s'éteint
+VAR
+  SORT : BOOL;
+END_VAR
+IF BP_DEPART THEN SORT := TRUE; END_IF;
+IF V1_SORTI THEN SORT := FALSE; END_IF;
+V1 := SORT;
+IF BP_DEPART THEN H_CYCLE := TRUE; END_IF;
+--- solution
+VAR
+  SORT : BOOL;
+  RENTRE : BOOL;
+END_VAR
+IF BP_DEPART AND V1_RENTRE AND NOT RENTRE THEN SORT := TRUE; END_IF;
+IF V1_SORTI AND SORT THEN RENTRE := TRUE; END_IF;
+IF V1_SORTI THEN SORT := FALSE; END_IF;
+IF V1_RENTRE AND NOT SORT THEN RENTRE := FALSE; END_IF;
+V1 := SORT;
+H_CYCLE := SORT OR RENTRE;

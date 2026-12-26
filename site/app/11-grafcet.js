@@ -455,7 +455,7 @@
     const r = grafToScl(), m = $('grafMsg');
     if (r.err) { m.textContent = r.err; m.className = 'err'; return; }
     grafApplied = r.text; // ce texte est le nôtre, accepté ou non par le cœur : le remplacer ensuite ne fait rien perdre
-    if (applyGenerated(r.text, m, 'GRAFCET')) { grafGen = r; X.reset(); if (mode === 'sim' && wantRun) X.set_run(1); }
+    if (applyGenerated(r.text, m, 'GRAFCET')) { grafGen = r; X.reset(); if (mode === 'sim' && wantRun) X.set_run(1); if (lecon) profCheck(true); }
     grafKey = '';
   });
   try { lad = cleanLad(JSON.parse(store.get(K_LAD) || 'null')); } catch (e) { lad = { rungs: [] }; }

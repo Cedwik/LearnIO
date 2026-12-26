@@ -6,7 +6,8 @@
   await Promise.all([].concat(
     ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
     ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt')),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => grab('lecons/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -179,6 +180,7 @@
   // ---------- Synchronisation avec le cœur ----------
   let mode = 'sim', wantRun = true, progOk = false, sel = -1;
   let exo = null; // exercice en cours : { x, hints, won }
+  let lecon = null; // leçon du prof en cours (voir 26-prof.js) : { x, hints, res, verdict, sol, scene, miss }
   let loadedSrc = '', paused = false, speed = 1, fault = null, fFound = 0, fTotal = 0, fTries = 0;
   const src = $('src');
   function compile(announce) {

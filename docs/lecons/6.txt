@@ -1,0 +1,85 @@
+titre: 6. La temporisation : attendre avant d'agir
+--- notion
+Une temporisation TON (retard à l'enclenchement) attend un temps donné avant de laisser passer. Tant que son entrée IN est à 1, elle compte. Quand le temps PT est écoulé, sa sortie Q passe à 1. Si IN retombe, elle repart de zéro.
+               ┌─────────┐
+     DEPART    │   TON   │      MOTEUR
+  ────┤ ├──────┤IN      Q├───────( )────
+        T#2S ──┤PT       │
+               └─────────┘
+En SCL, la temporisation est une variable de type TON, qu'on appelle puis dont on lit la sortie :
+  T1(IN := DEPART, PT := T#2S);
+  MOTEUR := T1.Q;
+Exemple vrai : le préavis de démarrage. Un voyant prévient avant que la machine ne démarre.
+--- a-faire
+Le prof a déjà écrit la mémoire MARCHE (réseau 1). Ajoutez : le voyant H_PREAVIS est allumé dès que MARCHE est à 1, et le convoyeur M1 ne démarre que 2 secondes plus tard. BP_ARRET arrête tout.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp jaune H_PREAVIS
+--- depart
+// Leçon 6 : la temporisation. La mémoire MARCHE est déjà écrite.
+VAR
+  MARCHE : BOOL;
+END_VAR
+MARCHE := (BP_MARCHE OR MARCHE) AND NOT BP_ARRET;
+--- essai
+durée 9 s
+à 0,3 s : vérifier M1 = 0 | Au repos, M1 est arrêté | M1 tourne sans qu'on ait appuyé sur BP_MARCHE. M1 doit venir de la sortie Q de la temporisation.
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 1 s : vérifier H_PREAVIS = 1 | Le préavis s'allume tout de suite | H_PREAVIS ne s'allume pas à la mise en marche. Ajoutez un réseau : contact MARCHE, bobine H_PREAVIS.
+à 1,5 s : vérifier M1 = 0 | M1 attend encore (moins de 2 secondes) | M1 démarre trop tôt. Il doit passer par une temporisation TON : entrée IN sur MARCHE, PT à T#2S, et la bobine M1 sur la sortie Q.
+à 3,2 s : vérifier M1 = 1 | M1 démarre 2 secondes après l'appui | M1 n'a pas démarré 2 secondes après l'appui. Vérifiez la durée PT (T#2S) et que l'entrée IN de la temporisation est bien MARCHE, qui reste à 1.
+à 5 s : appuie BP_ARRET pendant 0,3 s
+à 5,5 s : vérifier M1 = 0 | BP_ARRET arrête M1 | M1 continue après l'arrêt. L'entrée IN de la temporisation doit être MARCHE : quand MARCHE retombe, Q retombe aussi.
+à 5,5 s : vérifier H_PREAVIS = 0 | Le préavis s'éteint | H_PREAVIS reste allumé après l'arrêt. Sa bobine doit seulement suivre MARCHE.
+à 6 s : appuie BP_MARCHE pendant 0,3 s
+à 7 s : vérifier M1 = 0 | Au redémarrage, M1 attend de nouveau | Au deuxième démarrage, M1 repart sans attendre. La temporisation doit repartir de zéro : son entrée IN doit retomber à l'arrêt.
+à 8,6 s : vérifier M1 = 1 | Puis M1 redémarre | M1 ne redémarre pas la deuxième fois. Vérifiez que rien ne bloque la temporisation après un arrêt.
+--- indice
+Deux réseaux de plus : un pour le voyant, un avec la boîte TON (palette des instructions, « TON »).
+--- indice
+Réseau 2 : contact MARCHE, bobine H_PREAVIS. Réseau 3 : contact MARCHE, boîte TON avec PT = T#2S, bobine M1 sur sa sortie.
+--- indice
+En SCL : déclarez T1 : TON; puis H_PREAVIS := MARCHE; T1(IN := MARCHE, PT := T#2S); M1 := T1.Q;
+--- piege | M1 attend encore (moins de 2 secondes)
+VAR
+  MARCHE : BOOL;
+END_VAR
+MARCHE := (BP_MARCHE OR MARCHE) AND NOT BP_ARRET;
+H_PREAVIS := MARCHE;
+M1 := MARCHE;
+--- piege | M1 démarre 2 secondes après l'appui
+VAR
+  MARCHE : BOOL;
+  T1 : TON;
+END_VAR
+MARCHE := (BP_MARCHE OR MARCHE) AND NOT BP_ARRET;
+H_PREAVIS := MARCHE;
+T1(IN := BP_MARCHE, PT := T#2S);
+M1 := T1.Q;
+--- piege | Le préavis s'allume tout de suite
+VAR
+  MARCHE : BOOL;
+  T1 : TON;
+END_VAR
+MARCHE := (BP_MARCHE OR MARCHE) AND NOT BP_ARRET;
+T1(IN := MARCHE, PT := T#2S);
+M1 := T1.Q;
+--- solution
+VAR
+  MARCHE : BOOL;
+  T1 : TON;
+END_VAR
+MARCHE := (BP_MARCHE OR MARCHE) AND NOT BP_ARRET;
+H_PREAVIS := MARCHE;
+T1(IN := MARCHE, PT := T#2S);
+M1 := T1.Q;

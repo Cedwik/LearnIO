@@ -1,0 +1,63 @@
+titre: 4. La mémoire : marche et arrêt
+--- notion
+Un bouton-poussoir revient tout seul. Pour que le moteur continue quand on le lâche, le programme doit s'en souvenir.
+La façon classique s'appelle l'auto-maintien : la sortie se tient elle-même, par un contact à son propre nom placé en parallèle du bouton marche. Un contact inversé du bouton arrêt, en série, coupe tout.
+     BP_MARCHE    BP_ARRET      M1
+  ──┬──┤ ├──┬──────┤/├─────────( )────
+    │   M1  │
+    └──┤ ├──┘
+En SCL :
+  M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+L'arrêt est en série : s'il est appuyé, rien ne passe, même si marche l'est aussi. On dit que l'arrêt est prioritaire. C'est la règle sur une machine.
+--- a-faire
+Un appui bref sur BP_MARCHE démarre M1, qui continue tout seul. Un appui sur BP_ARRET l'arrête. Si les deux sont appuyés, l'arrêt gagne. Le voyant H1 est allumé quand M1 tourne.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp vert H1
+--- depart
+// Leçon 4 : la mémoire (auto-maintien).
+// Entrées : BP_MARCHE, BP_ARRET. Sorties : M1 (convoyeur), H1 (voyant).
+--- essai
+durée 9 s
+à 0,3 s : vérifier M1 = 0 | Au repos, M1 est arrêté | M1 tourne sans qu'on ait appuyé sur BP_MARCHE. Vérifiez que le contact BP_ARRET est bien inversé, et que BP_MARCHE ne l'est pas.
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 0,7 s : vérifier M1 = 1 | Un appui sur BP_MARCHE démarre M1 | M1 ne démarre pas quand on appuie sur BP_MARCHE. Il faut un contact BP_MARCHE qui mène à la bobine M1.
+à 2 s : vérifier M1 = 1 | M1 continue après avoir lâché le bouton | M1 retombe quand on lâche BP_MARCHE : il manque la mémoire. Ajoutez un contact M1 en parallèle de BP_MARCHE (l'auto-maintien).
+à 2 s : vérifier H1 = 1 | H1 est allumé quand M1 tourne | H1 reste éteint quand M1 tourne. Ajoutez un réseau : contact M1, bobine H1.
+à 3 s : appuie BP_ARRET pendant 0,3 s
+à 4 s : vérifier M1 = 0 | BP_ARRET arrête M1 | M1 ne s'arrête pas avec BP_ARRET. Mettez un contact inversé BP_ARRET en série, juste avant la bobine M1.
+à 4 s : vérifier H1 = 0 | H1 s'éteint à l'arrêt | H1 reste allumé alors que M1 est arrêté. Sa bobine doit suivre M1.
+à 5 s : appuie BP_ARRET pendant 2 s
+à 5,5 s : appuie BP_MARCHE pendant 0,5 s
+à 5,8 s : vérifier M1 = 0 | Marche et arrêt ensemble : l'arrêt gagne | M1 démarre alors que BP_ARRET est appuyé. Le contact inversé BP_ARRET doit être en série avec tout le reste (après la branche en parallèle), pas seulement avec BP_MARCHE.
+à 8 s : vérifier M1 = 0 | M1 reste arrêté ensuite | M1 repart tout seul quand on lâche BP_ARRET. La mémoire doit être coupée par l'arrêt.
+--- indice
+Commencez par contact BP_MARCHE, contact inversé BP_ARRET, bobine M1. Essayez : M1 retombe quand on lâche. Que manque-t-il ?
+--- indice
+Ajoutez une branche en parallèle de BP_MARCHE, avec un contact M1. Puis un second réseau : contact M1, bobine H1.
+--- indice
+En SCL : M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET; puis H1 := M1;
+--- piege | M1 continue après avoir lâché le bouton
+M1 := BP_MARCHE AND NOT BP_ARRET;
+H1 := M1;
+--- piege | BP_ARRET arrête M1
+M1 := BP_MARCHE OR M1;
+H1 := M1;
+--- piege | Marche et arrêt ensemble : l'arrêt gagne
+M1 := BP_MARCHE OR (M1 AND NOT BP_ARRET);
+H1 := M1;
+--- piege | H1 est allumé quand M1 tourne
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+--- solution
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+H1 := M1;

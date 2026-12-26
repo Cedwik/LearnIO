@@ -1,0 +1,58 @@
+titre: 3. OU et NON
+--- notion
+Le OU (OR) : la sortie s'active si une condition ou l'autre est vraie. En LAD, les contacts sont l'un sous l'autre, en parallèle : le courant a deux chemins.
+      A                SORTIE
+  ──┬─┤ ├─┬────────────( )────
+    │  B  │
+    └─┤ ├─┘
+En LOG, c'est une porte >=1. En SCL :
+  SORTIE := A OR B;
+Le NON (NOT) inverse : un contact inversé est fermé quand l'entrée vaut 0.
+      A         SORTIE
+  ────┤/├───────( )────
+En SCL :
+  SORTIE := NOT A;
+--- a-faire
+Le convoyeur M1 tourne si l'on appuie sur BP_POSTE1 ou sur BP_POSTE2. Le voyant rouge H_ARRET est allumé quand M1 ne tourne pas.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_POSTE1
+btn vert BP_POSTE2
+lamp rouge H_ARRET
+--- depart
+// Leçon 3 : OU et NON.
+// Entrées : BP_POSTE1, BP_POSTE2. Sorties : M1 (convoyeur), H_ARRET (voyant rouge).
+--- essai
+durée 6 s
+à 0,3 s : vérifier M1 = 0 | Au repos, M1 est arrêté | M1 tourne alors que personne n'appuie. Les contacts BP_POSTE1 et BP_POSTE2 ne doivent pas être inversés.
+à 0,3 s : vérifier H_ARRET = 1 | Au repos, le voyant H_ARRET est allumé | H_ARRET est éteint alors que M1 ne tourne pas. Il faut un contact inversé de M1 devant la bobine H_ARRET. En SCL : H_ARRET := NOT M1;
+à 0,5 s : appuie BP_POSTE1 pendant 1 s
+à 1 s : vérifier M1 = 1 | Le poste 1 fait tourner M1 | M1 ne démarre pas avec BP_POSTE1. Les deux contacts sont peut-être en série : ils doivent être en parallèle (OU), l'un sous l'autre.
+à 1 s : vérifier H_ARRET = 0 | Le voyant s'éteint quand M1 tourne | H_ARRET reste allumé quand M1 tourne. Le contact de M1 devant la bobine H_ARRET doit être inversé.
+à 2,5 s : appuie BP_POSTE2 pendant 1 s
+à 3 s : vérifier M1 = 1 | Le poste 2 fait tourner M1 aussi | M1 ne démarre pas avec BP_POSTE2. Ajoutez un contact BP_POSTE2 en parallèle de BP_POSTE1.
+à 4,5 s : vérifier M1 = 0 | Boutons lâchés : M1 s'arrête | M1 continue après avoir lâché les boutons. Une bobine simple suffit : pas de mémoire ici.
+--- indice
+Deux réseaux : un pour M1 (avec une branche en parallèle), un pour H_ARRET (avec un contact inversé).
+--- indice
+Réseau 1 : contact BP_POSTE1, et en parallèle contact BP_POSTE2, puis bobine M1. Réseau 2 : contact inversé M1, bobine H_ARRET. En SCL : M1 := BP_POSTE1 OR BP_POSTE2; puis H_ARRET := NOT M1;
+--- piege | Le poste 1 fait tourner M1
+M1 := BP_POSTE1 AND BP_POSTE2;
+H_ARRET := NOT M1;
+--- piege | Au repos, le voyant H_ARRET est allumé
+M1 := BP_POSTE1 OR BP_POSTE2;
+H_ARRET := M1;
+--- piege | Le poste 2 fait tourner M1 aussi
+M1 := BP_POSTE1;
+H_ARRET := NOT M1;
+--- solution
+M1 := BP_POSTE1 OR BP_POSTE2;
+H_ARRET := NOT M1;

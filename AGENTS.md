@@ -69,6 +69,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `docs/textures/` | Textures de la vue 3D, reprises d'Open Industry Project (MIT) : voir `THIRD_PARTY_NOTICES.md` |
 | `docs/learnio_core.wasm` | Le cœur compilé (ne pas modifier à la main) |
 | `docs/modeles/`, `docs/exemples/`, `docs/exercices/` | Scènes, programmes et exercices en texte ; plusieurs sont lus par les tests Rust |
+| `docs/lecons/N.txt` | Le cours du prof (`site/app/26-prof.js`) : notion, consigne, scène, programme de départ, essai, indices, pièges, solution. L'essai est un scénario du cœur (`core/src/scenario.rs`) ; chaque vérification s'écrit `règle \| libellé \| explication donnée si elle échoue`. `core/tests/lecons.rs` exige que la solution réussisse et que chaque piège (programme faux courant) bute sur la vérification annoncée : toute leçon ajoutée ou retouchée doit le passer (monter `NB` et la liste lue par le site) |
 | `DESIGN.md` | Les trois thèmes (Pupitre, Folio, Atelier) : matières, couleurs, polices, interdits. À lire avant de toucher à l'apparence |
 | `docs/theme.js` | Met le thème choisi avant le premier affichage (fichier à part : aucun script n'est accepté dans le HTML) |
 | `docs/cadrage.md` | Document de cadrage et feuille de route : **à mettre à jour à chaque version** |

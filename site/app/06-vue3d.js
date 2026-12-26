@@ -446,6 +446,7 @@
   const disarmModel = twoStep($('loadModel'), 'Charger', 'Confirmer le remplacement', () => {
     const m = MODELS.find((x) => x[0] === mSel.value) || MODELS[0];
     if (exo) quitExo('Un modèle a été chargé : exercice arrêté.');
+    if (lecon) quitLecon('Un modèle a été chargé : la leçon est arrêtée.');
     src.value = progFile(m[3]);
     const e = replaceScene(sceneFile(m[2]));
     if (mode === 'sim') { X.reset(); if (progOk && wantRun) X.set_run(1); }

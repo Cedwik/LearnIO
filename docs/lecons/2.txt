@@ -1,0 +1,49 @@
+titre: 2. ET : deux conditions à la fois
+--- notion
+Souvent, une sortie ne doit s'activer que si plusieurs conditions sont vraies en même temps. C'est le ET (AND).
+En LAD, on met les contacts à la suite, en série : le courant ne passe que si tous sont fermés.
+      A         B        SORTIE
+  ────┤ ├───────┤ ├───────( )────
+En logigramme (LOG), c'est une porte &. En SCL :
+  SORTIE := A AND B;
+Un exemple vrai : la commande à deux mains d'une presse. Il faut les deux mains sur les boutons, donc aucune main sous la presse.
+--- a-faire
+Le vérin V1 (la presse) ne sort que si BP_GAUCHE et BP_DROITE sont appuyés ensemble. Un seul bouton ne doit rien faire.
+--- scene
+learnio-scene 1
+grid 12 8
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+push 5 2 S V1
+bin 5 4
+btn vert BP_GAUCHE
+btn vert BP_DROITE
+--- depart
+// Leçon 2 : ET.
+// Entrées : BP_GAUCHE, BP_DROITE. Sortie : V1 (vérin).
+--- essai
+durée 7 s
+à 0,3 s : vérifier V1 = 0 | Au repos, le vérin ne sort pas | V1 sort alors que personne n'appuie. Les contacts devant la bobine V1 ne doivent pas être inversés.
+à 0,5 s : appuie BP_GAUCHE pendant 1 s
+à 1 s : vérifier V1 = 0 | Le bouton gauche seul ne suffit pas | V1 sort avec le seul bouton gauche. Il faut les deux contacts en série (ET), l'un derrière l'autre : pas en parallèle, et aucun des deux inversé.
+à 2 s : appuie BP_DROITE pendant 1 s
+à 2,5 s : vérifier V1 = 0 | Le bouton droit seul ne suffit pas | V1 sort avec le seul bouton droit. Il faut les deux contacts en série (ET), l'un derrière l'autre : pas en parallèle, et aucun des deux inversé.
+à 4 s : appuie BP_GAUCHE pendant 1,5 s
+à 4 s : appuie BP_DROITE pendant 1,5 s
+à 4,5 s : vérifier V1 = 1 | Les deux boutons ensemble : le vérin sort | V1 ne sort pas quand les deux boutons sont appuyés. Il faut un réseau : contact BP_GAUCHE, contact BP_DROITE, bobine V1.
+à 6,5 s : vérifier V1 = 0 | Boutons lâchés : le vérin rentre | V1 reste sorti après avoir lâché les boutons. Une bobine simple suffit : pas de mémoire ici.
+--- indice
+Un seul réseau suffit. Posez deux contacts l'un derrière l'autre avant la bobine.
+--- indice
+Contact BP_GAUCHE, puis contact BP_DROITE, puis bobine V1. En SCL : V1 := BP_GAUCHE AND BP_DROITE;
+--- piege | Le bouton gauche seul ne suffit pas
+V1 := BP_GAUCHE OR BP_DROITE;
+--- piege | Le bouton gauche seul ne suffit pas
+V1 := BP_GAUCHE;
+--- piege | Le bouton gauche seul ne suffit pas
+V1 := BP_GAUCHE AND NOT BP_DROITE;
+--- piege | Les deux boutons ensemble : le vérin sort
+V1 := FALSE;
+--- solution
+V1 := BP_GAUCHE AND BP_DROITE;

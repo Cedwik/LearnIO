@@ -1,0 +1,65 @@
+titre: 8. Le front : agir à l'instant de l'appui
+--- notion
+Un contact ordinaire dit « le bouton est appuyé ». Un front montant dit « le bouton vient d'être appuyé » : il n'est vrai que pendant un seul tour de programme, à l'instant où l'entrée passe de 0 à 1.
+      BOUTON        SORTIE
+  ────┤P├───────────(S)────
+En SCL, on utilise une variable de type R_TRIG :
+  F1(CLK := BOUTON);
+  IF F1.Q THEN SORTIE := TRUE; END_IF;
+À quoi ça sert : après un arrêt, une machine ne doit jamais repartir toute seule. Si quelqu'un garde le doigt sur Marche pendant qu'un autre lâche l'Arrêt, rien ne doit redémarrer. Il faut un nouvel appui, donc un front.
+--- a-faire
+Mémorisez M1 avec S et R. La mise en marche se fait sur le front montant de BP_MARCHE (contact P), l'arrêt avec BP_ARRET. Si BP_MARCHE reste appuyé pendant un arrêt, M1 ne doit pas repartir quand on lâche BP_ARRET.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+--- depart
+// Leçon 8 : le front montant.
+// Entrées : BP_MARCHE, BP_ARRET. Sortie : M1 (convoyeur).
+--- essai
+durée 10 s
+à 0,3 s : vérifier M1 = 0 | Au repos, M1 est arrêté | M1 tourne sans qu'on ait appuyé. Vérifiez les contacts devant la bobine S.
+à 1 s : appuie BP_MARCHE pendant 5 s
+à 1,5 s : vérifier M1 = 1 | Un appui sur BP_MARCHE démarre M1 | M1 ne démarre pas. Il faut un réseau : contact P (front montant) sur BP_MARCHE, bobine S sur M1.
+à 3 s : appuie BP_ARRET pendant 0,5 s
+à 3,3 s : vérifier M1 = 0 | BP_ARRET arrête M1, même si BP_MARCHE est resté appuyé | M1 ne s'arrête pas avec BP_ARRET. Ajoutez un réseau : contact BP_ARRET, bobine R sur M1, placé sous celui du S pour que l'arrêt gagne.
+à 4,5 s : vérifier M1 = 0 | Arrêt lâché, BP_MARCHE toujours appuyé : M1 ne repart pas | M1 repart tout seul quand on lâche BP_ARRET, parce que BP_MARCHE est resté appuyé. La mise en marche doit se faire sur un front : remplacez le contact BP_MARCHE par un contact P.
+à 7 s : appuie BP_MARCHE pendant 0,3 s
+à 7,2 s : vérifier M1 = 1 | Un nouvel appui redémarre M1 | M1 ne redémarre pas avec un nouvel appui. Vérifiez que le contact P est bien sur BP_MARCHE.
+à 9 s : vérifier M1 = 1 | M1 continue après avoir lâché | M1 retombe quand on lâche BP_MARCHE. Utilisez une bobine S (Set) pour le mémoriser.
+--- indice
+Deux réseaux : un qui met en marche (S), un qui arrête (R), comme à la leçon 5.
+--- indice
+Réseau 1 : contact P sur BP_MARCHE, bobine S sur M1. Réseau 2 : contact BP_ARRET, bobine R sur M1. Pour avoir un contact P : posez un contact, puis changez son type avec le bouton ┤P├.
+--- indice
+En SCL : déclarez F1 : R_TRIG; puis F1(CLK := BP_MARCHE); IF F1.Q THEN M1 := TRUE; END_IF; IF BP_ARRET THEN M1 := FALSE; END_IF;
+--- piege | Arrêt lâché, BP_MARCHE toujours appuyé : M1 ne repart pas
+IF BP_MARCHE THEN M1 := TRUE; END_IF;
+IF BP_ARRET THEN M1 := FALSE; END_IF;
+--- piege | BP_ARRET arrête M1, même si BP_MARCHE est resté appuyé
+VAR
+  F1 : R_TRIG;
+END_VAR
+F1(CLK := BP_MARCHE);
+IF F1.Q THEN M1 := TRUE; END_IF;
+--- piege | M1 continue après avoir lâché
+VAR
+  F1 : R_TRIG;
+END_VAR
+F1(CLK := BP_MARCHE);
+M1 := (BP_MARCHE AND M1 OR F1.Q) AND NOT BP_ARRET;
+--- solution
+VAR
+  F1 : R_TRIG;
+END_VAR
+F1(CLK := BP_MARCHE);
+IF F1.Q THEN M1 := TRUE; END_IF;
+IF BP_ARRET THEN M1 := FALSE; END_IF;

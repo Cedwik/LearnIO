@@ -402,10 +402,13 @@ export function atHome() {
   return Math.abs(p.x - s * 0.32) + Math.abs(p.y - s * 0.52) + Math.abs(p.z - s * 0.62) + Math.abs(g.x) + Math.abs(g.y - 0.5) + Math.abs(g.z) < 0.02;
 }
 export function resetCamera() {
-  const sc = api.scene, s = Math.max(sc.w, sc.h);
+  const sc = api.scene, s = Math.max(sc.w, sc.h), damp = controls.enableDamping;
+  // L'élan d'un geste encore en cours est d'abord vidé : sinon il déplacerait la vue juste après l'avoir recentrée
+  controls.enableDamping = false; controls.update();
   controls.target.set(0, 0.5, 0);
   camera.position.set(s * 0.32, s * 0.52, s * 0.62);
   controls.update();
+  controls.enableDamping = damp;
 }
 
 // Bande en arc autour du centre (cx, cy) d'une courbe : de r0 à r1 (horizontale) ou paroi verticale (r0 = r1, de y0 à y1).

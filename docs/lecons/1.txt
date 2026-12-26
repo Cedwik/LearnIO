@@ -1,0 +1,49 @@
+titre: 1. Une sortie suit une entrée
+--- notion
+Un automate répète sans arrêt la même chose, cent fois par seconde : il lit ses entrées (boutons, capteurs), exécute le programme, puis écrit ses sorties (moteurs, voyants).
+Une entrée vaut 1 quand le bouton est appuyé, 0 sinon. Une sortie à 1 fait tourner le moteur ou allume le voyant.
+Le programme le plus simple : une sortie recopie une entrée. En schéma à contacts (LAD), c'est un contact suivi d'une bobine.
+      INTER        LAMPE
+  ────┤ ├──────────( )────
+Le courant passe de gauche à droite : si le contact INTER est fermé (entrée à 1), la bobine LAMPE est alimentée. En texte (SCL), la même chose s'écrit :
+  LAMPE := INTER;
+--- a-faire
+Faites tourner le convoyeur M1 tant que l'on appuie sur le bouton vert BP_MARCHE. Le voyant H1 s'allume en même temps.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_MARCHE
+lamp vert H1
+--- depart
+// Leçon 1 : une sortie suit une entrée.
+// Entrée : BP_MARCHE. Sorties : M1 (convoyeur), H1 (voyant).
+--- essai
+durée 4 s
+à 0,3 s : vérifier M1 = 0 | Au repos, le convoyeur est arrêté | M1 tourne alors que personne n'appuie. Regardez le contact placé devant la bobine M1 : ce doit être BP_MARCHE, et il ne doit pas être inversé.
+à 0,5 s : appuie BP_MARCHE pendant 1,5 s
+à 1 s : vérifier M1 = 1 | M1 tourne quand on appuie sur BP_MARCHE | M1 ne démarre pas quand on appuie. Il faut un contact BP_MARCHE qui mène à la bobine M1.
+à 1 s : vérifier H1 = 1 | H1 s'allume en même temps | H1 reste éteint. Ajoutez un deuxième réseau : un contact BP_MARCHE, puis la bobine H1.
+à 3 s : vérifier M1 = 0 | M1 s'arrête quand on lâche le bouton | M1 continue après avoir lâché le bouton. Ici la sortie doit seulement suivre le bouton : une bobine simple, pas de S, pas de contact M1 en parallèle.
+à 3 s : vérifier H1 = 0 | H1 s'éteint aussi | H1 reste allumé après avoir lâché le bouton. Sa bobine doit seulement suivre BP_MARCHE.
+--- indice
+Il faut deux réseaux : un pour M1, un pour H1. Chacun commence par le même contact.
+--- indice
+Réseau 1 : contact BP_MARCHE, bobine M1. Réseau 2 : contact BP_MARCHE, bobine H1. En SCL : M1 := BP_MARCHE; puis H1 := BP_MARCHE;
+--- piege | H1 s'allume en même temps
+M1 := BP_MARCHE;
+--- piege | Au repos, le convoyeur est arrêté
+M1 := NOT BP_MARCHE;
+H1 := BP_MARCHE;
+--- piege | M1 s'arrête quand on lâche le bouton
+IF BP_MARCHE THEN M1 := TRUE; END_IF;
+H1 := BP_MARCHE;
+--- solution
+M1 := BP_MARCHE;
+H1 := BP_MARCHE;
