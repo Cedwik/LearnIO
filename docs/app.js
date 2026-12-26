@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.30.0', BUILD = '26/12/2026 01:37'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.30.1', BUILD = '26/12/2026 01:51'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1765,9 +1765,24 @@
   function size3d() { if (v3dOn) $('scene3d').style.height = Math.max(300, Math.round(view.cssH || 0)) + 'px'; }
   // Interrupteur « 2D | 3D » : la vue affichée est la case colorée.
   function viewSwitch(is3d) { $('v2d').setAttribute('aria-pressed', String(!is3d)); $('v3d').setAttribute('aria-pressed', String(is3d)); }
-  async function set3d(on) {
+  // La vue 3D (three.js) a besoin de WebGL 2. Un vieux navigateur ou une vieille carte graphique ne l'ont pas : on le
+  // vérifie avant de charger la 3D, et on le dit en clair au lieu de laisser passer l'erreur de la bibliothèque.
+  function webgl2() {
+    try {
+      const g = document.createElement('canvas').getContext('webgl2'); if (!g) return false;
+      const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); // contexte d'essai rendu tout de suite
+      return true;
+    } catch (e) { return false; }
+  }
+  const NO_3D = 'La vue 3D ne peut pas s\'ouvrir ici : ce navigateur, ou la carte graphique de cet appareil, n\'offre pas ce qu\'elle demande (WebGL 2). Le plan 2D fait tout le reste. À essayer : un navigateur à jour (Chrome, Firefox, ou Safari 15 et plus) et l\'accélération matérielle activée dans ses réglages.';
+  const NO_3D_AUTO = 'Vue 3D indisponible sur cet appareil (WebGL 2 absent) : voici le plan 2D. Touchez « 3D » pour en savoir plus.';
+  function no3d(text) { v3dOn = false; $('scene3d').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false; viewBtns(); $('viewHint').textContent = text; }
+  // auto : ouverture d'office au chargement (un mot suffit) ; sinon c'est l'utilisateur qui demande la 3D (on explique)
+  async function set3d(on, auto) {
+    if (!on && !v3dOn && !v3dBusy) { $('viewHint').textContent = HINT_2D; return; } // déjà en 2D : on retire un éventuel message sur la 3D
     if (v3dBusy || on === v3dOn) return;
     const b = $('v3d');
+    if (on && !webgl2()) { no3d(auto ? NO_3D_AUTO : NO_3D); return; }
     if (!on) {
       v3dOn = false; if (v3d) v3d.stop();
       $('scene3d').hidden = true; cv.hidden = false;
@@ -1785,8 +1800,8 @@
       $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
       viewSwitch(true);
     } catch (e) {
-      v3dOn = false; $('scene3d').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false; viewBtns();
-      $('viewInfo').textContent = 'La vue 3D n\'a pas pu s\'ouvrir : ' + (e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue');
+      const why = e && e.message ? String(e.message).slice(0, 160) : 'erreur inconnue';
+      no3d(/webgl/i.test(why) ? NO_3D : 'La vue 3D n\'a pas pu s\'ouvrir (' + why + '). Le plan 2D fait tout le reste.');
     } finally { v3dBusy = false; b.disabled = false; b.textContent = '3D'; }
   }
   // ---------- Catalogue (mode Édition) : images des pièces, et glisser-déposer dans l'usine, en 3D comme en 2D ----------
@@ -4464,7 +4479,7 @@
   started = true;
   setMode('sim');
   // La vue 3D s'ouvre d'abord (sauf si l'on a choisi la 2D, dans la fenêtre détachée, ou dans un navigateur piloté par les tests)
-  if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true);
+  if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true, true);
   fillUnder(); placeCards();
 
   // ---------- Fenêtre détachée : échanges ----------

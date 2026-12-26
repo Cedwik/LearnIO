@@ -8,7 +8,7 @@
   started = true;
   setMode('sim');
   // La vue 3D s'ouvre d'abord (sauf si l'on a choisi la 2D, dans la fenêtre détachée, ou dans un navigateur piloté par les tests)
-  if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true);
+  if (!DET && store.get('learnio.vue') !== '2d' && !navigator.webdriver) set3d(true, true);
   fillUnder(); placeCards();
 
   // ---------- Fenêtre détachée : échanges ----------
