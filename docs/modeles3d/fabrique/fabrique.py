@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Fabrique les modèles 3D de Learn I/O (fichiers .glb), sans aucune bibliothèque externe.
+"""Fabrique des modèles 3D de Learn I/O (fichiers .glb), sans aucune bibliothèque externe.
 
 Règles communes (voir REGLES.md) : une case = 1 x 1 m, origine au centre de la case au sol,
 axe Y vers le haut, sens de marche / de poussée vers +X. Dessus de la bande des convoyeurs à y = 0,60.
 
-Usage : python3 fabrique.py            -> écrit convoyeur.glb, verin.glb et citerne.glb dans docs/modeles3d/
+Usage : python3 fabrique.py            -> écrit citerne.glb dans docs/modeles3d/
+Le convoyeur, le vérin, le bac et l'arrivée de caisses sont fabriqués par blender_pieces.py.
 """
 import json, math, os, struct
 
@@ -157,66 +158,7 @@ class Glb:
 GRIS_BLEU = (0.12, 0.25, 0.38); ACIER = (0.62, 0.68, 0.72); CHROME = (0.82, 0.85, 0.88)
 AMBRE = (0.95, 0.71, 0.23); ANTHRACITE = (0.25, 0.29, 0.33); VERT = (0.30, 0.80, 0.50)
 
-# ---------- Convoyeur ----------
-# Cotes validées le 19/12/2026 (même pièce que le convoyeur-v2 fait avec Mistral) : une case, marche vers +X,
-# dessus de la bande à y = 0,60, passage des caisses de z = -0,30 à 0,30, rien d'autre au-dessus de y = 0,56 dans le passage.
-def convoyeur():
-    g = Glb("Learn I/O fabrique.py (convoyeur)")
-    m_bande = g.matiere("Bande", (0.055, 0.065, 0.075), 0.0, 0.9); m_chassis = g.matiere("Châssis", GRIS_BLEU, 0.4, 0.5)
-    m_pieds = g.matiere("Pieds", ANTHRACITE); m_roul = g.matiere("Rouleaux", ACIER, 0.7, 0.3)
-    m_mot = g.matiere("Moteur", (0.75, 0.20, 0.08), 0.3, 0.5)
-    pieds = fusion(*[boite(x - 0.03, 0.0, z - 0.03, x + 0.03, 0.45, z + 0.03) for x in (-0.44, 0.44) for z in (-0.28, 0.28)],
-                   *[boite(x - 0.06, 0.0, z - 0.05, x + 0.06, 0.02, z + 0.05) for x in (-0.44, 0.44) for z in (-0.28, 0.28)])
-    g.noeud("Pieds", g.maillage("Pieds", pieds, m_pieds))
-    g.noeud("Châssis", g.maillage("Châssis", boite(-0.50, 0.45, -0.33, 0.50, 0.56, 0.33), m_chassis))
-    rouleaux = fusion(*[cylindre('z', (x, 0.56), 0.04, -0.30, 0.30, seg=16) for x in (-0.46, 0.46)])
-    g.noeud("Rouleaux", g.maillage("Rouleaux", rouleaux, m_roul))
-    g.noeud("Bande transporteuse", g.maillage("Bande transporteuse", boite(-0.45, 0.56, -0.30, 0.45, 0.60, 0.30), m_bande),
-            extras={"learnio": {"dessus": 0.60, "passage_z": [-0.30, 0.30]}})
-    g.noeud("Moteur", g.maillage("Moteur", boite(0.20, 0.40, 0.33, 0.45, 0.55, 0.48), m_mot))
-    g.ecrire(os.path.join(SORTIE, "convoyeur.glb"), {"learnio": {
-        "piece": "conv", "case": "1 x 1 m, marche vers +X", "dessus_bande": 0.60, "passage_z": "-0,30 à 0,30"}})
-
-# ---------- Vérin ----------
-# Posé à côté d'un convoyeur, il pousse vers +X. La caisse est sur la bande (dessus à y = 0,60).
-COURSE = 1.15            # course de la tige, comme dans le simulateur (ROD_STROKE)
-AXE_Y, AXE_Z = 0.74, 0.0  # hauteur de l'axe : la plaque touche les petites caisses comme les grandes
-
-def verin():
-    g = Glb("Learn I/O fabrique.py (vérin)")
-    m_corps = g.matiere("Corps", ACIER, 0.6, 0.35); m_sup = g.matiere("Support", ANTHRACITE)
-    m_chrome = g.matiere("Tige", CHROME, 0.9, 0.2); m_plaque = g.matiere("Plaque", AMBRE)
-    m_capt = g.matiere("Fin de course", VERT, 0.1, 0.5, emission=(0.0, 0.0, 0.0))
-    # Support et corps (fixes)
-    support = fusion(boite(-0.40, 0.00, -0.18, 0.10, 0.04, 0.18),   # semelle
-                     boite(-0.36, 0.04, -0.08, 0.06, AXE_Y - 0.09, 0.08),  # colonne
-                     boite(-0.40, AXE_Y - 0.11, -0.10, 0.10, AXE_Y - 0.09, 0.10))  # platine
-    corps = fusion(cylindre('x', (AXE_Y, AXE_Z), 0.09, -0.45, 0.20),
-                   boite(-0.47, AXE_Y - 0.10, -0.10, -0.43, AXE_Y + 0.10, 0.10),   # fond
-                   boite(0.17, AXE_Y - 0.10, -0.10, 0.21, AXE_Y + 0.10, 0.10))     # nez
-    k_sup = g.noeud("Support", g.maillage("Support", support, m_sup))
-    k_corps = g.noeud("Corps", g.maillage("Corps", corps, m_corps))
-    # Deux étages télescopiques : l'étage 1 sort de la moitié de la course, la tige de toute la course.
-    et1 = cylindre('x', (AXE_Y, AXE_Z), 0.06, -0.40, 0.25)
-    k_et1 = g.noeud("Etage 1", g.maillage("Etage 1", et1, m_chrome), extras={"learnio": {"mouvement": "translation X", "course": COURSE / 2}})
-    k_tige_m = g.maillage("Tige", cylindre('x', (AXE_Y, AXE_Z), 0.035, -0.35, 0.40), m_chrome)
-    k_plaque_m = g.maillage("Plaque", boite(0.40, 0.63, -0.17, 0.45, 0.85, 0.17), m_plaque)
-    k_plaque = g.noeud("Plaque", k_plaque_m, racine=False)
-    k_tige = g.noeud("Tige", k_tige_m, enfants=[k_plaque], extras={"learnio": {"mouvement": "translation X", "course": COURSE}})
-    # Fins de course : deux petits capteurs sur le dessus du corps (s'allument en vert quand ils détectent)
-    k_r = g.noeud("Fin de course rentré", g.maillage("Fin de course rentré", boite(-0.38, AXE_Y + 0.09, -0.03, -0.30, AXE_Y + 0.14, 0.03), m_capt),
-                  extras={"learnio": {"signal": "_RENTRE"}})
-    k_s = g.noeud("Fin de course sorti", g.maillage("Fin de course sorti", boite(0.06, AXE_Y + 0.09, -0.03, 0.14, AXE_Y + 0.14, 0.03), m_capt),
-                  extras={"learnio": {"signal": "_SORTI"}})
-    # Animation de démonstration : sortie en 1 s, pause, rentrée en 1 s
-    t = [0.0, 1.0, 1.5, 2.5, 3.0]
-    g.animation("Sortie et rentrée", [
-        (k_et1, "translation", t, [(0, 0, 0), (COURSE / 2, 0, 0), (COURSE / 2, 0, 0), (0, 0, 0), (0, 0, 0)]),
-        (k_tige, "translation", t, [(0, 0, 0), (COURSE, 0, 0), (COURSE, 0, 0), (0, 0, 0), (0, 0, 0)])])
-    g.ecrire(os.path.join(SORTIE, "verin.glb"), {"learnio": {
-        "piece": "push", "case": "1 x 1 m, pousse vers +X", "course": COURSE,
-        "animation": "Etage 1 : translation X de 0 à course/2 ; Tige (avec la Plaque) : translation X de 0 à course",
-        "plaque": "x 0,40 à 0,45 tige rentrée, y 0,63 à 0,85"}})
+# Le convoyeur et le vérin sont fabriqués par blender_pieces.py (Blender) depuis la 0.32.
 
 # ---------- Citerne ----------
 FOND_Y, HAUT_Y, R_CUVE = 0.40, 1.70, 0.38
@@ -276,5 +218,5 @@ def citerne():
         "capteurs": "niveau haut à y = 1,50, niveau bas à y = 0,60, niveau continu sur le dessus"}})
 
 if __name__ == "__main__":
-    convoyeur(); verin(); citerne()
-    print("convoyeur.glb, verin.glb et citerne.glb écrits dans", SORTIE)
+    citerne()
+    print("citerne.glb écrit dans", SORTIE)

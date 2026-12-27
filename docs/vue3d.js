@@ -60,7 +60,7 @@ function restyle(o, map) {
   o.traverse((m) => { if (m.isMesh && byName[m.name]) m.material = byName[m.name]; });
 }
 
-// Modèles fabriqués par docs/modeles3d/fabrique (fabrique.py et pieces.py)
+// Modèles fabriqués par docs/modeles3d/fabrique (blender_pieces.py avec Blender ; fabrique.py et pieces.py pour les autres)
 const MODELES = { conv: 'convoyeur', verin: 'verin', citerne: 'citerne', arrivee: 'arrivee', bac: 'bac', ascenseur: 'ascenseur', table: 'table', palette: 'palette',
   butee: 'butee', variateur: 'variateur', aiguillage: 'aiguillage', porte: 'porte', immaterielle: 'immaterielle', colonne: 'colonne', capteurs: 'capteurs', balance: 'balance',
   code: 'capteur-code', couleur: 'capteur-couleur', barriere: 'barriere', rayonnage: 'rayonnage', armoire: 'armoire', cone: 'cone' };
@@ -500,8 +500,6 @@ function build() {
     }
     for (let j = n0; j < root.children.length; j++) root.children[j].userData.part = i;
   });
-  // Pieds d'une bande en hauteur, posés au sol
-  function legs(g, list, h) { for (const [a2, b2] of list) g.add(mesh(geoBox(0.05, h, 0.05), MAT.steel, a2, -h / 2 + BELT - 0.16, b2)); }
   function conv3d(p, i) {
     const L = p.len || 1, n = Math.max(1, Math.round(L)), z = p.z || 0;
     const g = new THREE.Group(); g.position.set(p.x - sc.w / 2, z, p.y - sc.h / 2); g.rotation.y = -(p.a || 0) * Math.PI / 180; root.add(g);
@@ -511,6 +509,8 @@ function build() {
       // Les deux rouleaux d'extrémité du modèle d'un mètre affleurent la toile : entre deux mètres, ils dépassaient
       // (dessus et bouts visibles). La toile continue (ou les rouleaux dessinés à part) les remplace.
       const rl = o.getObjectByName(nameOf('Rouleaux')); if (rl) rl.visible = false;
+      // Bande en hauteur : ses piétements s'allongent jusqu'au sol (le modèle les donne pour une bande posée, hauts de 0,44 m)
+      const pd = o.getObjectByName(nameOf('Pieds')); if (pd && z > 0.01) { pd.scale.y = (0.44 + z) / 0.44; pd.position.y = -z; }
       const mot = o.getObjectByName(nameOf('Moteur'));
       if (!mot) continue;
       // Un seul moteur dessiné par nom de moteur (sur la première bande), ou sous un variateur.
@@ -523,7 +523,6 @@ function build() {
         live.push({ t: 'motor', m: mot.material, c0, im, iv, tg: im >= 0 ? tag(p.name, ...world(o, 0.33, 0.75, 0.40).toArray()) : null });
       }
     }
-    if (z > 0.01) legs(g, [[-L / 2 + 0.08, -0.36], [-L / 2 + 0.08, 0.36], [L / 2 - 0.08, -0.36], [L / 2 - 0.08, 0.36]], z);
     if (p.rol) { for (let a = -L / 2 + 0.125; a < L / 2; a += 0.25) { const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 16), MAT.roller); r2.rotation.x = Math.PI / 2; r2.position.set(a, BELT - 0.015, 0); g.add(r2); } }
     else {
       // Bande en toile qui défile au rythme réel du tapis (texture décalée)
@@ -836,7 +835,7 @@ export async function start(a, el) {
     restyle(models.arrivee, { 'Caisson': MAT.frame });
     restyle(models.ascenseur, { 'Montants': MAT.frame, 'Traverse': MAT.frame, 'Tête': MAT.frame, 'Châssis du plateau': MAT.tread, 'Bande du plateau': MAT.belt });
     restyle(models.table, { 'Jupe': MAT.frame, 'Plateau tournant': MAT.tread, 'Rouleaux du plateau': MAT.roller });
-    restyle(models.bac, { 'Fond': MAT.tread, 'Parois': MAT.tread });
+    restyle(models.bac, { 'Fond': MAT.tread }); // les parois gardent leur tôle peinte : larmée, elle serait trop chargée
     restyle(models.palette, { 'Palette': MAT.wood });
     restyle(models.rayonnage, { 'Bois': MAT.wood, 'Carton': MAT.card });
     restyle(models.balance, { 'Plateau de pesée': MAT.tread });

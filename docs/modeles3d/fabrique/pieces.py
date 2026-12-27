@@ -56,56 +56,7 @@ def rayures(x0, y0, z0, x1, y1, z1, n, axe='z'):
 def ecrire(g, nom, info):
     g.ecrire(os.path.join(SORTIE, nom + ".glb"), {"learnio": info})
 
-# ---------- Arrivée de caisses ----------
-def arrivee():
-    g = Glb("Learn I/O pieces.py (arrivée)")
-    m_corps = g.matiere("Caisson", GRIS_BLEU, 0.4, 0.5); m_pied = g.matiere("Pieds", ANTHRACITE)
-    m_noir = g.matiere("Ouverture", NOIR, 0.0, 0.9); m_lam = g.matiere("Lanières", CAOUTCHOUC, 0.0, 0.8)
-    m_acier = g.matiere("Acier", ACIER, 0.7, 0.35); m_ambre = g.matiere("Voyant", AMBRE, 0.1, 0.4, emission=(0.6, 0.35, 0.05))
-    m_plaque = g.matiere("Plaque", BLANC, 0.1, 0.5)
-    pieds = fusion(*[boite(x - 0.03, 0, z - 0.03, x + 0.03, 0.46, z + 0.03) for x in (-0.36, 0.36) for z in (-0.36, 0.36)],
-                   *[boite(x - 0.06, 0, z - 0.06, x + 0.06, 0.015, z + 0.06) for x in (-0.36, 0.36) for z in (-0.36, 0.36)],
-                   boite(-0.36, 0.20, -0.37, 0.36, 0.23, -0.35), boite(-0.36, 0.20, 0.35, 0.36, 0.23, 0.37))  # entretoises
-    g.noeud("Pieds", g.maillage("Pieds", pieds, m_pied))
-    # Caisson avec trémie au-dessus (les caisses y tombent), arêtes renforcées
-    caisson = fusion(boite(-0.40, 0.46, -0.40, 0.38, 1.12, 0.40), boite(-0.42, 0.44, -0.42, 0.40, 0.48, 0.42),
-                     boite(-0.44, 1.12, -0.44, 0.40, 1.16, 0.44),
-                     *[boite(-0.44, 1.16, z0, 0.40, 1.42, z1) for z0, z1 in ((-0.44, -0.40), (0.40, 0.44))],
-                     boite(-0.44, 1.16, -0.44, -0.40, 1.42, 0.44), boite(0.36, 1.16, -0.44, 0.40, 1.30, 0.44))
-    g.noeud("Caisson", g.maillage("Caisson", caisson, m_corps))
-    # Bouche de sortie vers +X, au niveau de la bande, avec lanières souples
-    g.noeud("Ouverture", g.maillage("Ouverture", boite(0.38, 0.56, -0.31, 0.40, 1.02, 0.31), m_noir))
-    lan = fusion(*[boite(0.40, 0.62, -0.30 + k * 0.1 + 0.005, 0.41, 1.00, -0.30 + (k + 1) * 0.1 - 0.005) for k in range(6)])
-    g.noeud("Lanières", g.maillage("Lanières", lan, m_lam))
-    cadre = fusion(boite(0.38, 1.00, -0.34, 0.42, 1.05, 0.34), boite(0.38, 0.52, -0.34, 0.42, 0.56, 0.34),
-                   boite(0.38, 0.52, -0.34, 0.42, 1.05, -0.31), boite(0.38, 0.52, 0.31, 0.42, 1.05, 0.34),
-                   *[vis(0.42, y, z, 'x') for y in (0.54, 1.03) for z in (-0.32, 0.0, 0.32)])
-    g.noeud("Cadre de sortie", g.maillage("Cadre de sortie", cadre, m_acier))
-    # Trappe de visite côté +Z, voyant de marche et plaque
-    trappe = fusion(boite(-0.30, 0.60, 0.40, 0.20, 1.00, 0.41), boite(0.10, 0.78, 0.41, 0.13, 0.84, 0.43),
-                    *[vis(x, y, 0.41, 'z') for x in (-0.28, 0.18) for y in (0.62, 0.98)])
-    g.noeud("Trappe", g.maillage("Trappe", trappe, m_acier))
-    g.noeud("Voyant", g.maillage("Voyant", cylindre('x', (1.20, 0.30), 0.025, 0.36, 0.40, seg=16), m_ambre))
-    g.noeud("Plaque", g.maillage("Plaque", boite(-0.25, 0.90, -0.41, 0.05, 1.02, -0.40), m_plaque))
-    ecrire(g, "arrivee", {"piece": "src", "case": "1 x 1 m", "sortie": "bouche vers +X, au niveau de la bande (y 0,56 à 1,02)"})
-
-# ---------- Bac ----------
-def bac():
-    g = Glb("Learn I/O pieces.py (bac)")
-    m_tole = g.matiere("Tôle", GRIS, 0.6, 0.45); m_rebord = g.matiere("Rebord", JAUNE, 0.2, 0.5)
-    m_pat = g.matiere("Patins", ANTHRACITE); m_et = g.matiere("Étiquette", BLANC, 0.0, 0.6)
-    g.noeud("Fond", g.maillage("Fond", boite(-0.45, 0.06, -0.45, 0.45, 0.09, 0.45), m_tole))
-    parois = fusion(boite(-0.45, 0.06, -0.45, 0.45, 0.42, -0.42), boite(-0.45, 0.06, 0.42, 0.45, 0.42, 0.45),
-                    boite(-0.45, 0.06, -0.42, -0.42, 0.42, 0.42), boite(0.42, 0.06, -0.42, 0.45, 0.42, 0.42),
-                    *[boite(x - 0.025, 0.06, z - 0.025, x + 0.025, 0.42, z + 0.025) for x in (-0.44, 0.44) for z in (-0.44, 0.44)])
-    g.noeud("Parois", g.maillage("Parois", parois, m_tole))
-    rebord = fusion(boite(-0.47, 0.42, -0.47, 0.47, 0.45, -0.42), boite(-0.47, 0.42, 0.42, 0.47, 0.45, 0.47),
-                    boite(-0.47, 0.42, -0.42, -0.42, 0.45, 0.42), boite(0.42, 0.42, -0.42, 0.47, 0.45, 0.42))
-    g.noeud("Rebord", g.maillage("Rebord", rebord, m_rebord))
-    # Patins pour la fourche d'un chariot
-    g.noeud("Patins", g.maillage("Patins", fusion(*[boite(-0.45, 0, z - 0.05, 0.45, 0.06, z + 0.05) for z in (-0.34, 0, 0.34)]), m_pat))
-    g.noeud("Étiquette", g.maillage("Étiquette", boite(-0.15, 0.22, -0.455, 0.15, 0.34, -0.45), m_et))
-    ecrire(g, "bac", {"piece": "bin", "case": "1 x 1 m", "hauteur": 0.45})
+# L'arrivée de caisses et le bac sont fabriqués par blender_pieces.py (Blender) depuis la 0.32.
 
 # ---------- Ascenseur ----------
 def ascenseur():
@@ -398,7 +349,7 @@ def cone():
     ecrire(g, "cone", {"piece": "deco cone"})
 
 if __name__ == "__main__":
-    arrivee(); bac(); ascenseur(); table(); palette(); butee(); variateur(); aiguillage(); porte(); immaterielle(); colonne(); capteurs()
+    ascenseur(); table(); palette(); butee(); variateur(); aiguillage(); porte(); immaterielle(); colonne(); capteurs()
     balance(); lecteur("code", 1.18, (0.17, 0.30, 0.42)); lecteur("couleur", 1.03, (0.17, 0.19, 0.22))
     barriere(); rayonnage(); armoire(); cone()
     print("pièces écrites dans", SORTIE)

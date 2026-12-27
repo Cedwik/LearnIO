@@ -65,7 +65,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `docs/app.js` | Le code du site **assemblé** par `./assemble-site.sh` à partir de `site/app/` : ne jamais le modifier directement |
 | `docs/vue3d.js` | Vue 3D (three.js), chargée seulement quand on clique sur « Vue 3D ». Elle lit l'état du cœur, ne modifie rien |
 | `docs/vendor/three/` | three.js 0.187.0 copié tel quel (voir `VERSION.md`). Ne pas modifier ; pour changer de version, suivre `VERSION.md` |
-| `docs/modeles3d/` | Modèles 3D (.glb). `fabrique/fabrique.py` (convoyeur, vérin, citerne) et `fabrique/pieces.py` (toutes les autres pièces) les fabriquent : modifier le script puis le relancer, jamais le .glb à la main. Toute nouvelle pièce : un vrai modèle du même niveau de détail, pas des blocs simples |
+| `docs/modeles3d/` | Modèles 3D (.glb). Trois scripts les fabriquent : `fabrique/blender_pieces.py` (avec Blender, outils dans `blender_outils.py` : bac, convoyeur, vérin, arrivée de caisses, et peu à peu toute la bibliothèque), `fabrique/fabrique.py` (citerne) et `fabrique/pieces.py` (les pièces pas encore refaites). Modifier le script puis le relancer, jamais le .glb à la main ; un modèle n'a qu'un script. Toute nouvelle pièce : un vrai modèle du niveau des pièces Blender, pas des blocs simples |
 | `docs/textures/` | Textures de la vue 3D, reprises d'Open Industry Project (MIT) : voir `THIRD_PARTY_NOTICES.md` |
 | `docs/learnio_core.wasm` | Le cœur compilé (ne pas modifier à la main) |
 | `docs/modeles/`, `docs/exemples/`, `docs/exercices/` | Scènes, programmes et exercices en texte ; plusieurs sont lus par les tests Rust |
@@ -92,7 +92,8 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 ### Architecture
 - **Toute la logique est dans le cœur Rust.** L'interface ne fait qu'afficher et transmettre. Ce qui s'exécute ou se vérifie (programme, scène, objectifs, renommages, export) passe par le cœur.
 - Exception connue, à corriger avant l'application de bureau : la traduction des réseaux LAD/FBD de l'atelier et du GRAFCET en texte est faite dans le site (`site/app/21-atelier-modele.js`, `11-grafcet.js`). Le cœur revérifie le texte produit.
-- **Zéro dépendance externe** tant que ce n'est pas indispensable. Seule exception acceptée : three.js 0.187.0 pour la vue 3D, copié dans `docs/vendor/three/`. Toute autre dépendance : projet connu et maintenu, version fixée, et me le demander d'abord.
+- **Zéro dépendance externe** tant que ce n'est pas indispensable. Seule exception acceptée dans le site : three.js 0.187.0 pour la vue 3D, copié dans `docs/vendor/three/`. Toute autre dépendance : projet connu et maintenu, version fixée, et me le demander d'abord.
+- **Blender est un outil de fabrication, pas une dépendance du site** (accepté le 27/12/2026) : module Python `bpy`, version fixée à 5.3.1 (`pip install bpy==5.3.1`), piloté par script, sans fenêtre. Il fabrique les fichiers `.glb` ; le site ne le charge pas et ne le livre pas.
 - Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (64 000 caractères, profondeur, 500 opérations à la suite dans une formule, 1 500 variables, 40 blocs, 8 appels imbriqués, 20 000 instructions dépliées, calculs vérifiés).
 - **Rien ne descend sans borne dans le cœur.** Le navigateur ne donne qu'environ 1 Mo de pile : tout ce qui se parcourt en s'appelant soi-même (formules, blocs imbriqués) a une hauteur limitée à l'analyse, et `core/tests/garde_fous.rs` le vérifie dans une petite pile. Toute nouvelle construction du langage : se demander jusqu'où elle peut s'empiler.
 - **Si le cœur tombe quand même, le site ne reste jamais bloqué** (`coreFell`, `site/app/00-debut-et-coeur.js`) : tous les appels au cœur passent par `X`, qui est gardé. Ne jamais appeler le module WebAssembly autrement, ni rattraper une erreur du cœur pour continuer avec lui. `tests-site/long1.py` provoque des chutes pour le vérifier.
@@ -116,6 +117,8 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 ### Modèles 3D
 - Une pièce de 1 × 1 m : origine au centre de la pièce au sol, axe Y vers le haut, la pièce regarde vers +X (la scène la tourne et la place).
 - Dessus de la bande des convoyeurs à y = 0,60 ; passage des caisses de z = -0,30 à 0,30 ; rien d'autre que la bande et les rouleaux au-dessus de y = 0,56 dans ce passage.
+- Fabrique Blender : `python3 docs/modeles3d/fabrique/blender_pieces.py [pièces]`. Garder les noms de noeuds que lit `docs/vue3d.js` (les noeuds qui bougent ou s'allument), des matières à une seule face, des UV en mètres (les textures de la vue 3D prennent leur vraie échelle), aucun objet hors du mètre de la pièce. Deux lancements donnent le même fichier.
+- Poids : le module de convoyeur est répété à chaque mètre, il reste sous 1 000 triangles visibles (châssis et pieds) ; une pièce ordinaire, sous 4 000. La finesse coûte : mesurer le temps par image avant et après un lot (la 0.32 a coûté environ un tiers de temps en plus sur un navigateur sans carte graphique).
 - Modèles et textures originaux, ou repris d'un projet libre sous licence compatible (MIT) avec mention dans `THIRD_PARTY_NOTICES.md` (cas des textures d'Open Industry Project, sans leur nom ni leur logo) ; vérifier chaque fichier (dimensions, validateur glTF) avant de le livrer.
 
 ### Interface
