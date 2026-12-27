@@ -207,14 +207,22 @@
     seg([px, py, 1.15], [tip[0], tip[1], 1.15], bad ? '#ff6b5e' : on ? '#4ccb7f' : '#f2b53a', 6);
   }
   // Porte de sécurité, sur le bord de la case du côté de sa direction : fermée dans l'alignement, ouverte d'un quart de tour.
-  function drawDoor(p, open, bad) {
+  // Barrière immatérielle : deux colonnes et leurs faisceaux, sans battant. Porte à verrou : un boîtier sur le montant, rouge tant qu'il retient la porte.
+  function drawDoor(p, open, bad, locked) {
     const d = DV[p.d] || DV.E, q = [-d[1], d[0]], ex = p.x + 0.5 + d[0] * 0.45, ey = p.y + 0.5 + d[1] * 0.45;
     const A = [ex - q[0] * 0.5, ey - q[1] * 0.5], B = [ex + q[0] * 0.5, ey + q[1] * 0.5];
+    if (p.kind === 'immat') {
+      const body = bad ? ['#ff6b5e', '#c0443a', '#99352d'] : ['#f2c200', '#c29b00', '#9c7d00'], ray = bad || open ? '#ff6b5e' : 'rgba(255,107,94,.45)';
+      for (const pt of [A, B]) box3(pt[0] - 0.05, pt[1] - 0.05, pt[0] + 0.05, pt[1] + 0.05, 0, 1.5, body);
+      for (let z = 0.2; z < 1.45; z += 0.2) seg([A[0], A[1], z], [B[0], B[1], z], ray, open ? 2.5 : 1.2);
+      return;
+    }
     const hinge = A, far = open ? [A[0] - d[0] * 0.85, A[1] - d[1] * 0.85] : [A[0] + q[0] * 0.92, A[1] + q[1] * 0.92];
     const post = bad ? '#ff6b5e' : '#3d4754', frame = bad ? '#ff6b5e' : open ? '#ff6b5e' : '#f2c200';
     for (const pt of [A, B]) seg([pt[0], pt[1], 0], [pt[0], pt[1], 1.5], post, 4);
     seg([hinge[0], hinge[1], 1.5], [B[0], B[1], 1.5], post, 3);
     quad([[hinge[0], hinge[1], 0.1], [far[0], far[1], 0.1], [far[0], far[1], 1.35], [hinge[0], hinge[1], 1.35]], 'rgba(154,164,178,.35)', frame);
+    if (p.kind === 'verrou') box3(B[0] - 0.07, B[1] - 0.07, B[0] + 0.07, B[1] + 0.07, 0.95, 1.2, bad ? ['#ff6b5e', '#c0443a', '#99352d'] : locked ? ['#d64541', '#a8352f', '#8a2b26'] : ['#4ccb7f', '#2f9c5e', '#237a48']);
   }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
@@ -297,9 +305,10 @@
           B.push({ k: dk(cx, cy) + 0.1, f: () => drawLight(x, y, v, false) });
           labels.push({ t: p.name + (v.s ? ' ♪' : ''), p: P(cx, cy, 2.95), on: v.r || v.o || v.g || v.s, bad: v.r });
         } else if (p.t === 'door') {
-          const op = !ioOn(ioIndex(p.name));
-          B.push({ k: dk(cx, cy) + 0.1, f: () => drawDoor(p, op, false) });
-          labels.push({ t: p.name + (op ? ' ouverte' : ' fermée'), p: P(cx, cy, 1.9), on: !op, bad: op });
+          // En Édition l'usine est à l'arrêt : la porte se dessine fermée, sans dire d'état.
+          const op = !edit && !ioOn(ioIndex(p.name)), lk = !op && (edit ? p.kind === 'verrou' : doorLocked(p, st));
+          B.push({ k: dk(cx, cy) + 0.1, f: () => drawDoor(p, op, false, lk) });
+          labels.push({ t: edit ? p.name : p.name + ' ' + doorWord(p, op, st), p: P(cx, cy, 1.9), on: !edit && !op, bad: op });
         } else if (p.t === 'deco') {
           B.push({ k: dk(cx, cy) + 0.1, f: () => drawDeco(p, false) });
         } else if (p.t === 'turn') {
@@ -543,7 +552,7 @@
       else if (t === 'lift') { for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 2.45], bad ? '#ff6b5e' : '#7d8793', 3); box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0.88, 1, col(C_CONV)); chevron(cx, cy, 1, [1, 0], '#e6e9ed'); }
       else if (t === 'turn') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1, col(['#3d4754', '#2f3742', '#262d36', '#8f9aa7'])); chevron(cx, cy, 1, [1, 0], '#e6e9ed'); }
       else if (t === 'pal') box3(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 0.22, col(['#b88a4a', '#8a6634', '#6e5129', '#5c4422']));
-      else if (t === 'door') drawDoor(p, false, bad);
+      else if (t === 'door') drawDoor(p, false, bad, true);
       else if (t === 'div') drawDiv(x, y, 'E', p.side || 'droite', false, bad);
       else if (t === 'push') { box3(cx - 0.45, cy - 0.3, cx + 0.35, cy + 0.3, 1, 1.5, col(C_BODY)); seg([cx + 0.35, cy, 1.28], [cx + 0.75, cy, 1.28], bad ? '#ff6b5e' : '#c3cad4', 4); chevron(cx + 0.75, cy, 1.28, [1, 0], bad ? '#ff6b5e' : '#e6e9ed'); }
       else if (t === 'bal') quad([[0.04, 0.04, 1.02], [0.96, 0.04, 1.02], [0.96, 0.96, 1.02], [0.04, 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f');

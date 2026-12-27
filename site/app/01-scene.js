@@ -7,7 +7,7 @@
     ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
     ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => grab('lecons/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => grab('lecons/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -45,7 +45,8 @@
       else if (p.t === 'courbe') L.push(at + ' ' + p.name + ' rayon ' + fnum(p.r || 1) + ' angle ' + fnum(p.sw || 90));
       else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size + (p.size === 'mesure' ? ' ' + dimsText(p.dims) : '') : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
       else if (p.t === 'lift' || p.t === 'turn') L.push(at + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
-      else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
+      else if (p.t === 'door') L.push(at + ' ' + p.name + (p.kind === 'verrou' || p.kind === 'immat' ? ' ' + p.kind : '')); // verrou : sortie NOM_DEV ; immat : barrière immatérielle
+      else if (p.t === 'light' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
       else if (p.t === 'deco') L.push(at + ' ' + p.kind);
       else if (p.t === 'div') L.push(at + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
       else if (p.t === 'bin') L.push(at);
@@ -89,7 +90,8 @@
           if (k === 'cadence') p.every = n(v) || 1000; else if (k === 'hasard') p.rand = n(v); else if (k === 'max') p.max = n(v); else if (k === 'nom' && v && !p.name) p.name = U(v);
         }
       } else if (p.t === 'lift' || p.t === 'turn') { p.name = U(o[0]); if (p.t === 'lift') p.floors = o[1] === 'etages' ? Math.max(2, Math.min(4, n(o[2]))) : 2; }
-      else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') p.name = U(o[0]);
+      else if (p.t === 'door') { p.name = U(o[0]); p.kind = o[1] === 'verrou' || o[1] === 'immat' ? o[1] : ''; }
+      else if (p.t === 'light' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') p.name = U(o[0]);
       else if (p.t === 'deco') p.kind = DECOS.indexOf(o[0]) >= 0 ? o[0] : 'cone';
       else if (p.t === 'div') { p.name = U(o[0]); p.side = o[1] === 'gauche' ? 'gauche' : 'droite'; }
       else if (p.t === 'sens') { p.name = U(o[1]); const r = o.slice(2); sensReadOpts(p, o[0], r); p.nf = r.indexOf('nf') >= 0; p.lvl = r.indexOf('haut') >= 0 ? 'haut' : r.indexOf('milieu') >= 0 ? 'milieu' : 'bas'; }
@@ -176,6 +178,13 @@
     for (const k of Object.keys(runIo)) if (phase[k] == null) phase[k] = 0;
   }
   const ioIndex = (name) => IO.findIndex((d) => d.name === name);
+  // Porte à verrou retenue par son verrou : le cœur donne un bit par porte à verrou, dans l'ordre de la scène (1 : déverrouillée).
+  const doorLocked = (p, st) => {
+    if (p.kind !== 'verrou') return false;
+    const k = scene.parts.filter((q) => q.t === 'door' && q.kind === 'verrou').findIndex((q) => q.name === p.name);
+    return k >= 0 && !(((st[14] || 0) >> k) & 1);
+  };
+  const doorWord = (p, open, st) => (p.kind === 'immat' ? (open ? 'franchie' : 'libre') : open ? 'ouverte' : doorLocked(p, st) ? 'verrouillée' : 'fermée');
 
   // ---------- Synchronisation avec le cœur ----------
   let mode = 'sim', wantRun = true, progOk = false, sel = -1;

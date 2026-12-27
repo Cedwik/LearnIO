@@ -1,13 +1,13 @@
   // ---------- Éditeur (placement libre, comme en CAO) ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['courbe', 'Convoyeur courbe', '#5f6873'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
-    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'], ['immat', 'Barrière immatérielle', '#ff6b5e'],
     ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']]
     .concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].nom, SENS_TYPES[k].couleur])); // genres de capteurs en données
   let tool = 'sel', toolAng = 0, decoKind = 'barriere';
   // Liste des composants à gauche de l'usine (mode Édition), rangée par familles ; une ligne sur deux un peu plus claire.
   const GROUPS = [['Outils', ['sel', 'move', 'erase']], ['Convoyeurs', ['conv', 'courbe', 'src', 'bin', 'div', 'lift', 'turn', 'pal']],
-    ['Capteurs', ['opt'].concat(Object.keys(SENS_TYPES), ['ind', 'las', 'bal', 'code', 'col'])], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
+    ['Capteurs', ['opt'].concat(Object.keys(SENS_TYPES), ['ind', 'las', 'bal', 'code', 'col'])], ['Actionneurs', ['push', 'stop', 'vfd', 'light']], ['Sécurité', ['door', 'immat']], ['Autres', ['tank', 'deco']]];
   const TOOL_BY = {}; TOOLS.forEach((t) => { TOOL_BY[t[0]] = t; });
   GROUPS.forEach(([title, ids]) => {
     $('tools').appendChild(mk('h3', null, title));
@@ -145,7 +145,8 @@
     else if (tool === 'tank') sp.name = freeName('CUVE');
     else if (tool === 'push') sp.name = freeName('V');
     else if (tool === 'light') sp.name = freeName('COL');
-    else if (tool === 'door') sp.name = freeName('PORTE');
+    else if (tool === 'door') { sp.name = freeName('PORTE'); sp.kind = ''; }
+    else if (tool === 'immat') { sp.t = 'door'; sp.kind = 'immat'; sp.name = freeName('BI'); } // barrière immatérielle : une porte sans battant
     else if (tool === 'deco') sp.kind = decoKind;
     return { specs: [sp] };
   }

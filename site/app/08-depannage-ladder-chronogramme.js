@@ -13,6 +13,8 @@
     sorti: ['Le capteur de position {n} reste à 0 : l\'automate ne voit jamais le vérin arriver au bout.', 'Le capteur de position {n} reste à 1, même vérin rentré.'],
     btn: ['Le bouton {n} ne transmet plus rien (contact ou fil coupé).', 'Le bouton {n} est resté collé à 1.'],
     aru: ["Le contact de l'arrêt d'urgence {n} reste ouvert : l'automate croit qu'il est enfoncé (fil coupé). C'est le bon côté : une coupure arrête l'usine.", "Le contact de l'arrêt d'urgence {n} reste fermé (contact soudé) : l'automate ne voit plus l'appui. Seule la coupure de puissance arrête encore les machines."],
+    immat: ['La barrière immatérielle {n} reste à 0 : l\'automate la croit franchie (colonne déréglée ou fil coupé).', 'La barrière immatérielle {n} reste à 1 : l\'automate ne voit plus qu\'on la franchit. Seule la coupure de puissance protège encore.'],
+    dlock: ['Le verrou {n} ne se libère pas alors que sa sortie est à 1 (bobine ou fil coupé) : la porte reste fermée.', 'Le verrou {n} reste libéré, même sortie à 0 : la porte peut s\'ouvrir machine en marche.'],
     door: ['Le contact de la porte {n} reste ouvert : l\'automate croit la porte ouverte (fil coupé).', 'Le contact de la porte {n} reste fermé : l\'automate ne voit plus la porte s\'ouvrir. Seule la coupure de puissance protège encore.'],
     lflr: ["Le capteur d'étage {n} reste à 0 : l'automate ne voit plus l'ascenseur arriver à cet étage.", "Le capteur d'étage {n} reste à 1, même quand l'ascenseur est ailleurs."],
     motor: ['Le moteur {n} ne tourne pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'Le moteur {n} tourne en permanence, même sortie à 0 (contacteur collé).'],

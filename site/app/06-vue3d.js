@@ -275,6 +275,7 @@
     let type = TYPE_TXT[p.t] || '';
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
     if (p.t === 'sens') type = sensName(p);
+    if (p.t === 'door' && p.kind === 'immat') type = 'Barrière immatérielle';
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '');
     const named = BELTS.has(p.t) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
@@ -286,10 +287,11 @@
       : p.t === 'sens' && !meas ? [['opt', 'Optique']].concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].court]), [['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']])
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
       : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']]
+      : p.t === 'door' ? [['', 'Porte'], ['verrou', 'Porte à verrou'], ['immat', 'Barrière immatérielle']]
       : p.t === 'deco' ? [['barriere', 'Barrière'], ['rayonnage', 'Rayonnage'], ['armoire', 'Armoire'], ['cone', 'Cône'], ['marquage', 'Marquage au sol']] : [];
     $('inspKindRow').hidden = !opts.length;
     $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : p.t === 'tank' ? 'Vannes' : 'Type';
-    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
+    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind || '', (v) => edit(() => {
       if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop';
       else if (p.t === 'deco') { p.kind = v; decoKind = v; } // le cœur refuse si la case est déjà prise
       else if (p.t === 'sens') { p.kind = v; p.reach = SENS_TYPES[v] ? SENS_TYPES[v].portee || 0 : 0; if (sensBase(v) !== 'opt') p.mat = ''; if (v === 'las') { p.lvl = 'bas'; p.nf = false; p.col = ''; } }
@@ -359,6 +361,8 @@
     }
     $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
       : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
+      : p.t === 'door' && p.kind === 'immat' ? 'Entrée ' + p.name + ' : 1 barrière libre, 0 franchie. Franchie, elle coupe la puissance comme l\'arrêt d\'urgence, sans rien à ouvrir. On la franchit et on la libère sur le pupitre.'
+      : p.t === 'door' && p.kind === 'verrou' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte. Sortie ' + p.name + '_DEV : à 1, le verrou libère la porte ; à 0 ou puissance coupée, il la retient fermée. Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence.'
       : p.t === 'door' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte (contact à ouverture). Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence. On l\'ouvre et la referme sur le pupitre.'
       : meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse)  : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg pour une petite, moyenne ou grande ; sur mesure, selon son volume.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
       : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'

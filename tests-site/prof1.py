@@ -1,5 +1,5 @@
 # 0.30.0 : le prof (cours pas à pas, sans IA), essayé au doigt sur un téléphone simulé, puis leçon par leçon.
-#  - onglet Prof : neuf leçons, notion et consigne, langage du cours, avancement gardé ;
+#  - onglet Prof : onze leçons (dix et onze depuis la 0.31 : porte verrouillée, barrière immatérielle), notion et consigne, langage du cours, avancement gardé ;
 #  - une leçon installe sa scène et son programme de départ dans le langage choisi ;
 #  - le prof essaie le programme chargé et explique la première chose qui ne va pas ; il le fait tout seul après « Charger » ;
 #  - bandeau du prof dans l'atelier ; indices ; solution (qui ne valide pas la leçon) ; leçon suivante d'un toucher ;
@@ -27,7 +27,8 @@ def lecon(n):
                 f = raw.split(" | ")
                 if len(f) >= 3: x["why"][f[1].strip()] = " | ".join(f[2:]).strip(); x["labels"].append(f[1].strip())
     return x
-L = {n: lecon(n) for n in range(1, 10)}
+NB = 11
+L = {n: lecon(n) for n in range(1, NB + 1)}
 
 t = Tel(); t.boot(); ev = t.ev
 cours = lambda: json.loads(ev("localStorage.getItem('learnio.cours.v1')") or "null")
@@ -53,7 +54,7 @@ def petits(racine):
 # ---------- A. Au doigt : la leçon 1 de bout en bout, en LAD ----------
 T = "A. au doigt, leçon 1 : "
 onglet()
-ok(ev("document.querySelectorAll('#profList li').length") == 9 and "leçon 1" in ev("document.getElementById('profProg').textContent"), T + "1. l'onglet Prof liste neuf leçons et dit par où commencer")
+ok(ev("document.querySelectorAll('#profList li').length") == NB and "leçon 1" in ev("document.getElementById('profProg').textContent"), T + "1. l'onglet Prof liste les onze leçons et dit par où commencer")
 ok(ev("document.querySelector('#profLang button[aria-pressed=true]').dataset.k") == "LAD" and ev("document.querySelector('#profList li.next .pnx').textContent") == "à suivre", T + "2. langage du cours : LAD ; la leçon 1 est « à suivre »")
 t.tap("#profList li button", 0)
 ok(ev("document.getElementById('profTitle').textContent") == L[1]["titre"] and ev("document.querySelectorAll('#profNotion pre').length") == 2 and "BP_MARCHE" in ev("document.getElementById('profTask').textContent"), T + "3. une leçon montre sa notion (deux petits schémas) et sa consigne")
@@ -80,7 +81,7 @@ ok("Bravo" in band() and cours()["faites"] == [1] and not ev("document.getElemen
 sm = petits("#atProf"); ok(not sm, T + "13. bandeau du prof : aucune cible sous 44 px %s" % sm[:3])
 t.tap("#atProfNext", wait=700)
 ok(ev("document.getElementById('atelier').hidden") and vis("profLesson") and ev("document.getElementById('profTitle').textContent") == L[2]["titre"] and "Passer à cette leçon" in ev("document.getElementById('profStart').textContent"), T + "14. « Leçon suivante » : retour à l'onglet Prof, sur la leçon 2")
-t.tap("#profBack"); ok(ev("document.querySelector('#profList li.done .pst').textContent") == "✓" and "1 leçon réussie sur 9" in ev("document.getElementById('profProg').textContent") and "en cours" in ev("document.querySelectorAll('#profList li')[0].textContent"), T + "15. la liste coche la leçon 1 et compte l'avancement")
+t.tap("#profBack"); ok(ev("document.querySelector('#profList li.done .pst').textContent") == "✓" and "1 leçon réussie sur %d" % NB in ev("document.getElementById('profProg').textContent") and "en cours" in ev("document.querySelectorAll('#profList li')[0].textContent"), T + "15. la liste coche la leçon 1 et compte l'avancement")
 t.tap("#profList li button", 1)
 t.tap("#profStart", wait=900)
 ok(vis("profPlay") and "BP_GAUCHE" in scene(), T + "16. d'une leçon à l'autre, « Passer à cette leçon » agit d'un seul toucher")
@@ -121,7 +122,7 @@ def charge(prog):
     ev("(p)=>{const s=document.getElementById('src'); s.value=p; s.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('bLoad').click();}", prog); t.pg.wait_for_timeout(450)
 ev("localStorage.removeItem('learnio.cours.v1')"); t.pg.reload(); t.pg.wait_for_selector("#deskBtns .push"); t.pg.wait_for_timeout(500); onglet()
 conv = {}
-for n in range(1, 10):
+for n in range(1, NB + 1):
     T = "C. leçon %d : " % n
     for lang in ("LAD", "FBD", "SCL"):
         va(n, lang)
@@ -143,8 +144,8 @@ for n in range(1, 10):
     avant = n in (cours() or {"faites": []})["faites"]
     charge(L[n]["solution"] + "// refait par moi\n")
     ok(not avant and "Bravo" in msg() and n in cours()["faites"] and coches().replace("done", "").strip() == "", T + "un bon programme chargé par l'élève : leçon validée, toutes les vérifications cochées")
-ok(all(conv[(n, "LAD")] and conv[(n, "FBD")] for n in range(1, 10)), "C. toutes les solutions se montrent en LAD et en LOG %s" % [k for k, v in conv.items() if not v])
-ok(cours()["faites"] == list(range(1, 10)) and "Les 9 leçons sont réussies" in (t.tap("#profBack") or ev("document.getElementById('profProg').textContent")), "C. les neuf leçons faites : le cours le dit")
+ok(all(conv[(n, "LAD")] and conv[(n, "FBD")] for n in range(1, NB + 1)), "C. toutes les solutions se montrent en LAD et en LOG %s" % [k for k, v in conv.items() if not v])
+ok(cours()["faites"] == list(range(1, NB + 1)) and "Les %d leçons sont réussies" % NB in (t.tap("#profBack") or ev("document.getElementById('profProg').textContent")), "C. toutes les leçons faites : le cours le dit")
 
 # ---------- D. Avancement enregistré : relu avec prudence ----------
 T = "D. avancement : "

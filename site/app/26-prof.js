@@ -21,7 +21,7 @@
     });
     return x.scene && x.scen.trim() && x.checks.length && x.solution.trim() && x.task ? x : null;
   }
-  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
+  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
   // Avancement du cours, gardé dans ce navigateur (revérifié à la lecture) : langage choisi, leçons réussies
   const cours = { lang: 'LAD', faites: [] };
   try {

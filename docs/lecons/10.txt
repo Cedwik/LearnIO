@@ -1,0 +1,97 @@
+titre: 10. La porte verrouillée : n'entrer que machine arrêtée
+--- notion
+Une porte de sécurité donne 1 quand elle est fermée et 0 quand elle est ouverte. Ouverte, elle coupe la puissance, comme un arrêt d'urgence. Mais une machine qui a de l'élan ne s'arrête pas d'un coup : on ne doit pas pouvoir entrer tant qu'elle bouge encore.
+C'est le rôle du verrou. Il retient la porte fermée tant qu'il n'est pas alimenté ; la sortie PORTE_DEV (déverrouiller) le libère. Coupure de courant ou arrêt d'urgence : la porte reste donc verrouillée, c'est le côté sûr.
+La règle : on ne déverrouille que lorsque la machine est arrêtée, et depuis assez longtemps.
+               ┌─────────┐
+       M1      │   TON   │   PORTE_DEV
+  ────┤/├──────┤IN      Q├──────( )────
+        T#2S ──┤PT       │
+               └─────────┘
+En SCL :
+  T_ARRET(IN := NOT M1, PT := T#2S);
+  PORTE_DEV := T_ARRET.Q;
+Dès que M1 repart, la temporisation retombe et le verrou avec elle. Sur le pupitre, essayez d'ouvrir la porte pendant que M1 tourne : elle refuse.
+--- a-faire
+Le prof a écrit la marche et l'arrêt de M1 ; la porte PORTE doit être fermée pour démarrer. Ajoutez le verrou : PORTE_DEV passe à 1 deux secondes après l'arrêt de M1, et retombe dès que M1 repart. Le voyant vert H_LIBRE s'allume quand on peut entrer.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+door 3 2 S PORTE verrou
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp vert H_LIBRE
+--- depart
+// Leçon 10 : la porte verrouillée. La marche et l'arrêt de M1 sont déjà écrits.
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+--- essai
+durée 14 s
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 1,5 s : vérifier M1 = 1 | BP_MARCHE lance toujours M1 | M1 ne démarre plus avec BP_MARCHE. Gardez le réseau de marche et d'arrêt tel qu'il est, et ajoutez le verrou en dessous.
+à 1,6 s : vérifier PORTE_DEV = 0 | La porte est verrouillée pendant que M1 tourne | PORTE_DEV est à 1 alors que M1 tourne : on pourrait entrer dans une machine en marche. Le verrou ne doit se libérer que si M1 est à 0.
+à 2 s : appuie PORTE pendant 1 s
+à 2,6 s : vérifier M1 = 1 | M1 continue : la porte n'a pas pu s'ouvrir | M1 s'est arrêté parce que la porte s'est ouverte pendant la marche. Le verrou doit la retenir : PORTE_DEV à 0 tant que M1 tourne.
+à 4 s : appuie BP_ARRET pendant 0,3 s
+à 5 s : vérifier M1 = 0 | BP_ARRET arrête M1 | M1 ne s'arrête plus avec BP_ARRET. Gardez le réseau de marche et d'arrêt tel qu'il est.
+à 5,1 s : vérifier PORTE_DEV = 0 | Le verrou attend deux secondes après l'arrêt | PORTE_DEV passe à 1 dès que M1 s'arrête : la machine a encore de l'élan. Faites passer NOT M1 par une temporisation TON de 2 s.
+à 7 s : vérifier PORTE_DEV = 1 | Deux secondes après l'arrêt, la porte est déverrouillée | PORTE_DEV reste à 0 : on ne peut jamais entrer. Il faut une temporisation TON lancée par NOT M1, et sa sortie Q sur PORTE_DEV.
+à 7,1 s : vérifier H_LIBRE = 1 | H_LIBRE s'allume quand on peut entrer | H_LIBRE reste éteint. Ajoutez un réseau : contact PORTE_DEV, bobine H_LIBRE.
+à 7,5 s : appuie PORTE pendant 2 s
+à 8 s : appuie BP_MARCHE pendant 0,3 s
+à 9 s : vérifier M1 = 0 | Porte ouverte, BP_MARCHE est refusé | M1 démarre alors que la porte est ouverte. Gardez le contact PORTE dans le réseau de marche.
+à 10,5 s : appuie BP_MARCHE pendant 0,3 s
+à 11,5 s : vérifier M1 = 1 | Porte refermée, BP_MARCHE relance M1 | M1 ne redémarre pas une fois la porte refermée. Vérifiez que rien d'autre que BP_ARRET et PORTE ne coupe la marche.
+à 11,6 s : vérifier PORTE_DEV = 0 | Le verrou retombe dès que M1 repart | PORTE_DEV reste à 1 alors que M1 est reparti. N'utilisez pas de bobine S pour le verrou : une bobine simple, commandée par la sortie Q de la temporisation.
+--- indice
+Deux réseaux de plus sous celui de M1 : une temporisation qui compte le temps d'arrêt, puis le voyant.
+--- indice
+Déclarez T_ARRET : TON. Réseau 2 : contact M1 inversé, boîte TON de 2 s (T_ARRET), bobine PORTE_DEV. Réseau 3 : contact PORTE_DEV, bobine H_LIBRE. En SCL : T_ARRET(IN := NOT M1, PT := T#2S); PORTE_DEV := T_ARRET.Q; H_LIBRE := PORTE_DEV;
+--- piege | La porte est verrouillée pendant que M1 tourne
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+PORTE_DEV := TRUE;
+H_LIBRE := PORTE_DEV;
+--- piege | Le verrou attend deux secondes après l'arrêt
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+PORTE_DEV := NOT M1;
+H_LIBRE := PORTE_DEV;
+--- piege | Deux secondes après l'arrêt, la porte est déverrouillée
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+H_LIBRE := PORTE_DEV;
+--- piege | H_LIBRE s'allume quand on peut entrer
+VAR
+  T_ARRET : TON;
+END_VAR
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+T_ARRET(IN := NOT M1, PT := T#2S);
+PORTE_DEV := T_ARRET.Q;
+--- piege | Porte ouverte, BP_MARCHE est refusé
+VAR
+  T_ARRET : TON;
+END_VAR
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET;
+T_ARRET(IN := NOT M1, PT := T#2S);
+PORTE_DEV := T_ARRET.Q;
+H_LIBRE := PORTE_DEV;
+--- piege | Le verrou retombe dès que M1 repart
+VAR
+  T_ARRET : TON;
+END_VAR
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+T_ARRET(IN := NOT M1, PT := T#2S);
+IF T_ARRET.Q THEN PORTE_DEV := TRUE; END_IF;
+H_LIBRE := PORTE_DEV;
+--- solution
+VAR
+  T_ARRET : TON;
+END_VAR
+M1 := (BP_MARCHE OR M1) AND NOT BP_ARRET AND PORTE;
+T_ARRET(IN := NOT M1, PT := T#2S);
+PORTE_DEV := T_ARRET.Q;
+H_LIBRE := PORTE_DEV;

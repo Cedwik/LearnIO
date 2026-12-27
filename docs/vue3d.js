@@ -62,7 +62,7 @@ function restyle(o, map) {
 
 // Modèles fabriqués par docs/modeles3d/fabrique (fabrique.py et pieces.py)
 const MODELES = { conv: 'convoyeur', verin: 'verin', citerne: 'citerne', arrivee: 'arrivee', bac: 'bac', ascenseur: 'ascenseur', table: 'table', palette: 'palette',
-  butee: 'butee', variateur: 'variateur', aiguillage: 'aiguillage', porte: 'porte', colonne: 'colonne', capteurs: 'capteurs', balance: 'balance',
+  butee: 'butee', variateur: 'variateur', aiguillage: 'aiguillage', porte: 'porte', immaterielle: 'immaterielle', colonne: 'colonne', capteurs: 'capteurs', balance: 'balance',
   code: 'capteur-code', couleur: 'capteur-couleur', barriere: 'barriere', rayonnage: 'rayonnage', armoire: 'armoire', cone: 'cone' };
 async function loadModels(v) {
   const ld = new GLTFLoader(), q = '?v=' + encodeURIComponent(v), keys = Object.keys(MODELES);
@@ -604,8 +604,20 @@ function build() {
       const arm = node(o, 'Bras');
       live.push({ t: 'div', io: ioOf(i), arm, a0: 0, a1: -Math.PI / 4, name: p.name, tg: tag(p.name, -0.42, BELT + 0.5, left ? 0.42 : -0.42) });
     } else if (p.t === 'door') {
-      const o = add(copie(models.porte)), hinge = node(o, 'Battant');
-      live.push({ t: 'door', io: ioOf(i), hinge, name: p.name, tg: tag(p.name, cx + 0.45, 1.9, cz) });
+      // Porte, porte à verrou (boîtier sur le montant, voyant rouge tant qu'il la retient) ou barrière immatérielle (colonnes et faisceaux)
+      const it = { t: 'door', io: ioOf(i), name: p.name, kind: p.kind || '', tg: tag(p.name, cx + 0.45, 1.9, cz) };
+      if (p.kind === 'immat') {
+        const o = add(copie(models.immaterielle));
+        it.led = own(o, 'Voyant barrière'); it.ray = own(o, 'Faisceaux');
+      } else {
+        const o = add(copie(models.porte)), lock = node(o, 'Verrou');
+        it.hinge = node(o, 'Battant');
+        if (p.kind === 'verrou') { it.led = own(o, 'Voyant verrou'); it.bolt = node(o, 'Pêne'); it.k = Math.max(0, api.scene.parts.filter((q) => q.t === 'door' && q.kind === 'verrou').indexOf(p)); }
+        else if (lock) lock.visible = false;
+      }
+      if (it.led) it.led.emissive = new THREE.Color(0x000000);
+      if (it.ray) it.ray.emissive = new THREE.Color(0xff3b2f);
+      live.push(it);
     } else if (p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code')) {
       add(copie(p.kind === 'bal' ? models.balance : models.code));
       live.push({ t: 'meas', io: ioOf(i), name: p.name, bal: p.kind === 'bal', tg: tag(p.name, cx + q[0] * 0.48, p.kind === 'bal' ? 0.8 : 1.4, cz + q[1] * 0.48) });
@@ -712,8 +724,13 @@ function update() {
       const o2 = on(it.io); it.arm.rotation.y = o2 ? it.a1 : it.a0;
       setTag(it.tg, it.tg.text, o2 ? 'on' : '');
     } else if (it.t === 'door') {
-      const op = !on(it.io); it.hinge.rotation.y = op ? -Math.PI / 2 : 0; // s'ouvre vers l'intérieur de la case
-      setTag(it.tg, it.name + (op ? ' ouverte' : ''), op ? 'bad' : '');
+      // En Édition l'usine est à l'arrêt : la porte se montre fermée, sans dire d'état.
+      const ed = editing(), op = !ed && !on(it.io), lk = it.kind === 'verrou' && !op && (ed || !(((st[14] || 0) >> it.k) & 1));
+      if (it.hinge) it.hinge.rotation.y = op ? -Math.PI / 2 : 0; // s'ouvre vers l'intérieur de la case
+      if (it.ray) { it.ray.opacity = op ? 0.95 : 0.3; it.ray.emissiveIntensity = op ? 1.4 : 0.25; } // faisceaux vifs quand quelqu'un les coupe
+      if (it.led) { const c = (it.ray ? op : lk) ? 0xff5a4d : 0x4ccb7f; it.led.color.setHex(c); it.led.emissive.setHex(c); it.led.emissiveIntensity = 1.2; }
+      if (it.bolt) it.bolt.visible = lk;
+      setTag(it.tg, it.name + (ed ? '' : it.ray ? (op ? ' franchie' : '') : op ? ' ouverte' : lk ? ' verrouillée' : ''), op ? 'bad' : '');
     } else if (it.t === 'stop') {
       it.bar.position.y = on(it.io) ? 0.72 : 0.5;
     } else if (it.t === 'liftsens') {
@@ -833,7 +850,7 @@ export function stop() { running = false; cancelAnimationFrame(raf); }
 // ---------- Catalogue de l'éditeur : petites images des pièces, et pièce fantôme pendant un glisser-déposer ----------
 // Outil de l'éditeur → modèle, et les éléments à cacher (les têtes des autres capteurs).
 const CATA = { conv: ['conv'], courbe: ['conv'], src: ['arrivee'], bin: ['bac'], push: ['verin'], stop: ['butee'], vfd: ['variateur'], tank: ['citerne'],
-  lift: ['ascenseur'], turn: ['table'], pal: ['palette'], bal: ['balance'], code: ['code'], col: ['couleur'], div: ['aiguillage'], door: ['porte'],
+  lift: ['ascenseur'], turn: ['table'], pal: ['palette'], bal: ['balance'], code: ['code'], col: ['couleur'], div: ['aiguillage'], door: ['porte', ['Verrou']], immat: ['immaterielle'],
   light: ['colonne'], deco: ['rayonnage'], opt: ['capteurs', ['Tête inductive', 'Tête laser']], ind: ['capteurs', ['Tête optique', 'Réflecteur', 'Tête laser']],
   las: ['capteurs', ['Tête optique', 'Réflecteur', 'Tête inductive']] };
 function catalogObject(id, kind) {

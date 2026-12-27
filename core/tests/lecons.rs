@@ -67,7 +67,7 @@ fn premier_echec(l: &Lecon, prog: &str) -> Option<String> {
     None
 }
 
-const NB: u32 = 9;
+const NB: u32 = 11;
 
 #[test]
 fn chaque_lecon_est_complete() {

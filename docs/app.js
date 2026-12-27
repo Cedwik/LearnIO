@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.30.3', BUILD = '26/12/2026 20:09'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.31.0', BUILD = '27/12/2026 01:02'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -302,7 +302,7 @@
     ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
     ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => grab('lecons/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => grab('lecons/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -340,7 +340,8 @@
       else if (p.t === 'courbe') L.push(at + ' ' + p.name + ' rayon ' + fnum(p.r || 1) + ' angle ' + fnum(p.sw || 90));
       else if (p.t === 'src') L.push(at + ' ' + p.kind + (p.size && p.size !== 'moyen' ? ' ' + p.size + (p.size === 'mesure' ? ' ' + dimsText(p.dims) : '') : '') + (p.every && p.every !== 1000 ? ' cadence ' + p.every : '') + (p.rand ? ' hasard ' + p.rand : '') + (p.max ? ' max ' + p.max : '') + (p.name ? ' nom ' + p.name : '') + (p.colors ? ' couleurs' : ''));
       else if (p.t === 'lift' || p.t === 'turn') L.push(at + ' ' + p.name + (p.t === 'lift' && p.floors > 2 ? ' etages ' + p.floors : ''));
-      else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
+      else if (p.t === 'door') L.push(at + ' ' + p.name + (p.kind === 'verrou' || p.kind === 'immat' ? ' ' + p.kind : '')); // verrou : sortie NOM_DEV ; immat : barrière immatérielle
+      else if (p.t === 'light' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') L.push(at + ' ' + p.name);
       else if (p.t === 'deco') L.push(at + ' ' + p.kind);
       else if (p.t === 'div') L.push(at + ' ' + p.name + ' ' + (p.side === 'gauche' ? 'gauche' : 'droite'));
       else if (p.t === 'bin') L.push(at);
@@ -384,7 +385,8 @@
           if (k === 'cadence') p.every = n(v) || 1000; else if (k === 'hasard') p.rand = n(v); else if (k === 'max') p.max = n(v); else if (k === 'nom' && v && !p.name) p.name = U(v);
         }
       } else if (p.t === 'lift' || p.t === 'turn') { p.name = U(o[0]); if (p.t === 'lift') p.floors = o[1] === 'etages' ? Math.max(2, Math.min(4, n(o[2]))) : 2; }
-      else if (p.t === 'light' || p.t === 'door' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') p.name = U(o[0]);
+      else if (p.t === 'door') { p.name = U(o[0]); p.kind = o[1] === 'verrou' || o[1] === 'immat' ? o[1] : ''; }
+      else if (p.t === 'light' || p.t === 'pal' || p.t === 'push' || p.t === 'stop') p.name = U(o[0]);
       else if (p.t === 'deco') p.kind = DECOS.indexOf(o[0]) >= 0 ? o[0] : 'cone';
       else if (p.t === 'div') { p.name = U(o[0]); p.side = o[1] === 'gauche' ? 'gauche' : 'droite'; }
       else if (p.t === 'sens') { p.name = U(o[1]); const r = o.slice(2); sensReadOpts(p, o[0], r); p.nf = r.indexOf('nf') >= 0; p.lvl = r.indexOf('haut') >= 0 ? 'haut' : r.indexOf('milieu') >= 0 ? 'milieu' : 'bas'; }
@@ -471,6 +473,13 @@
     for (const k of Object.keys(runIo)) if (phase[k] == null) phase[k] = 0;
   }
   const ioIndex = (name) => IO.findIndex((d) => d.name === name);
+  // Porte à verrou retenue par son verrou : le cœur donne un bit par porte à verrou, dans l'ordre de la scène (1 : déverrouillée).
+  const doorLocked = (p, st) => {
+    if (p.kind !== 'verrou') return false;
+    const k = scene.parts.filter((q) => q.t === 'door' && q.kind === 'verrou').findIndex((q) => q.name === p.name);
+    return k >= 0 && !(((st[14] || 0) >> k) & 1);
+  };
+  const doorWord = (p, open, st) => (p.kind === 'immat' ? (open ? 'franchie' : 'libre') : open ? 'ouverte' : doorLocked(p, st) ? 'verrouillée' : 'fermée');
 
   // ---------- Synchronisation avec le cœur ----------
   let mode = 'sim', wantRun = true, progOk = false, sel = -1;
@@ -802,14 +811,22 @@
     seg([px, py, 1.15], [tip[0], tip[1], 1.15], bad ? '#ff6b5e' : on ? '#4ccb7f' : '#f2b53a', 6);
   }
   // Porte de sécurité, sur le bord de la case du côté de sa direction : fermée dans l'alignement, ouverte d'un quart de tour.
-  function drawDoor(p, open, bad) {
+  // Barrière immatérielle : deux colonnes et leurs faisceaux, sans battant. Porte à verrou : un boîtier sur le montant, rouge tant qu'il retient la porte.
+  function drawDoor(p, open, bad, locked) {
     const d = DV[p.d] || DV.E, q = [-d[1], d[0]], ex = p.x + 0.5 + d[0] * 0.45, ey = p.y + 0.5 + d[1] * 0.45;
     const A = [ex - q[0] * 0.5, ey - q[1] * 0.5], B = [ex + q[0] * 0.5, ey + q[1] * 0.5];
+    if (p.kind === 'immat') {
+      const body = bad ? ['#ff6b5e', '#c0443a', '#99352d'] : ['#f2c200', '#c29b00', '#9c7d00'], ray = bad || open ? '#ff6b5e' : 'rgba(255,107,94,.45)';
+      for (const pt of [A, B]) box3(pt[0] - 0.05, pt[1] - 0.05, pt[0] + 0.05, pt[1] + 0.05, 0, 1.5, body);
+      for (let z = 0.2; z < 1.45; z += 0.2) seg([A[0], A[1], z], [B[0], B[1], z], ray, open ? 2.5 : 1.2);
+      return;
+    }
     const hinge = A, far = open ? [A[0] - d[0] * 0.85, A[1] - d[1] * 0.85] : [A[0] + q[0] * 0.92, A[1] + q[1] * 0.92];
     const post = bad ? '#ff6b5e' : '#3d4754', frame = bad ? '#ff6b5e' : open ? '#ff6b5e' : '#f2c200';
     for (const pt of [A, B]) seg([pt[0], pt[1], 0], [pt[0], pt[1], 1.5], post, 4);
     seg([hinge[0], hinge[1], 1.5], [B[0], B[1], 1.5], post, 3);
     quad([[hinge[0], hinge[1], 0.1], [far[0], far[1], 0.1], [far[0], far[1], 1.35], [hinge[0], hinge[1], 1.35]], 'rgba(154,164,178,.35)', frame);
+    if (p.kind === 'verrou') box3(B[0] - 0.07, B[1] - 0.07, B[0] + 0.07, B[1] + 0.07, 0.95, 1.2, bad ? ['#ff6b5e', '#c0443a', '#99352d'] : locked ? ['#d64541', '#a8352f', '#8a2b26'] : ['#4ccb7f', '#2f9c5e', '#237a48']);
   }
   const C_CONV = ['#2f3742', '#232a33', '#1a1f26', '#465160'];
   const C_SRC = ['#3a4c63', '#2b3a4d', '#223040', '#52698a'];
@@ -892,9 +909,10 @@
           B.push({ k: dk(cx, cy) + 0.1, f: () => drawLight(x, y, v, false) });
           labels.push({ t: p.name + (v.s ? ' ♪' : ''), p: P(cx, cy, 2.95), on: v.r || v.o || v.g || v.s, bad: v.r });
         } else if (p.t === 'door') {
-          const op = !ioOn(ioIndex(p.name));
-          B.push({ k: dk(cx, cy) + 0.1, f: () => drawDoor(p, op, false) });
-          labels.push({ t: p.name + (op ? ' ouverte' : ' fermée'), p: P(cx, cy, 1.9), on: !op, bad: op });
+          // En Édition l'usine est à l'arrêt : la porte se dessine fermée, sans dire d'état.
+          const op = !edit && !ioOn(ioIndex(p.name)), lk = !op && (edit ? p.kind === 'verrou' : doorLocked(p, st));
+          B.push({ k: dk(cx, cy) + 0.1, f: () => drawDoor(p, op, false, lk) });
+          labels.push({ t: edit ? p.name : p.name + ' ' + doorWord(p, op, st), p: P(cx, cy, 1.9), on: !edit && !op, bad: op });
         } else if (p.t === 'deco') {
           B.push({ k: dk(cx, cy) + 0.1, f: () => drawDeco(p, false) });
         } else if (p.t === 'turn') {
@@ -1138,7 +1156,7 @@
       else if (t === 'lift') { for (const [a2, b2] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) seg([x + a2, y + b2, 0], [x + a2, y + b2, 2.45], bad ? '#ff6b5e' : '#7d8793', 3); box3(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0.88, 1, col(C_CONV)); chevron(cx, cy, 1, [1, 0], '#e6e9ed'); }
       else if (t === 'turn') { box3(x + 0.08, y + 0.08, x + 0.92, y + 0.92, 0, 1, col(['#3d4754', '#2f3742', '#262d36', '#8f9aa7'])); chevron(cx, cy, 1, [1, 0], '#e6e9ed'); }
       else if (t === 'pal') box3(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 0.22, col(['#b88a4a', '#8a6634', '#6e5129', '#5c4422']));
-      else if (t === 'door') drawDoor(p, false, bad);
+      else if (t === 'door') drawDoor(p, false, bad, true);
       else if (t === 'div') drawDiv(x, y, 'E', p.side || 'droite', false, bad);
       else if (t === 'push') { box3(cx - 0.45, cy - 0.3, cx + 0.35, cy + 0.3, 1, 1.5, col(C_BODY)); seg([cx + 0.35, cy, 1.28], [cx + 0.75, cy, 1.28], bad ? '#ff6b5e' : '#c3cad4', 4); chevron(cx + 0.75, cy, 1.28, [1, 0], bad ? '#ff6b5e' : '#e6e9ed'); }
       else if (t === 'bal') quad([[0.04, 0.04, 1.02], [0.96, 0.04, 1.02], [0.96, 0.96, 1.02], [0.04, 0.96, 1.02]], null, bad ? '#ff6b5e' : '#4ccb7f');
@@ -1270,7 +1288,7 @@
     edMsg(clip.length + (clip.length > 1 ? ' pièces copiées.' : ' pièce copiée.') + ' « Coller » puis touchez où les poser.', false);
     return true;
   }
-  const PREFIX = (p) => (p.t === 'door' ? 'PORTE' : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].pref : 'S') : '');
+  const PREFIX = (p) => (p.t === 'door' ? (p.kind === 'immat' ? 'BI' : 'PORTE') : p.t === 'div' ? 'AIG' : p.t === 'sens' && p.kind === 'col' ? 'COUL' : p.t === 'light' ? 'COL' : p.t === 'lift' ? 'ASC' : p.t === 'turn' ? 'TT' : p.t === 'pal' ? 'PAL' : p.t === 'sens' && p.kind === 'bal' ? 'POIDS' : p.t === 'sens' && p.kind === 'code' ? 'CODE' : p.t === 'src' && p.name ? 'ARR' : p.t === 'tank' ? 'CUVE' : p.t === 'push' ? 'V' : p.t === 'stop' ? 'B' : p.t === 'vfd' ? 'VF' : p.t === 'sens' ? (p.kind === 'las' ? 'LASER' : SENS_TYPES[p.kind] ? SENS_TYPES[p.kind].pref : 'S') : '');
   // Pièces collées : chacune a un nouveau nom ; les bandes d'un même moteur gardent un moteur commun (nouveau).
   function pasteSpecs(c) {
     if (!clip) return null;
@@ -1320,7 +1338,7 @@
   const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
     pfull: 'Palette pleine (4 caisses)', pn: 'Caisses sur la palette', lm: "Bande de l'ascenseur", lup: "Monter l'ascenseur (0 : descendre)", tm: 'Bande de la table tournante', trot: 'Tourner en position B (0 : position A)', pevac: 'Évacuer la palette', srcon: 'Autoriser les arrivées de caisses', tnb: 'Sonde de niveau bas (10 %)', tnh: 'Sonde de niveau haut (90 %)', tniv: 'Niveau mesuré : 0 à 27648 pour vide à plein', tve: "Vanne d'entrée", tvs: 'Vanne de sortie', tp: 'Pompe de vidange', las: 'Laser de distance : 0 à 27648 pour 0 à 5 m', pot: 'Potentiomètre : 0 à 27648', detat: "Mot d'état du variateur", dvit: 'Vitesse réelle : 16384 = 100 %',
     dcmd: 'Mot de commande du variateur', dcons: 'Consigne de vitesse : 16384 = 100 %', disp: 'Afficheur du pupitre', rentre: 'Vérin rentré', sorti: 'Vérin sorti à fond', btn: 'Bouton du pupitre', motor: 'Moteur de convoyeur', push: 'Sortir le vérin', stop: 'Lever la butée', lamp: 'Voyant du pupitre',
-    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", door: 'Porte de sécurité (1 fermée, 0 ouverte)', div: "Pivoter l'aiguillage (la caisse part sur le côté)", col: 'Couleur : 0 rien, 1 rouge, 2 vert, 3 bleu, 4 sans couleur', lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
+    aru: "Arrêt d'urgence (contact à ouverture : 1 au repos, 0 enfoncé)", door: 'Porte de sécurité (1 fermée, 0 ouverte)', immat: 'Barrière immatérielle (1 libre, 0 franchie)', dlock: 'Déverrouiller la porte (à 1, elle peut s\'ouvrir)', div: "Pivoter l'aiguillage (la caisse part sur le côté)", col: 'Couleur : 0 rien, 1 rouge, 2 vert, 3 bleu, 4 sans couleur', lflr: "Ascenseur arrêté à cet étage", ldn: "Descendre l'ascenseur (avec MONTE : aucun ou les deux = frein serré)",
     kr: 'Colonne lumineuse : rouge', ko: 'Colonne lumineuse : orange', kv: 'Colonne lumineuse : verte', ks: 'Colonne lumineuse : sonnerie' };
   // Petit bouton ✎ qui ouvre un champ pour renommer, sous la ligne.
   function renameBtn(cur, label, apply) {
@@ -1466,17 +1484,31 @@
     });
     box.appendChild(det);
   }
+  // Libellé du bouton d'une porte ou d'une barrière immatérielle sur le pupitre.
+  const DOOR_TXT = (p, open, locked) => (p.kind === 'immat' ? (open ? 'Barrière franchie' : 'Barrière libre') : open ? 'Porte ouverte' : p.kind === 'verrou' && locked ? 'Porte verrouillée' : 'Porte fermée');
+  // Porte verrouillée : le bouton dit non (il tremble un instant) au lieu de ne rien faire.
+  let sayTimer = 0, sayFor = null; // sayFor : le bouton de porte dont parle le message du pupitre
+  function flash(b, name) {
+    b.classList.remove('refus'); void b.offsetWidth; b.classList.add('refus');
+    const s = $('deskSay'); s.textContent = name + ' est verrouillée. Elle se libère quand le programme met ' + name + '_DEV à 1.'; s.hidden = false;
+    sayFor = b; clearTimeout(sayTimer); sayTimer = setTimeout(() => { s.hidden = true; sayFor = null; }, 5000);
+  }
   function buildDesk() {
-    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = []; arus = [];
+    $('deskBtns').textContent = ''; $('deskLamps').textContent = ''; lamps = []; disps = []; arus = []; $('deskSay').hidden = true; sayFor = null;
     let nb = 0, np = 0;
     scene.parts.forEach((p) => {
       if (p.t === 'door') {
         // Porte de sécurité : un appui l'ouvre, un autre la referme (comme si on entrait dans la zone).
-        const k = nb++, box = mk('div', 'pb'), b = mk('button', 'door', 'Porte fermée');
+        // Barrière immatérielle : un appui la franchit, un autre la libère. Porte à verrou : le cœur refuse de l'ouvrir tant qu'elle est verrouillée.
+        const k = nb++, box = mk('div', 'pb wide'), b = mk('button', 'door', DOOR_TXT(p, false, true)); // wide : le bouton de porte est plus large que les autres
         b.setAttribute('aria-pressed', 'false');
-        b.addEventListener('click', () => X.set_button(k, b.classList.contains('down') ? 0 : 1));
+        b.addEventListener('click', () => {
+          const open = b.classList.contains('down');
+          if (!open && b.classList.contains('locked')) { flash(b, p.name); return; }
+          X.set_button(k, open ? 0 : 1);
+        });
         box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
-        arus.push({ el: b, i: ioIndex(p.name), door: true });
+        arus.push({ el: b, i: ioIndex(p.name), door: p });
       } else if (p.t === 'aru') {
         // Arrêt d'urgence coup de poing : un appui l'enfonce et il y reste ; un second appui le réarme (on le tire).
         const k = nb++, box = mk('div', 'pb'), b = mk('button', 'aru');
@@ -1534,13 +1566,13 @@
   // ---------- Éditeur (placement libre, comme en CAO) ----------
   const TOOLS = [['sel', 'Sélection', '#9aa4b2'], ['move', 'Déplacer la vue', '#e6e9ed'], ['conv', 'Convoyeur', '#465160'], ['courbe', 'Convoyeur courbe', '#5f6873'], ['src', 'Arrivée de caisses', '#3a4c63'], ['bin', 'Bac', '#2b3a48'],
     ['push', 'Vérin', '#66727f'], ['opt', 'Capteur optique', '#4ccb7f'], ['ind', 'Capteur inductif', '#5aa9ff'], ['las', 'Capteur laser', '#ff6b5e'], ['stop', 'Butée', '#f2b53a'], ['vfd', 'Variateur', '#d9a43a'], ['tank', 'Citerne', '#5aa9ff'],
-    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'],
+    ['lift', 'Ascenseur', '#8f9aa7'], ['turn', 'Table tournante', '#7d8793'], ['pal', 'Palettiseur', '#b88a4a'], ['bal', 'Balance', '#c3cad4'], ['code', 'Lecteur de code', '#ff6b5e'], ['col', 'Capteur de couleur', '#d64541'], ['div', 'Aiguillage', '#f2b53a'], ['door', 'Porte de sécurité', '#f2c200'], ['immat', 'Barrière immatérielle', '#ff6b5e'],
     ['light', 'Colonne lumineuse', '#4ccb7f'], ['deco', 'Décor', '#f2c200'], ['erase', 'Gomme', '#ff6b5e']]
     .concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].nom, SENS_TYPES[k].couleur])); // genres de capteurs en données
   let tool = 'sel', toolAng = 0, decoKind = 'barriere';
   // Liste des composants à gauche de l'usine (mode Édition), rangée par familles ; une ligne sur deux un peu plus claire.
   const GROUPS = [['Outils', ['sel', 'move', 'erase']], ['Convoyeurs', ['conv', 'courbe', 'src', 'bin', 'div', 'lift', 'turn', 'pal']],
-    ['Capteurs', ['opt'].concat(Object.keys(SENS_TYPES), ['ind', 'las', 'bal', 'code', 'col'])], ['Actionneurs', ['push', 'stop', 'vfd', 'door', 'light']], ['Autres', ['tank', 'deco']]];
+    ['Capteurs', ['opt'].concat(Object.keys(SENS_TYPES), ['ind', 'las', 'bal', 'code', 'col'])], ['Actionneurs', ['push', 'stop', 'vfd', 'light']], ['Sécurité', ['door', 'immat']], ['Autres', ['tank', 'deco']]];
   const TOOL_BY = {}; TOOLS.forEach((t) => { TOOL_BY[t[0]] = t; });
   GROUPS.forEach(([title, ids]) => {
     $('tools').appendChild(mk('h3', null, title));
@@ -1678,7 +1710,8 @@
     else if (tool === 'tank') sp.name = freeName('CUVE');
     else if (tool === 'push') sp.name = freeName('V');
     else if (tool === 'light') sp.name = freeName('COL');
-    else if (tool === 'door') sp.name = freeName('PORTE');
+    else if (tool === 'door') { sp.name = freeName('PORTE'); sp.kind = ''; }
+    else if (tool === 'immat') { sp.t = 'door'; sp.kind = 'immat'; sp.name = freeName('BI'); } // barrière immatérielle : une porte sans battant
     else if (tool === 'deco') sp.kind = decoKind;
     return { specs: [sp] };
   }
@@ -2049,6 +2082,7 @@
     let type = TYPE_TXT[p.t] || '';
     const meas = p.t === 'sens' && (p.kind === 'bal' || p.kind === 'code' || p.kind === 'col');
     if (p.t === 'sens') type = sensName(p);
+    if (p.t === 'door' && p.kind === 'immat') type = 'Barrière immatérielle';
     $('inspType').textContent = type + (p.name ? ' ' + p.name : '');
     const named = BELTS.has(p.t) || p.t === 'push' || p.t === 'sens' || p.t === 'stop' || p.t === 'vfd' || p.t === 'tank' || p.t === 'lift' || p.t === 'turn' || p.t === 'pal' || p.t === 'light' || p.t === 'door' || p.t === 'div' || (p.t === 'src' && !!p.name);
     $('inspNameRow').hidden = !named;
@@ -2060,10 +2094,11 @@
       : p.t === 'sens' && !meas ? [['opt', 'Optique']].concat(Object.keys(SENS_TYPES).map((k) => [k, SENS_TYPES[k].court]), [['ind', 'Inductif (métal)'], ['las', 'Laser (distance)']])
       : p.t === 'vfd' ? [['500', 'Rampe 0,5 s'], ['1000', '1 s'], ['2000', '2 s'], ['5000', '5 s']]
       : p.t === 'tank' ? [['tor', 'Tout ou rien'], ['prop', 'Proportionnelles']]
+      : p.t === 'door' ? [['', 'Porte'], ['verrou', 'Porte à verrou'], ['immat', 'Barrière immatérielle']]
       : p.t === 'deco' ? [['barriere', 'Barrière'], ['rayonnage', 'Rayonnage'], ['armoire', 'Armoire'], ['cone', 'Cône'], ['marquage', 'Marquage au sol']] : [];
     $('inspKindRow').hidden = !opts.length;
     $('inspKindLbl').textContent = p.t === 'vfd' ? 'Rampe' : p.t === 'src' ? 'Caisses' : p.t === 'tank' ? 'Vannes' : 'Type';
-    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind, (v) => edit(() => {
+    if (opts.length) chips($('inspKind'), opts, p.t === 'vfd' ? String(p.ramp || 2000) : p.t === 'tank' ? (p.prop ? 'prop' : 'tor') : p.kind || '', (v) => edit(() => {
       if (p.t === 'vfd') p.ramp = parseInt(v, 10) || 2000; else if (p.t === 'tank') p.prop = v === 'prop';
       else if (p.t === 'deco') { p.kind = v; decoKind = v; } // le cœur refuse si la case est déjà prise
       else if (p.t === 'sens') { p.kind = v; p.reach = SENS_TYPES[v] ? SENS_TYPES[v].portee || 0 : 0; if (sensBase(v) !== 'opt') p.mat = ''; if (v === 'las') { p.lvl = 'bas'; p.nf = false; p.col = ''; } }
@@ -2133,6 +2168,8 @@
     }
     $('inspNote').textContent = meas && p.kind === 'col' ? 'Donne la couleur de la caisse sous lui : 1 rouge, 2 vert, 3 bleu, 4 sans couleur, 0 sans caisse. Pour des caisses peintes, réglez « Couleurs » sur l\'arrivée.'
       : p.t === 'div' ? 'Sortie ' + p.name + ' : à 1, le bras pivote et la caisse qui arrive part sur le côté (convoyeur ou bac à côté). Pas dans un virage.'
+      : p.t === 'door' && p.kind === 'immat' ? 'Entrée ' + p.name + ' : 1 barrière libre, 0 franchie. Franchie, elle coupe la puissance comme l\'arrêt d\'urgence, sans rien à ouvrir. On la franchit et on la libère sur le pupitre.'
+      : p.t === 'door' && p.kind === 'verrou' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte. Sortie ' + p.name + '_DEV : à 1, le verrou libère la porte ; à 0 ou puissance coupée, il la retient fermée. Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence.'
       : p.t === 'door' ? 'Entrée ' + p.name + ' : 1 porte fermée, 0 ouverte (contact à ouverture). Ouverte, elle coupe la puissance comme l\'arrêt d\'urgence. On l\'ouvre et la referme sur le pupitre.'
       : meas ? (p.kind === 'bal' ? 'Donne le poids de la caisse posée sur la case, en grammes (0 sans caisse)  : carton 1,5 / 3 / 6 kg, métal 4 / 9 / 16 kg pour une petite, moyenne ou grande ; sur mesure, selon son volume.' : 'Lit le code de la caisse sous lui : 1, 2 ou 3 (0 sans caisse). Le code est écrit sur chaque caisse.')
       : p.t === 'lift' && (p.floors || 2) > 2 ? 'Sorties : ' + p.name + '_MONTE et ' + p.name + '_DESCEND (aucune ou les deux : frein serré, il reste sur place), ' + p.name + '_M (bande). Entrées : ' + Array.from({ length: p.floors }, (_, k) => p.name + '_E' + k).join(', ') + ' (à 1 quand il est arrêté à cet étage). 2 s par étage.'
@@ -2356,6 +2393,8 @@
     sorti: ['Le capteur de position {n} reste à 0 : l\'automate ne voit jamais le vérin arriver au bout.', 'Le capteur de position {n} reste à 1, même vérin rentré.'],
     btn: ['Le bouton {n} ne transmet plus rien (contact ou fil coupé).', 'Le bouton {n} est resté collé à 1.'],
     aru: ["Le contact de l'arrêt d'urgence {n} reste ouvert : l'automate croit qu'il est enfoncé (fil coupé). C'est le bon côté : une coupure arrête l'usine.", "Le contact de l'arrêt d'urgence {n} reste fermé (contact soudé) : l'automate ne voit plus l'appui. Seule la coupure de puissance arrête encore les machines."],
+    immat: ['La barrière immatérielle {n} reste à 0 : l\'automate la croit franchie (colonne déréglée ou fil coupé).', 'La barrière immatérielle {n} reste à 1 : l\'automate ne voit plus qu\'on la franchit. Seule la coupure de puissance protège encore.'],
+    dlock: ['Le verrou {n} ne se libère pas alors que sa sortie est à 1 (bobine ou fil coupé) : la porte reste fermée.', 'Le verrou {n} reste libéré, même sortie à 0 : la porte peut s\'ouvrir machine en marche.'],
     door: ['Le contact de la porte {n} reste ouvert : l\'automate croit la porte ouverte (fil coupé).', 'Le contact de la porte {n} reste fermé : l\'automate ne voit plus la porte s\'ouvrir. Seule la coupure de puissance protège encore.'],
     lflr: ["Le capteur d'étage {n} reste à 0 : l'automate ne voit plus l'ascenseur arriver à cet étage.", "Le capteur d'étage {n} reste à 1, même quand l'ascenseur est ailleurs."],
     motor: ['Le moteur {n} ne tourne pas alors que sa sortie est à 1 (moteur, contacteur ou fil).', 'Le moteur {n} tourne en permanence, même sortie à 0 (contacteur collé).'],
@@ -3826,7 +3865,7 @@
   // ---------- Schéma de câblage ----------
   // Schéma de principe, dessiné à partir des entrées/sorties de la scène. Les fils sous tension passent au vert.
   let wireKey = '', wireEls = [];
-  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie', door: 'porte NF', div: 'électrovanne', col: 'capteur couleur' };
+  const WSYM = { btn: 'bouton', sens: 'capteur', las: 'laser', rentre: 'fin de course', sorti: 'fin de course', pot: 'potentiomètre', motor: 'moteur', push: 'électrovanne', stop: 'électrovanne', lamp: 'voyant', disp: 'afficheur', aru: "arrêt d'urgence NF", lflr: 'capteur d\'étage', kr: 'colonne', ko: 'colonne', kv: 'colonne', ks: 'sonnerie', door: 'porte NF', immat: 'barrière immatérielle', dlock: 'verrou de porte', div: 'électrovanne', col: 'capteur couleur' };
   function drawWire() {
     const key = IO.map((d) => d.name + d.kind).join('|');
     if (key === wireKey) return;
@@ -3857,7 +3896,7 @@
         const round = d.kind === 'motor' || d.kind === 'lamp' || d.kind === 'kr' || d.kind === 'ko' || d.kind === 'kv';
         const box = g.appendChild(svg(round ? 'circle' : 'rect', round
           ? { cx: sx, cy, r: 13, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5 } : { x: sx - 16, y: cy - 11, width: 32, height: 22, fill: '#0f1216', stroke: TXT, 'stroke-width': 1.5, rx: 3 }));
-        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪', door: '┤/├', div: 'EV', col: 'RVB' }[d.kind] || '?';
+        const glyph = { btn: '┤ ├', sens: '◇', las: '◇→', rentre: '┤ ├', sorti: '┤ ├', pot: '⌇', motor: 'M', push: 'EV', stop: 'EV', lamp: '✕', disp: '888', detat: 'VAR', dvit: 'VAR', dcmd: 'VAR', dcons: 'VAR', tnb: '◇', tnh: '◇', tniv: '4-20', tve: 'EV', tvs: 'EV', tp: 'M', aru: '┤/├', lflr: '◇', lm: 'M', lup: 'M', ldn: 'M', kr: '✕', ko: '✕', kv: '✕', ks: '♪', door: '┤/├', immat: 'OSSD', dlock: 'EV', div: 'EV', col: 'RVB' }[d.kind] || '?';
         txt(sx, cy + 4, glyph, { 'text-anchor': 'middle', 'font-size': 10 });
         const nm = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name;
         txt(sx, cy - 17, nm, { 'text-anchor': 'middle', 'font-weight': 700 });
@@ -4675,7 +4714,16 @@
     if (!DET || document.body.classList.contains('detdesk')) for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
     // Arrêt d'urgence : enfoncé quand son contact (à ouverture) est à 0
-    for (const a of arus) { const dn = a.i >= 0 && !io(a.i); if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); if (a.door) a.el.textContent = dn ? 'Porte ouverte' : 'Porte fermée'; } }
+    for (const a of arus) {
+      const dn = a.i >= 0 && !io(a.i);
+      if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); }
+      if (a.door) { // porte ou barrière immatérielle : son libellé suit son état, verrou compris
+        const lk = !dn && doorLocked(a.door, st), t = DOOR_TXT(a.door, dn, lk);
+        if (a.el.textContent !== t) a.el.textContent = t;
+        if (a.el.classList.contains('locked') !== lk) a.el.classList.toggle('locked', lk);
+        if (!lk && sayFor === a.el) { $('deskSay').hidden = true; sayFor = null; } // déverrouillée : le message n'a plus lieu d'être
+      }
+    }
     buzzer(mode === 'sim' && !paused && !DET && IO.some((d, i) => d.kind === 'ks' && io(i)));
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés
@@ -7377,7 +7425,7 @@
     });
     return x.scene && x.scen.trim() && x.checks.length && x.solution.trim() && x.task ? x : null;
   }
-  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
+  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
   // Avancement du cours, gardé dans ce navigateur (revérifié à la lecture) : langage choisi, leçons réussies
   const cours = { lang: 'LAD', faites: [] };
   try {

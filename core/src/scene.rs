@@ -396,6 +396,8 @@ pub struct Layout {
     /// Numéros (parmi les boutons du pupitre) des arrêts d'urgence et des portes de sécurité (bouton « enfoncé » = porte ouverte).
     pub aru_btn: Vec<usize>,
     pub door_btn: Vec<usize>,
+    /// Portes à verrou : (numéro de bouton de la porte, pièce). La sortie « dlock » de la même pièce la déverrouille.
+    pub door_locks: Vec<(usize, usize)>,
     pub n_div: usize,
     pub n_light: usize,
     pub io: Vec<IoDef>,
@@ -563,7 +565,9 @@ enum P {
     Lamp(String),
     Tank(TankDef, String),
     Aru(String),
-    Door(Pose, String),
+    /// Porte de sécurité. 3e champ : porte à verrou (sortie NOM_DEV pour la déverrouiller).
+    /// 4e champ : barrière immatérielle (même contact : 1 libre, 0 franchie ; son entrée est du genre « immat »).
+    Door(Pose, String, bool, bool),
     Div(Pose, String, i8),
     Light(Pose, String),
     Deco(Pose, bool),
@@ -1034,10 +1038,16 @@ impl Layout {
                     P::Tank(def, n)
                 }
                 "door" => {
-                    if tl.len() != 1 {
-                        return err(line, "une porte de sécurité s'écrit : door (position) NOM");
+                    // 0.31 : « verrou » ajoute la sortie NOM_DEV (à 1, la porte peut s'ouvrir) ; « immat » en fait une barrière immatérielle.
+                    let opt = tl.get(1).copied().unwrap_or("");
+                    if tl.is_empty() || tl.len() > 2 || !["", "verrou", "immat"].contains(&opt) {
+                        return err(line, "une porte de sécurité s'écrit : door (position) NOM, suivi au besoin de verrou ou de immat");
                     }
-                    P::Door(pose, check_name(tl[0], line, &mut used)?)
+                    let n = check_name(tl[0], line, &mut used)?;
+                    if opt == "verrou" {
+                        check_name(&format!("{}_DEV", n), line, &mut used).map_err(|_| format!("Scène, ligne {} : nom de porte trop long ou déjà pris", line))?;
+                    }
+                    P::Door(pose, n, opt == "verrou", opt == "immat")
                 }
                 "div" => {
                     if tl.len() != 2 || !["gauche", "droite"].contains(&tl[1]) {
@@ -1112,6 +1122,7 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
         n_lamp: 0,
         aru_btn: Vec::new(),
         door_btn: Vec::new(),
+        door_locks: Vec::new(),
         n_div: 0,
         n_light: 0,
         io: Vec::new(),
@@ -1246,7 +1257,7 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
                 lay.n_light += 1;
                 r.push(Shape::R(Rect::of(q, 0.5, 0.5)));
             }
-            P::Door(q, _) => r.push(Shape::R(Rect::of(q, 0.5, 0.5))),
+            P::Door(q, ..) => r.push(Shape::R(Rect::of(q, 0.5, 0.5))),
             P::Deco(q, m) => {
                 mark = *m;
                 r.push(Shape::R(Rect::of(q, 0.5, 0.5)));
@@ -1429,7 +1440,7 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
         let (n, kind) = match p {
             P::Btn(n) => (n, "btn"),
             P::Aru(n) => (n, "aru"),
-            P::Door(_, n) => (n, "door"),
+            P::Door(_, n, _, immat) => (n, if *immat { "immat" } else { "door" }),
             _ => continue,
         };
         if lay.n_btn >= MAX_BTN {
@@ -1441,11 +1452,15 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
             }
             lay.aru_btn.push(lay.n_btn);
         }
-        if kind == "door" {
+        if kind == "door" || kind == "immat" {
             if lay.door_btn.len() >= MAX_ARU {
                 return err(*line, "trop de portes de sécurité");
             }
             lay.door_btn.push(lay.n_btn);
+            if let P::Door(_, _, true, _) = p {
+                lay.door_locks.push((lay.n_btn, pi));
+                outs.push(IoDef { name: format!("{}_DEV", n), input: false, kind: "dlock", int: false, part: pi });
+            }
         }
         lay.n_btn += 1;
         ins.push(IoDef { name: n.clone(), input: true, kind, int: false, part: pi });

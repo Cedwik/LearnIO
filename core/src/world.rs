@@ -192,6 +192,8 @@ pub struct World {
     motors: Vec<f32>,
     push: Vec<bool>,
     stops: Vec<bool>,
+    /// Par porte à verrou : vrai si elle est déverrouillée (sa sortie NOM_DEV est alimentée).
+    unlocked: Vec<bool>,
     /// Par citerne : vanne d'entrée, vanne de sortie (0 à 1), pompe.
     tank_cmd: Vec<(f32, f32, bool)>,
     /// Pannes simulées, par entrée/sortie. 0 : aucune, 1 : bloquée à 0 (ou variateur en défaut), 2 : bloquée à 1.
@@ -229,6 +231,7 @@ impl World {
             motors: vec![0.0; lay.n_runs],
             push: vec![false; lay.n_pushers()],
             stops: vec![false; lay.n_stops()],
+            unlocked: vec![false; lay.door_locks.len()],
             tank_cmd: vec![(0.0, 0.0, false); lay.tanks.len()],
             faults: vec![0; n],
             hist: VecDeque::with_capacity(HIST_LEN),
@@ -315,6 +318,9 @@ impl World {
         for b in self.buttons.iter_mut() {
             *b = false;
         }
+        for u in self.unlocked.iter_mut() {
+            *u = false;
+        }
         self.drives = self.lay.drives.iter().map(|(_, ramp)| Drive::new(*ramp)).collect();
         self.error = None;
         self.scans = 0;
@@ -329,8 +335,21 @@ impl World {
     }
 
     pub fn set_button(&mut self, i: usize, on: bool) {
+        // Une porte à verrou ne s'ouvre que déverrouillée (sortie NOM_DEV à 1 et puissance présente).
+        // La refermer est toujours possible.
+        if on && self.door_locked(i) {
+            return;
+        }
         if let Some(b) = self.buttons.get_mut(i) {
             *b = on;
+        }
+    }
+
+    /// Vrai si le bouton n° `i` est une porte à verrou, fermée, que son verrou retient.
+    pub fn door_locked(&self, i: usize) -> bool {
+        match self.lay.door_locks.iter().position(|d| d.0 == i) {
+            Some(k) => !self.unlocked.get(k).copied().unwrap_or(false) && !self.buttons.get(i).copied().unwrap_or(false),
+            None => false,
         }
     }
 
@@ -639,7 +658,7 @@ impl World {
                 }
                 // Arrêt d'urgence : contact à ouverture, 1 au repos, 0 quand il est enfoncé.
                 // Porte de sécurité : 1 fermée, 0 ouverte (contact à ouverture, comme l'arrêt d'urgence).
-                "aru" | "door" => {
+                "aru" | "door" | "immat" => {
                     self.mem[i].b = !self.buttons.get(kb).copied().unwrap_or(false);
                     kb += 1;
                 }
@@ -756,6 +775,15 @@ impl World {
                         self.stops[kt] = v;
                     }
                     kt += 1;
+                }
+                // Verrou de porte : il ne libère la porte que s'il est alimenté. Puissance coupée (arrêt d'urgence), il la retient.
+                "dlock" => {
+                    let part = self.lay.io[i].part;
+                    if let Some(k) = self.lay.door_locks.iter().position(|d| d.1 == part) {
+                        if let Some(u) = self.unlocked.get_mut(k) {
+                            *u = v;
+                        }
+                    }
                 }
                 "tve" | "tvs" | "tp" => {
                     let d = &self.lay.io[i];
@@ -891,6 +919,8 @@ impl World {
             }
         }
         st[12] = self.sim.pallets.min(999_999) as f32;
+        // Portes à verrou déverrouillées : un bit par porte, dans l'ordre de la scène (0 : toutes verrouillées).
+        st[14] = self.unlocked.iter().take(16).enumerate().fold(0u32, |m, (k, u)| m | ((*u as u32) << k)) as f32;
         st[13] = self.sim.held_for; // secondes depuis lesquelles un plateau commandé est retenu par une caisse qui dépasse
         for (k, p) in self.sim.lift_pos.iter().enumerate() {
             st[ST_LIFTS + k] = *p;
@@ -1033,7 +1063,7 @@ impl World {
     /// Numéro du bouton du pupitre qui porte ce nom.
     pub fn button_index(&self, name: &str) -> Option<usize> {
         let up = name.to_ascii_uppercase();
-        self.lay.io.iter().filter(|d| d.kind == "btn" || d.kind == "aru" || d.kind == "door").position(|d| d.name == up)
+        self.lay.io.iter().filter(|d| d.kind == "btn" || d.kind == "aru" || d.kind == "door" || d.kind == "immat").position(|d| d.name == up)
     }
 
     /// Numéro du potentiomètre qui porte ce nom.

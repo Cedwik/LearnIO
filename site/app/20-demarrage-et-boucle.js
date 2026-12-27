@@ -138,7 +138,16 @@
     if (!DET || document.body.classList.contains('detdesk')) for (const l of lamps) l.el.classList.toggle('on', io(l.i));
     for (const d of disps) { const t = d.i >= 0 ? String(Math.round(st[ST.IO + d.i])) : '0'; if (d.el.textContent !== t) d.el.textContent = t; }
     // Arrêt d'urgence : enfoncé quand son contact (à ouverture) est à 0
-    for (const a of arus) { const dn = a.i >= 0 && !io(a.i); if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); if (a.door) a.el.textContent = dn ? 'Porte ouverte' : 'Porte fermée'; } }
+    for (const a of arus) {
+      const dn = a.i >= 0 && !io(a.i);
+      if (a.el.classList.contains('down') !== dn) { a.el.classList.toggle('down', dn); a.el.setAttribute('aria-pressed', String(dn)); }
+      if (a.door) { // porte ou barrière immatérielle : son libellé suit son état, verrou compris
+        const lk = !dn && doorLocked(a.door, st), t = DOOR_TXT(a.door, dn, lk);
+        if (a.el.textContent !== t) a.el.textContent = t;
+        if (a.el.classList.contains('locked') !== lk) a.el.classList.toggle('locked', lk);
+        if (!lk && sayFor === a.el) { $('deskSay').hidden = true; sayFor = null; } // déverrouillée : le message n'a plus lieu d'être
+      }
+    }
     buzzer(mode === 'sim' && !paused && !DET && IO.some((d, i) => d.kind === 'ks' && io(i)));
 
     if (now - fast > 100) { // ladder et chronogramme : 10 fois par seconde, seulement s'ils sont affichés

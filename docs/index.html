@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.30.3"></script>
+<script src="theme.js?v=0.31.0"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -149,6 +149,11 @@ body.fs-panel .under,body.detache .under{display:none}
 .aru{width:84px;height:84px;min-height:84px;padding:0;border-radius:50%;background:radial-gradient(circle at 40% 35%,#ff7b6e,#d1271c 70%);border:11px solid #f2c200;box-shadow:0 7px 0 #6e140e,0 0 0 3px #0c0f12;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .door{min-width:120px;min-height:64px;border-radius:8px;background:#f2c200;color:#0c0f12;font-weight:700;border:0;box-shadow:0 5px 0 #8a6f00}
 .door.down{background:#ff6b5e;color:#0c0f12;box-shadow:0 5px 0 #7a1a14}
+.pb.wide{max-width:136px}
+.door.locked{background:#d9ae00;box-shadow:0 5px 0 #8a6f00,inset 0 0 0 3px #7a1a14}
+.door.refus{animation:refus .3s}
+@keyframes refus{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.desksay{flex-basis:100%;margin:0;padding:6px 10px;border-radius:8px;background:var(--sel);color:var(--amber);font-size:13px}
 .aru.down{transform:translateY(6px);box-shadow:0 1px 0 #6e140e,0 0 0 3px #0c0f12;filter:brightness(.8)}
 .c-vert{background:#4ccb7f}.c-rouge{background:#ff6b5e}.c-jaune{background:#f2b53a}.c-bleu{background:#5aa9ff}.c-blanc{background:#e6e9ed}
 .lamp{width:38px;height:38px;border-radius:50%;border:3px solid var(--edge);opacity:.22}
@@ -186,7 +191,7 @@ body.fs-panel .under,body.detache .under{display:none}
 .tools button[aria-pressed=true]{border-left-color:var(--amber);background:var(--sel);font-weight:600}
 .tools i{flex:none;width:14px;height:14px;border-radius:3px}
 .tools{user-select:none;-webkit-user-select:none}
-.tools button{touch-action:pan-y}
+.tools button{touch-action:pan-y;flex:none}
 .tools button.pic{padding:5px 8px;min-height:58px}
 .tools .thumb{flex:none;width:64px;height:48px;border-radius:5px;background:var(--deep)}
 body.catdrag,body.catdrag *{cursor:grabbing!important}
@@ -544,7 +549,7 @@ html[data-theme=pupitre] .pb>.mono,html[data-theme=pupitre] .count span{backgrou
 html[data-theme=pupitre] .count{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:8px}
 html[data-theme=pupitre] .count b{background:var(--edge);color:#f3f3ef;font:500 26px/1.2 var(--mono);letter-spacing:.12em;padding:5px 12px 5px 15px;border-radius:3px;min-width:92px;text-align:center}
 html[data-theme=pupitre] .count span{text-transform:uppercase}
-html[data-theme=pupitre] .desk .grafdesk,html[data-theme=atelier] .desk .grafdesk{color:var(--txt)}
+html[data-theme=pupitre] .desk .grafdesk,html[data-theme=atelier] .desk .grafdesk,html[data-theme=pupitre] .desk .desksay,html[data-theme=atelier] .desk .desksay{color:var(--txt)}
 /* Folio : le schéma électrique sur papier. Traits à l'encre, angles droits, cartouche sous l'usine */
 html[data-theme=folio]{color-scheme:light;--bg:#f5f6f4;--panel:#ffffff;--line:#9aa7b4;--btn:#ffffff;--txt:#14263a;--mut:#3d4f61;--amber:#14263a;--green:#0a7d44;--red:#c0392b;--blue:#1d5fa8;
 --left:#f5f6f4;--stage:#ffffff;--deep:#ffffff;--screen:#14263a;--sclbg:#ffffff;--well:#f5f6f4;--row:#f5f6f4;--alt:#e9ecea;--hover:#dfe4e2;--sel:#dbe4ee;--selsoft:#eef2f6;--onacc:#ffffff;--edge:#14263a;--line2:#b9c3cc;
@@ -689,6 +694,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <div class="desk" id="desk" aria-label="Pupitre de commande">
 <div class="deskgrp" id="deskBtns"></div>
 <div class="deskgrp" id="deskLamps"></div>
+<p class="sub desksay" id="deskSay" role="status" hidden></p>
 <p class="grafdesk mono" id="grafDesk" hidden aria-live="polite"></p>
 <div class="srcpanel" id="srcPanel" hidden></div>
 <div class="counts">
@@ -1041,7 +1047,8 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <li><b>Arrêt d'urgence</b> (« + Arrêt d'urgence » sous le pupitre, en Édition) : un coup de poing rouge. Un appui l'enfonce et il y reste ; un second appui le réarme (comme quand on le tire). Son contact est <b>à ouverture</b> : l'entrée vaut 1 au repos et 0 quand il est enfoncé, pour qu'un fil coupé arrête aussi l'usine.</li>
 <li>Comme sur une vraie machine, il <b>coupe la puissance</b> même si le programme l'oublie : convoyeurs, variateurs et arrivées s'arrêtent, les vérins rentrent, les vannes se ferment, l'ascenseur et la table tournante restent freinés sur place, les butées gardent leur position. Voyants, colonnes et afficheurs restent allumés. Le programme doit quand même le voir, mémoriser le défaut et demander un réarmement avant de repartir (voir le modèle « Sécurité et étages »).</li>
 <li><b>Colonne lumineuse</b> : sorties <code>_V</code> (vert), <code>_O</code> (orange), <code>_R</code> (rouge) et <code>_S</code> (sonnerie, avec un bip ; « Son : oui / non » sur le pupitre).</li>
-<li><b>Porte de sécurité</b> : posée comme une barrière, tournée comme on veut. Son contact <code>NOM</code> vaut 1 porte fermée, 0 ouverte ; un bouton du pupitre l'ouvre et la referme. Ouverte, elle coupe la puissance comme l'arrêt d'urgence.</li>
+<li><b>Porte de sécurité</b> : posée comme une barrière, tournée comme on veut. Son contact <code>NOM</code> vaut 1 porte fermée, 0 ouverte ; un bouton du pupitre l'ouvre et la referme. Ouverte, elle coupe la puissance comme l'arrêt d'urgence. Dans sa fiche, « Porte à verrou » ajoute la sortie <code>NOM_DEV</code> : à 1, le verrou libère la porte ; à 0, ou puissance coupée, il la retient fermée (le pupitre dit « Porte verrouillée »).</li>
+<li><b>Barrière immatérielle</b> : deux colonnes et leurs faisceaux, sans rien à ouvrir. Son contact <code>NOM</code> vaut 1 barrière libre, 0 franchie ; un bouton du pupitre la franchit et la libère. Franchie, elle coupe la puissance comme l'arrêt d'urgence. Dans la fiche, une porte devient barrière (et l'inverse) d'un toucher.</li>
 <li><b>Aiguillage</b> : posé sur un convoyeur droit. Sa sortie à 1 fait pivoter le bras : la caisse qui arrive part sur le côté choisi (gauche ou droite), vers un convoyeur ou un bac.</li>
 <li><b>Capteur de couleur</b> : donne 1 (rouge), 2 (vert), 3 (bleu), 4 (sans couleur) ou 0 (rien). Réglez « Couleurs » sur une arrivée pour avoir des caisses peintes. Objectifs possibles : <code>bin 1 rouge &gt;= 2</code>.</li>
 <li><b>Décor</b> : barrière, rayonnage, armoire électrique, cône et marquage au sol. Il ne fait rien dans la simulation ; une caisse qui arrive sur un décor tombe. Le marquage au sol peut passer sous les machines.</li>
@@ -1062,7 +1069,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 </ul>
 <h3>Le prof, les exercices et le câblage</h3>
 <ul>
-<li>Onglet <b>Prof</b>, le cours : neuf leçons, de la première bobine au cycle complet (ET, OU, NON, mémoire, Set et Reset, temporisation, compteur, front, séquence). Chaque leçon explique une notion, installe une petite usine et vous laisse faire, en LAD, en LOG ou en SCL.</li>
+<li>Onglet <b>Prof</b>, le cours : onze leçons, de la première bobine au cycle complet, puis la sécurité (ET, OU, NON, mémoire, Set et Reset, temporisation, compteur, front, séquence, porte verrouillée, barrière immatérielle et réarmement). Chaque leçon explique une notion, installe une petite usine et vous laisse faire, en LAD, en LOG ou en SCL.</li>
 <li>Le prof essaie votre programme dès que vous le chargez (ou avec « Montrer au prof »), sur une usine à part : il coche ce qui marche et explique la première chose qui ne va pas, et pourquoi. Il donne des indices, et sa solution si vous la demandez (elle ne valide pas la leçon : refaites-la). Dans l'atelier, un bandeau porte sa consigne et son avis. Aucune IA, rien n'est envoyé : tout marche hors connexion.</li>
 <li>Plus bas dans l'onglet, les <b>exercices libres</b> : dix exercices, du plus simple au tri par couleur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
 <li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
@@ -1149,6 +1156,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.30.3"></script>
+<script src="app.js?v=0.31.0"></script>
 </body>
 </html>

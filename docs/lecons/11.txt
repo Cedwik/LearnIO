@@ -1,0 +1,136 @@
+titre: 11. La barrière immatérielle : réarmer avant de repartir
+--- notion
+Une barrière immatérielle, ce sont deux colonnes qui s'envoient des faisceaux. Rien à ouvrir : on la met là où l'on entre souvent, pour charger ou dégager une caisse. Elle donne 1 quand elle est libre et 0 dès qu'un bras ou un corps coupe un faisceau. Franchie, elle coupe la puissance, comme l'arrêt d'urgence.
+Le piège : dès que la personne ressort, la barrière redevient libre. Si le programme a gardé la marche en mémoire, la machine repart toute seule, alors que quelqu'un a peut-être encore la main dedans.
+La règle : un franchissement se retient dans une mémoire de défaut. On ne l'efface qu'avec un bouton de réarmement, barrière libre, et la machine attend ensuite un nouvel appui sur Marche.
+      BI1                  DEFAUT
+  ────┤/├──────────────────(S)────
+    BP_REARM     BI1       DEFAUT
+  ────┤ ├───────┤ ├────────(R)────
+Deux gestes pour repartir : réarmer, puis Marche. C'est voulu : celui qui réarme a regardé la zone.
+--- a-faire
+Le programme du prof garde la marche en mémoire : après un passage dans la barrière BI1, M1 repart tout seul. Corrigez-le. Un franchissement doit allumer H_DEFAUT et couper la marche ; BP_REARM efface le défaut seulement barrière libre ; M1 ne repart qu'avec un nouvel appui sur BP_MARCHE.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+door 3 2 S BI1 immat
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_REARM
+lamp rouge H_DEFAUT
+--- depart
+// Leçon 11 : la barrière immatérielle. Ce programme repart tout seul : à corriger.
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+--- essai
+durée 14 s
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 1,5 s : vérifier M1 = 1 | BP_MARCHE lance toujours M1 | M1 ne démarre plus avec BP_MARCHE. Barrière libre et sans défaut, un appui sur BP_MARCHE doit suffire.
+à 2 s : appuie BI1 pendant 1,5 s
+à 2,5 s : vérifier H_DEFAUT = 1 | Barrière franchie, H_DEFAUT s'allume | H_DEFAUT reste éteint pendant le franchissement. Il faut une mémoire DEFAUT mise à 1 par BI1 inversé, puis H_DEFAUT := DEFAUT.
+à 2,6 s : vérifier M1 = 0 | Barrière franchie, M1 est coupé | La sortie M1 reste à 1 pendant le franchissement. Gardez le contact BI1 sur M1 : le programme doit couper aussi, pas seulement le câblage.
+à 4,5 s : vérifier M1 = 0 | Barrière libérée, M1 ne repart pas tout seul | M1 est reparti dès que la personne est ressortie : la marche était restée en mémoire. Le défaut doit remettre MARCHE à 0.
+à 4,6 s : vérifier H_DEFAUT = 1 | Le défaut reste retenu tant qu'on n'a pas réarmé | H_DEFAUT s'est éteint tout seul quand la barrière s'est libérée. Le défaut est une mémoire : mise à 1 par le franchissement, effacée seulement par BP_REARM.
+à 5 s : appuie BP_MARCHE pendant 0,3 s
+à 6 s : vérifier M1 = 0 | Sans réarmement, BP_MARCHE est refusé | M1 démarre alors que le défaut n'est pas réarmé. BP_MARCHE ne doit être accepté que si DEFAUT est à 0.
+à 6,5 s : appuie BP_REARM pendant 0,3 s
+à 7,5 s : vérifier H_DEFAUT = 0 | BP_REARM efface le défaut | H_DEFAUT reste allumé après BP_REARM. Barrière libre, BP_REARM doit remettre DEFAUT à 0.
+à 7,6 s : vérifier M1 = 0 | Le réarmement seul ne relance pas M1 | M1 est reparti dès le réarmement : la marche était restée en mémoire derrière le défaut. Le défaut doit remettre MARCHE à 0, pour qu'il faille appuyer de nouveau sur BP_MARCHE.
+à 8 s : appuie BP_MARCHE pendant 0,3 s
+à 9 s : vérifier M1 = 1 | Après réarmement, BP_MARCHE relance M1 | M1 ne redémarre pas après le réarmement. Vérifiez que BP_REARM efface bien DEFAUT et que rien d'autre ne retient la marche.
+à 9,5 s : appuie BI1 pendant 3 s
+à 10,5 s : appuie BP_REARM pendant 1 s
+à 11 s : vérifier H_DEFAUT = 1 | On ne réarme pas tant que la barrière est franchie | Le défaut s'efface alors que quelqu'un est encore dans la barrière. Mettez le contact BI1 en série avec BP_REARM.
+à 13 s : vérifier M1 = 0 | Après le second passage, M1 attend encore | M1 est reparti tout seul après le second passage. Le défaut doit couper la marche à chaque franchissement.
+--- indice
+Trois idées : retenir le franchissement dans une mémoire DEFAUT, ne l'effacer qu'avec BP_REARM barrière libre, et faire tomber MARCHE dès qu'il y a défaut.
+--- indice
+Déclarez DEFAUT : BOOL. BI1 inversé met DEFAUT à 1 (bobine S). BP_REARM et BI1 en série le remettent à 0 (bobine R). BP_MARCHE n'agit que si DEFAUT est à 0. BP_ARRET ou DEFAUT remettent MARCHE à 0. Enfin H_DEFAUT := DEFAUT.
+--- piege | Barrière franchie, H_DEFAUT s'allume
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+--- piege | Barrière libérée, M1 ne repart pas tout seul
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+H_DEFAUT := NOT BI1;
+--- piege | Le défaut reste retenu tant qu'on n'a pas réarmé
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR NOT BI1 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+H_DEFAUT := NOT BI1;
+--- piege | Sans réarmement, BP_MARCHE est refusé
+VAR
+  MARCHE : BOOL;
+  DEFAUT : BOOL;
+END_VAR
+IF NOT BI1 THEN DEFAUT := TRUE; END_IF;
+IF BP_REARM AND BI1 THEN DEFAUT := FALSE; END_IF;
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR NOT BI1 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+H_DEFAUT := DEFAUT;
+--- piege | BP_REARM efface le défaut
+VAR
+  MARCHE : BOOL;
+  DEFAUT : BOOL;
+END_VAR
+IF NOT BI1 THEN DEFAUT := TRUE; END_IF;
+IF BP_MARCHE AND NOT DEFAUT THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DEFAUT THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+H_DEFAUT := DEFAUT;
+--- piege | Le réarmement seul ne relance pas M1
+VAR
+  MARCHE : BOOL;
+  DEFAUT : BOOL;
+END_VAR
+IF NOT BI1 THEN DEFAUT := TRUE; END_IF;
+IF BP_REARM AND BI1 THEN DEFAUT := FALSE; END_IF;
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1 AND NOT DEFAUT;
+H_DEFAUT := DEFAUT;
+--- piege | On ne réarme pas tant que la barrière est franchie
+VAR
+  MARCHE : BOOL;
+  DEFAUT : BOOL;
+END_VAR
+IF NOT BI1 THEN DEFAUT := TRUE; END_IF;
+IF BP_REARM THEN DEFAUT := FALSE; END_IF;
+IF BP_MARCHE AND NOT DEFAUT THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DEFAUT THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+H_DEFAUT := DEFAUT;
+--- solution
+VAR
+  MARCHE : BOOL;
+  DEFAUT : BOOL;
+END_VAR
+IF NOT BI1 THEN DEFAUT := TRUE; END_IF;
+IF BP_REARM AND BI1 THEN DEFAUT := FALSE; END_IF;
+IF BP_MARCHE AND NOT DEFAUT THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DEFAUT THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND BI1;
+H_DEFAUT := DEFAUT;
