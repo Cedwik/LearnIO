@@ -58,82 +58,7 @@ def ecrire(g, nom, info):
 
 # L'arrivée de caisses et le bac sont fabriqués par blender_pieces.py (Blender) depuis la 0.32.
 
-# ---------- Ascenseur ----------
-def ascenseur():
-    g = Glb("Learn I/O pieces.py (ascenseur)")
-    m_mont = g.matiere("Montants", GRIS_BLEU, 0.4, 0.5); m_noir = g.matiere("Socle", ANTHRACITE)
-    m_plat = g.matiere("Plateau", (0.62, 0.66, 0.70), 0.6, 0.4); m_bande = g.matiere("Bande", (0.055, 0.065, 0.075), 0.0, 0.9)
-    m_garde = g.matiere("Garde-corps", JAUNE, 0.2, 0.5); m_mot = g.matiere("Moteur", (0.75, 0.20, 0.08), 0.3, 0.5)
-    m_chaine = g.matiere("Chaîne", (0.25, 0.27, 0.30), 0.8, 0.4)
-    g.noeud("Socle", g.maillage("Socle", fusion(boite(-0.49, 0, -0.49, 0.49, 0.03, -0.39), boite(-0.49, 0, 0.39, 0.49, 0.03, 0.49),
-                                                *[boite(x - 0.06, 0, z - 0.06, x + 0.06, 0.035, z + 0.06) for x in (-0.45, 0.45) for z in (-0.45, 0.45)]), m_noir))
-    # Montants d'un mètre : la vue 3D les étire à la hauteur de l'ascenseur (échelle Y)
-    mont = fusion(*[boite(x - 0.03, 0, z - 0.03, x + 0.03, 1.0, z + 0.03) for x in (-0.45, 0.45) for z in (-0.45, 0.45)])
-    g.noeud("Montants", g.maillage("Montants", mont, m_mont), extras={"learnio": {"mouvement": "échelle Y = hauteur"}})
-    chaine = fusion(*[boite(x - 0.008, 0, z - 0.008, x + 0.008, 1.0, z + 0.008) for x in (-0.41, 0.41) for z in (-0.45, 0.45)])
-    g.noeud("Chaînes", g.maillage("Chaînes", chaine, m_chaine), extras={"learnio": {"mouvement": "échelle Y = hauteur"}})
-    # Traverse d'étage (reprise à chaque étage par la vue 3D)
-    g.noeud("Traverse", g.maillage("Traverse", fusion(*[boite(-0.45, -0.02, z - 0.02, 0.45, 0.02, z + 0.02) for z in (-0.45, 0.45)]), m_mont))
-    # Tête : cadre ouvert (aucun plafond au-dessus des caisses), roues de chaîne aux coins (posée en haut par la vue 3D,
-    # assez haut pour laisser passer la plus grande caisse)
-    tete = fusion(boite(-0.48, 0, -0.48, 0.48, 0.06, -0.40), boite(-0.48, 0, 0.40, 0.48, 0.06, 0.48),
-                  boite(-0.48, 0, -0.40, -0.40, 0.06, 0.40), boite(0.40, 0, -0.40, 0.48, 0.06, 0.40),
-                  *[cylindre('z', (x, -0.03), 0.05, -0.47, -0.43) for x in (-0.41, 0.41)],
-                  *[cylindre('z', (x, -0.03), 0.05, 0.43, 0.47) for x in (-0.41, 0.41)],
-                  cylindre('z', (0.41, -0.03), 0.015, -0.47, 0.47))
-    g.noeud("Tête", g.maillage("Tête", tete, m_mont))
-    # Motoréducteur posé sur le côté du cadre, hors du passage des caisses
-    g.noeud("Moteur", g.maillage("Moteur", fusion(boite(0.30, 0.06, -0.34, 0.48, 0.20, 0.34), cylindre('z', (0.39, 0.13), 0.07, 0.34, 0.50)), m_mot))
-    # Plateau : une petite bande entre deux garde-corps ; origine au dessus de la bande moins 0,04 (comme avant)
-    plat = fusion(boite(-0.42, -0.08, -0.40, 0.42, 0.00, 0.40), boite(-0.44, -0.10, -0.42, 0.44, -0.08, 0.42))
-    k_pm = g.maillage("Châssis du plateau", plat, m_plat)
-    k_bm = g.maillage("Bande du plateau", boite(-0.40, 0.0, -0.30, 0.40, 0.04, 0.30), m_bande)
-    k_gm = g.maillage("Garde-corps", fusion(boite(-0.42, 0.0, -0.40, 0.42, 0.10, -0.36), boite(-0.42, 0.0, 0.36, 0.42, 0.10, 0.40)), m_garde)
-    k1 = g.noeud("Châssis du plateau", k_pm, racine=False); k2 = g.noeud("Bande du plateau", k_bm, racine=False); k3 = g.noeud("Garde-corps", k_gm, racine=False)
-    g.noeud("Plateau", None, translation=(0, BELT - 0.04, 0), enfants=[k1, k2, k3], extras={"learnio": {"mouvement": "translation Y"}})
-    ecrire(g, "ascenseur", {"piece": "lift", "case": "1 x 1 m", "plateau": "noeud Plateau, y = 0,56 au rez-de-chaussée"})
-
-# ---------- Table tournante ----------
-def table():
-    g = Glb("Learn I/O pieces.py (table tournante)")
-    m_socle = g.matiere("Socle", ANTHRACITE, 0.3, 0.6); m_jupe = g.matiere("Jupe", GRIS_BLEU, 0.4, 0.5)
-    m_plat = g.matiere("Plateau", (0.62, 0.66, 0.70), 0.6, 0.4); m_roul = g.matiere("Rouleaux", ACIER, 0.7, 0.3)
-    m_fl = g.matiere("Flèche", BLANC, 0.0, 0.5); m_mot = g.matiere("Moteur", (0.75, 0.20, 0.08), 0.3, 0.5)
-    g.noeud("Socle", g.maillage("Socle", fusion(tronc(0, 0, 0.45, 0.40, 0, 0.06), cylindre('y', (0, 0), 0.34, 0.06, 0.44, seg=32)), m_socle))
-    g.noeud("Jupe", g.maillage("Jupe", fusion(anneau(0.36, 0.42, 0.40, 0.48, seg=36), *[vis(0.39 * math.cos(a), 0.48, 0.39 * math.sin(a)) for a in [k * math.pi / 4 for k in range(8)]]), m_jupe))
-    g.noeud("Moteur", g.maillage("Moteur", fusion(boite(0.18, 0.06, -0.38, 0.38, 0.22, -0.24), cylindre('z', (0.28, 0.14), 0.06, -0.24, -0.16)), m_mot))
-    # Plateau tournant : carré à rouleaux ; origine au centre, y = 0,56
-    k_pm = g.maillage("Plateau tournant", fusion(boite(-0.45, -0.08, -0.45, 0.45, -0.02, 0.45), boite(-0.45, -0.02, -0.45, 0.45, 0.04, -0.38), boite(-0.45, -0.02, 0.38, 0.45, 0.04, 0.45)), m_plat)
-    k_rm = g.maillage("Rouleaux du plateau", fusion(*[cylindre('z', (x, 0.0), 0.035, -0.37, 0.37, seg=14) for x in [-0.40 + k * 0.1 for k in range(9)]]), m_roul)
-    k_fm = g.maillage("Flèche", fusion(boite(0.10, 0.04, -0.012, 0.30, 0.046, 0.012), boite(0.26, 0.04, -0.05, 0.30, 0.046, 0.05)), m_fl)
-    ks = [g.noeud(n, m, racine=False) for n, m in (("Plateau tournant", k_pm), ("Rouleaux du plateau", k_rm), ("Flèche", k_fm))]
-    g.noeud("Plateau", None, translation=(0, BELT - 0.04, 0), enfants=ks, extras={"learnio": {"mouvement": "rotation Y"}})
-    ecrire(g, "table", {"piece": "turn", "case": "1 x 1 m", "plateau": "noeud Plateau, y = 0,56, tourne autour de Y"})
-
-# ---------- Palette (palettiseur) ----------
-def palette():
-    g = Glb("Learn I/O pieces.py (palette)")
-    m_bois = g.matiere("Bois", BOIS, 0.0, 0.85)
-    blocs = fusion(*[boite(x - 0.05, 0.03, z - 0.05, x + 0.05, 0.12, z + 0.05) for x in (-0.38, 0, 0.38) for z in (-0.38, 0, 0.38)])
-    semelles = fusion(*[boite(-0.43, 0, z - 0.05, 0.43, 0.03, z + 0.05) for z in (-0.38, 0, 0.38)])
-    dessus = fusion(*[boite(x - 0.05, 0.12, -0.45, x + 0.05, 0.15, 0.45) for x in (-0.38, -0.19, 0, 0.19, 0.38)],
-                    *[boite(-0.43, 0.12, z - 0.05, 0.43, 0.13, z + 0.05) for z in (-0.38, 0.38)])
-    g.noeud("Palette", g.maillage("Palette", fusion(blocs, semelles, dessus), m_bois))
-    ecrire(g, "palette", {"piece": "pal", "case": "0,9 x 0,9 m", "dessus": 0.15})
-
-# ---------- Butée ----------
-def butee():
-    g = Glb("Learn I/O pieces.py (butée)")
-    m_p = g.matiere("Supports", ANTHRACITE, 0.3, 0.6); m_v = g.matiere("Vérins", ACIER, 0.7, 0.35)
-    supports = fusion(*[boite(-0.03, 0, s * 0.36 - 0.03, 0.03, 0.62, s * 0.36 + 0.03) for s in (-1, 1)],
-                      *[boite(-0.07, 0, s * 0.36 - 0.07, 0.07, 0.015, s * 0.36 + 0.07) for s in (-1, 1)])
-    g.noeud("Supports", g.maillage("Supports", supports, m_p))
-    g.noeud("Vérins", g.maillage("Vérins", fusion(*[cylindre('y', (0, s * 0.36), 0.035, 0.30, 0.48, seg=16) for s in (-1, 1)]), m_v))
-    j, n = rayures(-0.025, -0.06, -0.33, 0.025, 0.06, 0.33, 8)
-    k_j = g.noeud("Lame jaune", g.maillage("Lame jaune", j, g.matiere("Lame", JAUNE, 0.2, 0.5)), racine=False)
-    k_n = g.noeud("Lame noire", g.maillage("Lame noire", n, g.matiere("Lame rayures", NOIR, 0.2, 0.6)), racine=False)
-    g.noeud("Lame", None, translation=(0, 0.50, 0), enfants=[k_j, k_n], extras={"learnio": {"mouvement": "translation Y : 0,50 baissée, 0,72 levée"}})
-    ecrire(g, "butee", {"piece": "stop", "case": "posée en travers de la bande"})
+# L'ascenseur, la table tournante, la palette, la butée et l'aiguillage sont fabriqués par blender_pieces.py depuis la 0.33.
 
 # ---------- Variateur ----------
 def variateur():
@@ -151,19 +76,6 @@ def variateur():
     g.noeud("Pictogramme", g.maillage("Pictogramme", boite(0.06, 1.00, Z - 0.064, 0.12, 1.03, Z - 0.06), m_d))
     g.noeud("Presse-étoupes", g.maillage("Presse-étoupes", fusion(*[cylindre('y', (x, Z), 0.014, 0.52, 0.55, seg=12) for x in (-0.08, 0, 0.08)]), m_n))
     ecrire(g, "variateur", {"piece": "vfd", "case": "posé au bord de la bande (z = 0,43)", "couleur": "matière Boîtier"})
-
-# ---------- Aiguillage ----------
-def aiguillage():
-    g = Glb("Learn I/O pieces.py (aiguillage)")
-    PX, PZ = -0.42, -0.42  # pivot au coin d'entrée, côté droit ; la vue 3D le retourne pour un aiguillage à gauche
-    m_p = g.matiere("Poteau", ANTHRACITE, 0.3, 0.6); m_mot = g.matiere("Moteur", (0.75, 0.20, 0.08), 0.3, 0.5)
-    m_b = g.matiere("Bras", JAUNE, 0.2, 0.5); m_c = g.matiere("Bord caoutchouc", CAOUTCHOUC, 0.0, 0.8)
-    g.noeud("Poteau", g.maillage("Poteau", fusion(cylindre('y', (PX, PZ), 0.05, 0, BELT + 0.04, seg=20), boite(PX - 0.09, 0, PZ - 0.09, PX + 0.09, 0.02, PZ + 0.09)), m_p))
-    g.noeud("Moteur", g.maillage("Moteur", fusion(boite(PX - 0.07, BELT + 0.12, PZ - 0.07, PX + 0.07, BELT + 0.24, PZ + 0.07), cylindre('y', (PX, PZ), 0.03, BELT + 0.04, BELT + 0.12, seg=14)), m_mot))
-    k_b = g.noeud("Palette du bras", g.maillage("Palette du bras", fusion(boite(0.0, -0.045, -0.02, 0.80, 0.045, 0.02), cylindre('y', (0, 0), 0.045, -0.05, 0.05, seg=16)), m_b), racine=False)
-    k_c = g.noeud("Bord du bras", g.maillage("Bord du bras", boite(0.04, -0.04, 0.02, 0.80, 0.04, 0.035), m_c), racine=False)
-    g.noeud("Bras", None, translation=(PX, BELT + 0.07, PZ), enfants=[k_b, k_c], extras={"learnio": {"mouvement": "rotation Y : 0 au repos, -45° pivoté"}})
-    ecrire(g, "aiguillage", {"piece": "div", "case": "pivot au coin d'entrée, côté droit"})
 
 # ---------- Porte de sécurité ----------
 def porte():
@@ -349,7 +261,7 @@ def cone():
     ecrire(g, "cone", {"piece": "deco cone"})
 
 if __name__ == "__main__":
-    ascenseur(); table(); palette(); butee(); variateur(); aiguillage(); porte(); immaterielle(); colonne(); capteurs()
+    variateur(); porte(); immaterielle(); colonne(); capteurs()
     balance(); lecteur("code", 1.18, (0.17, 0.30, 0.42)); lecteur("couleur", 1.03, (0.17, 0.19, 0.22))
     barriere(); rayonnage(); armoire(); cone()
     print("pièces écrites dans", SORTIE)

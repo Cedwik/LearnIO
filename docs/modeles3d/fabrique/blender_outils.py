@@ -29,6 +29,7 @@ GRIS_BLEU = (0.12, 0.25, 0.38); ACIER = (0.62, 0.68, 0.72); CHROME = (0.82, 0.85
 AMBRE = (0.95, 0.71, 0.23); ANTHRACITE = (0.25, 0.29, 0.33); VERT = (0.30, 0.80, 0.50)
 JAUNE = srgb("#f2c200"); NOIR = srgb("#16181b"); ROUGE = srgb("#d64541"); BLANC = srgb("#eef0f2")
 GRIS = srgb("#8f99a4"); CAOUTCHOUC = srgb("#1c1d1f"); LAITON = srgb("#b9953f"); BLEU_TUYAU = srgb("#2f6fd0")
+BOIS = srgb("#b98a54"); ORANGE_MOTEUR = (0.75, 0.20, 0.08); TOLE_CLAIRE = (0.62, 0.66, 0.70)
 
 
 # ---------- Formes : chacune s'ajoute à un maillage en construction (bmesh) ----------
@@ -73,6 +74,11 @@ def contour(l, p, r, n=6, cx=0.0, cz=0.0):
             a = math.radians(a0 + 90 * k / n)
             pts.append((cx + sx * (l / 2 - r) + r * math.cos(a), cz + sz * (p / 2 - r) + r * math.sin(a)))
     return pts
+
+
+def cercle(r, n=32, cx=0.0, cz=0.0):
+    """Cercle vu de dessus : liste de (x, z), utilisable comme un contour."""
+    return [(cx + r * math.cos(2 * math.pi * k / n), cz + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
 
 
 def paroi(bm, ext0, int0, y0, y1, ext1=None, int1=None):
@@ -134,11 +140,13 @@ class Piece:
             b.inputs["Emission Color"].default_value = (*emission, 1); b.inputs["Emission Strength"].default_value = 1.0
         return m
 
-    def objet(self, nom, formes, mat, parent=None, lisse=38, uv=1.0):
+    def objet(self, nom, formes, mat, parent=None, lisse=38, uv=1.0, uv_fn=None):
         """Crée un objet nommé (le nom est lu par docs/vue3d.js).
         formes : un maillage, ou une liste de (maillage, chanfrein en mètres, segments du chanfrein) : chaque
         maillage est fini à part, puis tout est réuni. lisse : angle au-dessus duquel une arête reste vive.
-        uv : nombre de répétitions d'une texture par mètre (projection en boîte)."""
+        uv : nombre de répétitions d'une texture par mètre (projection en boîte).
+        uv_fn : pour une texture qui ne se répète pas (planche d'images), une fonction (x, y, z, axe de la face)
+        -> (u, v), v compté depuis le haut de l'image."""
         if isinstance(formes, bmesh.types.BMesh): formes = [(formes, 0, 0)]
         tout = bmesh.new()
         for bm, chanfrein, segments in formes:
@@ -157,9 +165,18 @@ class Piece:
             for l in f.loops:
                 c = l.vert.co * uv
                 l[couche].uv = (c[1], c[2]) if a == 0 else (c[0], c[2]) if a == 1 else (c[0], c[1])
+                if uv_fn:
+                    q = l.vert.co; l[couche].uv = uv_fn(q[0], q[2], -q[1], 'xzy'[a])
         bmesh.ops.triangulate(tout, faces=tout.faces)
         me = bpy.data.meshes.new(nom); tout.to_mesh(me); tout.free(); me.materials.append(mat)
         o = bpy.data.objects.new(nom, me); bpy.context.collection.objects.link(o)
+        if parent is not None: o.parent = parent
+        return o
+
+    def vide(self, nom, position=(0.0, 0.0, 0.0), parent=None):
+        """Noeud sans forme, placé à `position` : la vue 3D le déplace ou le fait tourner, ses enfants suivent.
+        Les enfants se dessinent dans son repère (cotes comptées depuis ce point)."""
+        o = bpy.data.objects.new(nom, None); o.location = P(*position); bpy.context.collection.objects.link(o)
         if parent is not None: o.parent = parent
         return o
 

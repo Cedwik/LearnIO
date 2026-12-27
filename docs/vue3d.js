@@ -538,16 +538,26 @@ function build() {
     const bm = MAT.belt.clone(); bm.map = bt; bm.side = THREE.DoubleSide;
     g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.3, cg.r + 0.3, BELT, BELT), bm));
     const fm = MAT.frame.clone(); fm.side = THREE.DoubleSide;
-    for (const r of [cg.r - 0.33, cg.r + 0.33]) g.add(new THREE.Mesh(arcStrip(sc, cg, r, r, BELT - 0.16, BELT + 0.03), fm));
-    g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.33, cg.r + 0.33, BELT - 0.16, BELT - 0.16), fm)); // dessous
+    // Longerons comme ceux des bandes droites : âme dehors, aile du dessus au ras de la toile, fond dessous
+    for (const d of [-1, 1]) {
+      g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r + d * 0.335, cg.r + d * 0.335, BELT - 0.16, BELT - 0.002), fm));
+      g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r + d * 0.302, cg.r + d * 0.335, BELT - 0.002, BELT - 0.002), fm));
+    }
+    g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.335, cg.r + 0.335, BELT - 0.16, BELT - 0.16), fm)); // dessous
     const at = (t, l) => { const ph = cg.phi0 + t * cg.sw; return [cg.cx + (cg.r + l) * Math.cos(ph) - sc.w / 2, cg.cy + (cg.r + l) * Math.sin(ph) - sc.h / 2]; };
-    for (const t of [0.06, 0.94]) for (const l of [-0.3, 0.3]) { const q2 = at(t, l), h = BELT - 0.16 + z; g.add(mesh(geoBox(0.05, h, 0.05), MAT.steel, q2[0], -z + h / 2, q2[1])); }
+    // Un repère posé sur la courbe : son axe X suit la bande, son axe Z part vers l'extérieur du virage
+    const onArc = (t) => { const q2 = at(t, 0), h = new THREE.Group(); h.position.set(q2[0], 0, q2[1]); h.rotation.y = Math.PI / 2 - (cg.phi0 + t * cg.sw); g.add(h); return h; };
+    // Piétements et motoréducteur : ceux du modèle de convoyeur, posés le long de la courbe
+    const pied = models.conv.getObjectByName(nameOf('Pieds')), moteur = models.conv.getObjectByName(nameOf('Moteur'));
+    if (pied) for (const t of Math.abs(cg.sw) * cg.r > 1.2 ? [0.2, 0.8] : [0.5]) {
+      const pd = pied.clone(); pd.scale.y = (0.44 + z) / 0.44; pd.position.y = -z; onArc(t).add(pd);
+    }
     live.push({ t: 'belt', name: p.name, tex: bt });
-    if (!shown.has(p.name) && motorIo(p.name) >= 0) {
+    if (moteur && !shown.has(p.name) && motorIo(p.name) >= 0) {
       shown.add(p.name);
-      const m = at(0.5, 0.45), mm = MAT.frame.clone(); mm.color.setHex(0x5f6873);
-      g.add(mesh(geoBox(0.16, 0.16, 0.16), mm, m[0], BELT - 0.1, m[1]));
-      live.push({ t: 'motor', m: mm, c0: 0x5f6873, im: motorIo(p.name), iv: -1, tg: tag(p.name, m[0], z + BELT + 0.2, m[1]) });
+      const m = at(0.5, 0.45), mot = moteur.clone(); mot.material = mot.material.clone(); mot.visible = true;
+      mot.position.x = -0.405; onArc(0.5).add(mot); // le réducteur touche le longeron au milieu du virage
+      live.push({ t: 'motor', m: mot.material, c0: mot.material.color.getHex(), im: motorIo(p.name), iv: -1, tg: tag(p.name, m[0], z + BELT + 0.2, m[1]) });
     }
     void i;
   }

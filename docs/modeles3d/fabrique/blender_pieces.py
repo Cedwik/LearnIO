@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pièces de Learn I/O refaites avec Blender (voir blender_outils.py) : bac, convoyeur, vérin, arrivée de caisses.
+"""Pièces de Learn I/O refaites avec Blender (voir blender_outils.py) : bac, convoyeur, vérin, arrivée de caisses,
+ascenseur, table tournante, palette, butée, aiguillage.
 
 Mêmes cotes et mêmes noms de noeuds que les anciens modèles : docs/vue3d.js les retrouve sans changement.
 Dessus de la bande à y = 0,60 ; rien au-dessus de y = 0,60 dans le passage des caisses (z de -0,30 à 0,30)
@@ -11,10 +12,22 @@ Usage : python3 blender_pieces.py            -> écrit toutes ces pièces dans d
 import math, sys
 import bpy          # avant bmesh : c'est Blender qui l'apporte
 import bmesh
-from blender_outils import (Piece, boite, cylindre, profil, contour, paroi, arrondi, tube, boulon,
-                            GRIS_BLEU, ACIER, CHROME, AMBRE, ANTHRACITE, VERT, JAUNE, NOIR, BLANC, GRIS, CAOUTCHOUC, LAITON, BLEU_TUYAU)
+from blender_outils import (Piece, boite, cylindre, profil, contour, cercle, paroi, arrondi, tube, boulon,
+                            GRIS_BLEU, ACIER, CHROME, AMBRE, ANTHRACITE, VERT, JAUNE, NOIR, BLANC, GRIS, CAOUTCHOUC, LAITON, BLEU_TUYAU,
+                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE)
 
 BELT = 0.60
+
+
+def motoreducteur(bm, ronds, x, y, z, axe, sens=1):
+    """Motoréducteur : un réducteur (cube de 13 cm centré en x, y, z) et un moteur à ailettes qui part le long de l'axe.
+    bm reçoit ce qui se chanfreine en rond (le réducteur), ronds les cylindres."""
+    g = 0.065; boite(bm, x - g, y - g, z - g, x + g, y + g, z + g)
+    c = {'x': (y, z), 'y': (x, z), 'z': (x, y)}[axe]; a = {'x': x, 'y': y, 'z': z}[axe]
+    A = lambda d: a + sens * d
+    cylindre(ronds, axe, c, 0.050, A(0.065), A(0.25), seg=16)
+    for i in range(5): cylindre(ronds, axe, c, 0.060, A(0.085 + i * 0.033), A(0.093 + i * 0.033), seg=16)
+    cylindre(ronds, axe, c, 0.058, A(0.25), A(0.295), seg=16)
 
 
 # ---------- Bac ----------
@@ -223,7 +236,203 @@ def arrivee():
     p.ecrire()
 
 
-PIECES = {"bac": bac, "convoyeur": convoyeur, "verin": verin, "arrivee": arrivee}
+# ---------- Ascenseur ----------
+def ascenseur():
+    p = Piece("ascenseur")
+    m_mont = p.matiere("Montants", GRIS_BLEU, 0.4, 0.5); m_noir = p.matiere("Socle", ANTHRACITE, 0.3, 0.6)
+    m_plat = p.matiere("Plateau", TOLE_CLAIRE, 0.6, 0.4); m_bande = p.matiere("Bande", (0.055, 0.065, 0.075), 0.0, 0.9)
+    m_garde = p.matiere("Garde-corps", JAUNE, 0.2, 0.5); m_mot = p.matiere("Moteur", ORANGE_MOTEUR, 0.3, 0.5)
+    m_chaine = p.matiere("Chaîne", (0.25, 0.27, 0.30), 0.8, 0.4)
+    # Socle : deux semelles, quatre platines sous les montants, boulons d'ancrage
+    bm = bmesh.new(); vis = bmesh.new()
+    for s in (-1, 1):
+        boite(bm, -0.49, 0, s * 0.44 - 0.05, 0.49, 0.03, s * 0.44 + 0.05)
+        for x in (-0.45, 0.45): boite(bm, x - 0.049, 0, s * 0.45 - 0.049, x + 0.049, 0.036, s * 0.45 + 0.049)   # dans le mètre de la pièce
+        for x in (-0.25, 0.0, 0.25): boulon(vis, 'y', (x, s * 0.44), 0.03, 1, 0.013, 0.009)
+    p.objet("Socle", [(bm, 0.005, 1), (vis, 0, 0)], m_noir)
+    # Montants et chaînes d'un mètre : la vue 3D les étire à la hauteur de l'ascenseur (échelle Y), d'où des formes droites
+    bm = bmesh.new()
+    for x in (-0.45, 0.45):
+        for z in (-0.45, 0.45): boite(bm, x - 0.03, 0, z - 0.03, x + 0.03, 1.0, z + 0.03)
+    p.objet("Montants", [(bm, 0.006, 1)], m_mont)
+    bm = bmesh.new()
+    for x in (-0.41, 0.41):
+        for z in (-0.45, 0.45):
+            for d in (-0.0065, 0.0065): boite(bm, x + d - 0.0025, 0, z - 0.007, x + d + 0.0025, 1.0, z + 0.007)
+    p.objet("Chaînes", bm, m_chaine)
+    # Traverse d'étage (reprise à chaque étage par la vue 3D) : deux lisses et leurs goussets
+    bm = bmesh.new()
+    for z in (-0.45, 0.45):
+        boite(bm, -0.42, -0.025, z - 0.02, 0.42, 0.025, z + 0.02)
+        for s in (-1, 1): profil(bm, [(s * 0.42, -0.025), (s * 0.42, -0.12), (s * 0.33, -0.025)], 'z', z - 0.006, z + 0.006)
+    p.objet("Traverse", [(bm, 0.004, 1)], m_mont)
+    # Tête (posée en haut par la vue 3D) : cadre ouvert, aucun plafond au-dessus des caisses ; roues de chaîne, arbre, paliers
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, -0.48, 0, -0.48, 0.48, 0.06, -0.40); boite(bm, -0.48, 0, 0.40, 0.48, 0.06, 0.48)
+    boite(bm, -0.48, 0, -0.40, -0.40, 0.06, 0.40); boite(bm, 0.40, 0, -0.40, 0.48, 0.06, 0.40)
+    for x in (-0.41, 0.41):
+        for s in (-1, 1):
+            cylindre(ronds, 'z', (x, -0.03), 0.05, s * 0.435, s * 0.465, seg=12); cylindre(ronds, 'z', (x, -0.03), 0.022, s * 0.42, s * 0.48, seg=10)
+            boite(bm, x - 0.03, -0.055, s * 0.40 - 0.012, x + 0.03, 0.0, s * 0.40 + 0.012)
+    for x in (-0.41, 0.41): cylindre(ronds, 'z', (x, -0.03), 0.013, -0.47, 0.47, seg=8)
+    p.objet("Tête", [(bm, 0.005, 1), (ronds, 0, 0)], m_mont)
+    # Motoréducteur sur le bord du cadre, hors du passage des caisses (posé en haut par la vue 3D)
+    bm = bmesh.new(); ronds = bmesh.new(); motoreducteur(bm, ronds, 0.40, 0.125, 0.0, 'z', 1)
+    boite(bm, 0.36, 0.19, 0.10, 0.44, 0.225, 0.19)
+    p.objet("Moteur", [(bm, 0.006, 2), (ronds, 0.003, 1)], m_mot)
+    # Plateau (monte et descend) : châssis, petite bande, garde-corps. Son repère : dessus de la bande moins 0,04.
+    plateau = p.vide("Plateau", (0, BELT - 0.04, 0))
+    bm = bmesh.new()
+    boite(bm, -0.42, -0.08, -0.40, 0.42, 0.0, 0.40); boite(bm, -0.44, -0.10, -0.42, 0.44, -0.08, 0.42)
+    for x in (-0.41, 0.41):
+        for s in (-1, 1): boite(bm, x - 0.012, -0.10, s * 0.42, x + 0.012, 0.03, s * 0.462)          # attaches des chaînes
+    p.objet("Châssis du plateau", [(bm, 0.004, 1)], m_plat, parent=plateau, uv=8)
+    boucle = [(0.37 + 0.04 * math.cos(math.radians(a)), 0.04 * math.sin(math.radians(a))) for a in range(-90, 91, 18)] + \
+             [(-0.37 + 0.04 * math.cos(math.radians(a)), 0.04 * math.sin(math.radians(a))) for a in range(90, 271, 18)]
+    bm = bmesh.new(); profil(bm, boucle, 'z', -0.30, 0.30)
+    p.objet("Bande du plateau", bm, m_bande, parent=plateau, lisse=30)
+    bm = bmesh.new(); tu = bmesh.new()
+    for s in (-1, 1):
+        boite(bm, -0.41, 0.0, s * 0.362, 0.41, 0.06, s * 0.37)
+        tube(tu, arrondi([(-0.40, 0.0, s * 0.385), (-0.40, 0.095, s * 0.385), (0.40, 0.095, s * 0.385), (0.40, 0.0, s * 0.385)], 0.035), 0.011)
+        for x in (-0.135, 0.135): cylindre(tu, 'y', (x, s * 0.385), 0.008, 0.0, 0.095, seg=6)
+    p.objet("Garde-corps", [(bm, 0.002, 1), (tu, 0, 0)], m_garde, parent=plateau)
+    p.ecrire()
+
+
+# ---------- Table tournante ----------
+def table():
+    p = Piece("table")
+    m_socle = p.matiere("Socle", ANTHRACITE, 0.3, 0.6); m_jupe = p.matiere("Jupe", GRIS_BLEU, 0.4, 0.5)
+    m_plat = p.matiere("Plateau", TOLE_CLAIRE, 0.6, 0.4); m_roul = p.matiere("Rouleaux", ACIER, 0.7, 0.3)
+    m_fl = p.matiere("Flèche", BLANC, 0.0, 0.5); m_mot = p.matiere("Moteur", ORANGE_MOTEUR, 0.3, 0.5)
+    # Socle : bride boulonnée au sol, fût, couronne, quatre goussets
+    ronds = bmesh.new(); bm = bmesh.new(); vis = bmesh.new()
+    cylindre(ronds, 'y', (0, 0), 0.44, 0.0, 0.025, seg=32); cylindre(ronds, 'y', (0, 0), 0.30, 0.025, 0.40, seg=32)
+    cylindre(ronds, 'y', (0, 0), 0.34, 0.40, 0.44, seg=32)
+    for s in (-1, 1):
+        profil(bm, [(s * 0.30, 0.025), (s * 0.42, 0.025), (s * 0.30, 0.22)], 'z', -0.008, 0.008)
+        profil(bm, [(0.025, s * 0.30), (0.025, s * 0.42), (0.22, s * 0.30)], 'x', -0.008, 0.008)
+    for k in range(8):
+        a = math.radians(22.5 + 45 * k); boulon(vis, 'y', (0.385 * math.cos(a), 0.385 * math.sin(a)), 0.025, 1, 0.014, 0.01)
+    p.objet("Socle", [(ronds, 0.004, 1), (bm, 0.002, 1), (vis, 0, 0)], m_socle)
+    # Jupe : couronne fixe sous le plateau, et ses vis
+    bm = bmesh.new(); vis = bmesh.new(); paroi(bm, cercle(0.42, 36), cercle(0.36, 36), 0.40, 0.48)
+    for k in range(8):
+        a = math.radians(45 * k); boulon(vis, 'y', (0.39 * math.cos(a), 0.39 * math.sin(a)), 0.48, 1, 0.011, 0.007)
+    p.objet("Jupe", [(bm, 0.004, 1), (vis, 0, 0)], m_jupe)
+    # Motoréducteur au pied du fût, et son renvoi
+    bm = bmesh.new(); ronds = bmesh.new(); motoreducteur(bm, ronds, 0.25, 0.11, -0.40, 'x', -1)
+    boite(bm, 0.20, 0.07, -0.34, 0.30, 0.15, -0.27)
+    p.objet("Moteur", [(bm, 0.006, 2), (ronds, 0.003, 1)], m_mot)
+    # Plateau tournant : carré à rouleaux ; son repère est au centre, à y = 0,56
+    plateau = p.vide("Plateau", (0, BELT - 0.04, 0))
+    bm = bmesh.new(); profil(bm, contour(0.90, 0.90, 0.02, 2), 'y', -0.08, -0.03)
+    for s in (-1, 1):
+        profil(bm, [(-0.03, s * 0.45), (0.038, s * 0.45), (0.038, s * 0.385), (0.026, s * 0.385), (0.026, s * 0.438), (-0.03, s * 0.438)], 'x', -0.45, 0.45)
+    p.objet("Plateau tournant", [(bm, 0.004, 1)], m_plat, parent=plateau, uv=8)
+    bm = bmesh.new()
+    for k in range(9):
+        x = -0.40 + k * 0.1; cylindre(bm, 'z', (x, 0.0), 0.035, -0.37, 0.37, seg=14); cylindre(bm, 'z', (x, 0.0), 0.008, -0.386, 0.386, seg=6)
+    p.objet("Rouleaux du plateau", bm, m_roul, parent=plateau)
+    # Flèches sur les deux rives : elles montrent le sens du plateau
+    bm = bmesh.new()
+    for s in (-1, 1):
+        z = s * 0.4175
+        profil(bm, [(-0.12, z - 0.008), (0.04, z - 0.008), (0.04, z - 0.022), (0.12, z), (0.04, z + 0.022), (0.04, z + 0.008), (-0.12, z + 0.008)], 'y', 0.038, 0.041)
+    p.objet("Flèche", bm, m_fl, parent=plateau)
+    p.ecrire()
+
+
+# ---------- Palette (palettiseur) ----------
+def palette():
+    p = Piece("palette")
+    m_bois = p.matiere("Bois", BOIS, 0.0, 0.85)
+    bm = bmesh.new()
+    for z in (-0.38, 0, 0.38): boite(bm, -0.44, 0, z - 0.05, 0.44, 0.025, z + 0.05)                       # semelles
+    for x in (-0.38, 0, 0.38):
+        for z in (-0.38, 0, 0.38): boite(bm, x - 0.06, 0.025, z - 0.05, x + 0.06, 0.103, z + 0.05)       # dés
+        boite(bm, x - 0.06, 0.103, -0.44, x + 0.06, 0.126, 0.44)                                        # traverses
+    for z, l in ((-0.38, 0.07), (-0.19, 0.05), (0, 0.07), (0.19, 0.05), (0.38, 0.07)):
+        boite(bm, -0.45, 0.126, z - l, 0.45, 0.15, z + l)                                               # planches du dessus
+    # La texture de bois de la vue 3D est une planche d'images, pas un motif qui se répète : on vise sa bande de
+    # planche unie (colonnes 0,53 à 0,93, lignes 0,288 à 0,323). Le fil court le long de X ; la teinte varie d'une planche à l'autre.
+    def bois(x, y, z, axe):
+        le_long = z if axe == 'x' else x
+        en_travers = y if axe == 'z' else z if axe == 'y' else y
+        k = (en_travers / 0.15) if axe != 'y' else (en_travers + 0.45) / 0.9
+        return (0.53 + (le_long + 0.45) / 0.9 * 0.40, 0.288 + min(1.0, max(0.0, k)) * 0.035)
+    p.objet("Palette", [(bm, 0.004, 1)], m_bois, uv_fn=bois)
+    p.ecrire()
+
+
+# ---------- Butée ----------
+def butee():
+    p = Piece("butee")
+    m_p = p.matiere("Supports", ANTHRACITE, 0.3, 0.6); m_v = p.matiere("Vérins", ACIER, 0.7, 0.35)
+    m_j = p.matiere("Lame", JAUNE, 0.2, 0.5); m_n = p.matiere("Lame rayures", NOIR, 0.2, 0.6); m_c = p.matiere("Tiges", CHROME, 0.9, 0.2)
+    # Supports : deux poteaux sur platines boulonnées, de part et d'autre de la bande, avec leurs goussets
+    bm = bmesh.new(); vis = bmesh.new()
+    for s in (-1, 1):
+        z = s * 0.37
+        boite(bm, -0.03, 0.012, z - 0.03, 0.03, 0.62, z + 0.03); boite(bm, -0.09, 0, z - 0.06, 0.09, 0.014, z + 0.06)
+        for k in (-1, 1):
+            profil(bm, [(k * 0.03, 0.014), (k * 0.085, 0.014), (k * 0.03, 0.14)], 'z', z - 0.005, z + 0.005)
+            boulon(vis, 'y', (k * 0.068, z + s * 0.035), 0.014, 1, 0.011, 0.008)
+    p.objet("Supports", [(bm, 0.004, 1), (vis, 0, 0)], m_p)
+    # Vérins : un petit vérin pneumatique sur la face de chaque poteau
+    ronds = bmesh.new(); bm = bmesh.new()
+    for s in (-1, 1):
+        z = s * 0.37
+        cylindre(ronds, 'y', (0.058, z), 0.026, 0.30, 0.49, seg=14)
+        boite(bm, 0.03, 0.285, z - 0.03, 0.088, 0.305, z + 0.03); boite(bm, 0.03, 0.485, z - 0.03, 0.088, 0.505, z + 0.03)
+    p.objet("Vérins", [(ronds, 0, 0), (bm, 0.003, 1)], m_v)
+    # Lame (monte de 0,50 à 0,72) : huit bandes jaunes et noires, ses deux équerres et les tiges des vérins
+    lame = p.vide("Lame", (0, 0.50, 0))
+    j = bmesh.new(); n = bmesh.new(); pas = 0.66 / 8
+    for k in range(8): boite(j if k % 2 == 0 else n, -0.02, -0.06, -0.33 + k * pas, 0.02, 0.06, -0.33 + (k + 1) * pas)
+    for s in (-1, 1): boite(j, -0.025, -0.065, s * 0.33, 0.085, -0.02, s * 0.33 + s * 0.012)
+    p.objet("Lame jaune", j, m_j, parent=lame); p.objet("Lame noire", n, m_n, parent=lame)
+    bm = bmesh.new()
+    for s in (-1, 1): cylindre(bm, 'y', (0.058, s * 0.37), 0.011, -0.215, -0.02, seg=8); boite(bm, 0.04, -0.045, s * 0.342, 0.076, -0.02, s * 0.395)
+    p.objet("Tiges de lame", bm, m_c, parent=lame)
+    p.ecrire()
+
+
+# ---------- Aiguillage ----------
+def aiguillage():
+    p = Piece("aiguillage")
+    PX, PZ = -0.42, -0.42            # pivot au coin d'entrée, côté droit ; la vue 3D retourne le modèle pour un aiguillage à gauche
+    m_p = p.matiere("Poteau", ANTHRACITE, 0.3, 0.6); m_mot = p.matiere("Moteur", ORANGE_MOTEUR, 0.3, 0.5)
+    m_b = p.matiere("Bras", JAUNE, 0.2, 0.5); m_c = p.matiere("Bord caoutchouc", CAOUTCHOUC, 0.0, 0.8)
+    # Poteau : bride boulonnée, fût, palier sous le bras
+    ronds = bmesh.new(); vis = bmesh.new()
+    cylindre(ronds, 'y', (PX, PZ), 0.078, 0.0, 0.018, seg=20); cylindre(ronds, 'y', (PX, PZ), 0.045, 0.018, BELT + 0.02, seg=20)
+    cylindre(ronds, 'y', (PX, PZ), 0.058, BELT - 0.04, BELT + 0.022, seg=20)
+    for k in range(4):
+        a = math.radians(45 + 90 * k); boulon(vis, 'y', (PX + 0.06 * math.cos(a), PZ + 0.06 * math.sin(a)), 0.018, 1, 0.011, 0.008)
+    p.objet("Poteau", [(ronds, 0.003, 1), (vis, 0, 0)], m_p)
+    # Motoréducteur vertical au-dessus du pivot
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, PX - 0.065, BELT + 0.12, PZ - 0.065, PX + 0.065, BELT + 0.185, PZ + 0.065)
+    cylindre(ronds, 'y', (PX, PZ), 0.028, BELT + 0.022, BELT + 0.12, seg=12)
+    cylindre(ronds, 'y', (PX, PZ), 0.048, BELT + 0.185, BELT + 0.30, seg=16)
+    for i in range(4): cylindre(ronds, 'y', (PX, PZ), 0.057, BELT + 0.20 + i * 0.024, BELT + 0.207 + i * 0.024, seg=16)
+    cylindre(ronds, 'y', (PX, PZ), 0.055, BELT + 0.30, BELT + 0.325, seg=16)
+    p.objet("Moteur", [(bm, 0.006, 2), (ronds, 0.003, 1)], m_mot)
+    # Bras (pivote de 0 à -45°) : moyeu, palette raidie, bord en caoutchouc du côté des caisses
+    bras = p.vide("Bras", (PX, BELT + 0.07, PZ))
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, 0.0, -0.045, -0.018, 0.79, 0.045, 0.018); boite(bm, 0.03, -0.012, -0.03, 0.70, 0.012, -0.018)
+    cylindre(ronds, 'y', (0, 0), 0.05, -0.05, 0.05, seg=18); cylindre(ronds, 'y', (0.79, 0), 0.018, -0.045, 0.045, seg=10)
+    p.objet("Palette du bras", [(bm, 0.004, 1), (ronds, 0.003, 1)], m_b, parent=bras)
+    bm = bmesh.new(); boite(bm, 0.05, -0.04, 0.018, 0.79, 0.04, 0.034)
+    p.objet("Bord du bras", [(bm, 0.004, 2)], m_c, parent=bras)
+    p.ecrire()
+
+
+PIECES = {"bac": bac, "convoyeur": convoyeur, "verin": verin, "arrivee": arrivee,
+          "ascenseur": ascenseur, "table": table, "palette": palette, "butee": butee, "aiguillage": aiguillage}
 
 if __name__ == "__main__":
     noms = [a for a in sys.argv[1:] if a in PIECES] or list(PIECES)
