@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pièces de Learn I/O refaites avec Blender (voir blender_outils.py) : bac, convoyeur, vérin, arrivée de caisses,
-ascenseur, table tournante, palette, butée, aiguillage.
+ascenseur, table tournante, palette, butée, aiguillage, variateur, porte de sécurité, barrière immatérielle,
+colonne lumineuse, capteurs.
 
 Mêmes cotes et mêmes noms de noeuds que les anciens modèles : docs/vue3d.js les retrouve sans changement.
 Dessus de la bande à y = 0,60 ; rien au-dessus de y = 0,60 dans le passage des caisses (z de -0,30 à 0,30)
@@ -14,7 +15,7 @@ import bpy          # avant bmesh : c'est Blender qui l'apporte
 import bmesh
 from blender_outils import (Piece, boite, cylindre, profil, contour, cercle, paroi, arrondi, tube, boulon,
                             GRIS_BLEU, ACIER, CHROME, AMBRE, ANTHRACITE, VERT, JAUNE, NOIR, BLANC, GRIS, CAOUTCHOUC, LAITON, BLEU_TUYAU,
-                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE)
+                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE, VITRE, GRIS_SOMBRE, ROUGE)
 
 BELT = 0.60
 
@@ -431,8 +432,199 @@ def aiguillage():
     p.ecrire()
 
 
+# ---------- Variateur ----------
+def variateur():
+    p = Piece("variateur")
+    Z = 0.43                                    # à côté de la bande, face avant vers la bande (-Z)
+    m_p = p.matiere("Poteau", ANTHRACITE, 0.3, 0.6); m_b = p.matiere("Boîtier", AMBRE, 0.2, 0.5)
+    m_n = p.matiere("Face", NOIR, 0.1, 0.6); m_e = p.matiere("Afficheur", (0.25, 0.85, 0.55), 0.0, 0.3, emission=(0.1, 0.5, 0.25))
+    m_a = p.matiere("Radiateur", ACIER, 0.7, 0.35); m_d = p.matiere("Pictogramme", JAUNE, 0.0, 0.5)
+    # Poteau sur platine boulonnée, et les câbles qui descendent au sol
+    bm = bmesh.new(); vis = bmesh.new()
+    boite(bm, -0.02, 0.012, Z - 0.02, 0.02, 0.56, Z + 0.02); boite(bm, -0.065, 0, Z - 0.065, 0.065, 0.014, Z + 0.065)
+    for a in (-0.045, 0.045):
+        for b in (-0.045, 0.045): boulon(vis, 'y', (a, Z + b), 0.014, 1, 0.009, 0.007)
+    p.objet("Poteau", [(bm, 0.004, 1), (vis, 0, 0)], m_p)
+    # Boîtier (sa couleur dit l'état du variateur) : coffret aux arêtes adoucies, capot du haut ajouré
+    bm = bmesh.new(); fentes = bmesh.new()
+    boite(bm, -0.15, 0.55, Z - 0.06, 0.15, 1.05, Z + 0.06)
+    for k in range(7): boite(fentes, -0.105 + k * 0.035, 1.05, Z - 0.04, -0.085 + k * 0.035, 1.056, Z + 0.04)
+    p.objet("Boîtier", [(bm, 0.008, 2), (fentes, 0, 0)], m_b)
+    # Face avant : pupitre noir, six touches, bouton de réglage
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, -0.11, 0.70, Z - 0.066, 0.11, 0.98, Z - 0.06)
+    for c in range(3):
+        for r in range(2): boite(bm, -0.085 + c * 0.045, 0.725 + r * 0.045, Z - 0.073, -0.05 + c * 0.045, 0.76 + r * 0.045, Z - 0.066)
+    cylindre(ronds, 'z', (0.075, 0.765), 0.022, Z - 0.066, Z - 0.082, seg=14)
+    p.objet("Face", [(bm, 0.002, 1), (ronds, 0.003, 1)], m_n)
+    bm = bmesh.new(); boite(bm, -0.085, 0.855, Z - 0.0685, 0.085, 0.945, Z - 0.066); p.objet("Afficheur", bm, m_e)
+    # Radiateur à ailettes au dos, pictogramme d'avertissement, presse-étoupes et câbles
+    bm = bmesh.new()
+    for k in range(9): boite(bm, -0.13 + k * 0.032, 0.58, Z + 0.06, -0.12 + k * 0.032, 1.02, Z + 0.068)   # le dos reste dans le mètre de la pièce
+    p.objet("Radiateur", bm, m_a)
+    bm = bmesh.new(); profil(bm, [(0.06, 0.995), (0.12, 0.995), (0.09, 1.04)], 'z', Z - 0.064, Z - 0.06); p.objet("Pictogramme", bm, m_d)
+    bm = bmesh.new(); tu = bmesh.new()
+    for x in (-0.08, 0.0, 0.08):
+        cylindre(bm, 'y', (x, Z), 0.015, 0.515, 0.55, seg=6)
+        if x: tube(tu, arrondi([(x, 0.515, Z), (x, 0.30, Z), (x * 0.45, 0.10, Z - 0.035), (x * 0.45, 0.014, Z - 0.035)], 0.06), 0.008, seg=6)
+    p.objet("Presse-étoupes", [(bm, 0, 0), (tu, 0, 0)], m_n)
+    p.ecrire()
+
+
+# ---------- Porte de sécurité ----------
+def porte():
+    p = Piece("porte")
+    m_c = p.matiere("Cadre", GRIS_SOMBRE, 0.3, 0.6); m_j = p.matiere("Battant", JAUNE, 0.2, 0.5)
+    m_g = p.matiere("Grillage", (0.60, 0.64, 0.70), 0.5, 0.5, alpha=0.55); m_s = p.matiere("Interrupteur", ROUGE, 0.2, 0.5)
+    m_v = p.matiere("Verrou", (0.13, 0.17, 0.24), 0.4, 0.45); m_pe = p.matiere("Pêne", CHROME, 0.9, 0.25)
+    m_l = p.matiere("Voyant verrou", ROUGE, 0.0, 0.35)
+    # Cadre : deux montants sur platines boulonnées, linteau, deux charnières côté -Z
+    bm = bmesh.new(); ronds = bmesh.new()
+    for s in (-1, 1):                                   # montants de z = 0,45 à 0,50 : tout reste dans le mètre de la pièce
+        boite(bm, 0.42, 0.012, s * 0.475 - 0.025, 0.48, 1.65, s * 0.475 + 0.025)
+        boite(bm, 0.385, 0, min(s * 0.415, s * 0.499), 0.499, 0.014, max(s * 0.415, s * 0.499))
+        boulon(ronds, 'y', (0.402, s * 0.475), 0.014, 1, 0.009, 0.007); boulon(ronds, 'y', (0.45, s * 0.432), 0.014, 1, 0.009, 0.007)
+    boite(bm, 0.42, 1.60, -0.50, 0.48, 1.66, 0.50)
+    for y in (0.30, 1.20): cylindre(ronds, 'y', (0.45, -0.45), 0.02, y - 0.05, y + 0.05, seg=10)
+    p.objet("Cadre", [(bm, 0.005, 1), (ronds, 0, 0)], m_c)
+    # Interrupteur de sécurité : boîtier rouge sous le linteau, dans le plan de la porte (rien ne dépasse de la pièce) ;
+    # il reçoit par-dessous la languette du battant
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, 0.424, 1.475, 0.335, 0.476, 1.60, 0.445)
+    cylindre(ronds, 'z', (0.45, 1.54), 0.011, 0.445, 0.462, seg=8)
+    p.objet("Interrupteur", [(bm, 0.004, 2), (ronds, 0, 0)], m_s)
+    # Battant : charnière en (0,45 ; -0,45), il s'ouvre de -90° vers l'intérieur. Cadre en tube, lisse, poignée.
+    battant = p.vide("Battant", (0.45, 0, -0.45))
+    bm = bmesh.new(); tu = bmesh.new()
+    boite(bm, -0.018, 0.08, 0.0, 0.018, 0.12, 0.90); boite(bm, -0.018, 1.38, 0.0, 0.018, 1.42, 0.90)
+    boite(bm, -0.018, 0.12, 0.0, 0.018, 1.38, 0.04); boite(bm, -0.018, 0.12, 0.86, 0.018, 1.38, 0.90)
+    boite(bm, -0.014, 0.70, 0.04, 0.014, 0.74, 0.86)
+    tube(tu, arrondi([(-0.018, 0.96, 0.80), (-0.06, 0.96, 0.80), (-0.06, 1.12, 0.80), (-0.018, 1.12, 0.80)], 0.02), 0.009, seg=6)
+    boite(bm, -0.006, 1.42, 0.83, 0.006, 1.49, 0.86)                                   # languette de l'interrupteur
+    p.objet("Cadre du battant", [(bm, 0.005, 1), (tu, 0, 0)], m_j, parent=battant)
+    bm = bmesh.new(); boite(bm, -0.004, 0.12, 0.04, 0.004, 1.38, 0.86)
+    for k in range(10): boite(bm, -0.008, 0.12, 0.04 + k * 0.0911, 0.008, 1.38, 0.046 + k * 0.0911)
+    for k in range(13): boite(bm, -0.008, 0.12 + k * 0.105, 0.04, 0.008, 0.126 + k * 0.105, 0.86)
+    p.objet("Grillage", bm, m_g, parent=battant)
+    # Verrou (porte à verrou seulement, caché sinon) : boîtier à électroaimant sous le linteau, à côté de l'interrupteur ;
+    # son pêne descend dans le haut du battant ; voyant sur la face extérieure
+    verrou = p.vide("Verrou")
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, 0.42, 1.465, 0.16, 0.48, 1.60, 0.31); cylindre(ronds, 'x', (1.535, 0.235), 0.021, 0.48, 0.484, seg=14)
+    for z in (0.18, 0.29): boulon(ronds, 'x', (1.575, z), 0.48, 1, 0.007, 0.004)
+    p.objet("Boîtier du verrou", [(bm, 0.005, 2), (ronds, 0, 0)], m_v, parent=verrou)
+    bm = bmesh.new(); boite(bm, 0.438, 1.395, 0.218, 0.462, 1.47, 0.252); p.objet("Pêne", [(bm, 0.003, 1)], m_pe, parent=verrou)
+    bm = bmesh.new(); cylindre(bm, 'x', (1.535, 0.235), 0.015, 0.484, 0.49, seg=14); p.objet("Voyant verrou", bm, m_l, parent=verrou)
+    p.ecrire()
+
+
+# ---------- Barrière immatérielle ----------
+def immaterielle():
+    """Deux colonnes au bord +X de la pièce (émetteur côté -Z, récepteur côté +Z) et leurs faisceaux."""
+    p = Piece("immaterielle")
+    m_c = p.matiere("Colonne", GRIS_SOMBRE, 0.3, 0.6); m_s = p.matiere("Platine", ACIER, 0.7, 0.35)
+    m_j = p.matiere("Boîtier", JAUNE, 0.2, 0.5); m_n = p.matiere("Embouts", NOIR, 0.2, 0.6)
+    m_f = p.matiere("Fenêtre", (0.03, 0.04, 0.05), 0.1, 0.15); m_k = p.matiere("Câble", CAOUTCHOUC, 0.0, 0.8)
+    m_voy = p.matiere("Voyant barrière", VERT, 0.0, 0.35); m_fx = p.matiere("Faisceaux", (1.0, 0.25, 0.20), 0.0, 0.4, alpha=0.45)
+    X, Y0, Y1 = 0.45, 0.16, 1.54
+    col, plat, vis, boi, emb, fen, cab, voy = (bmesh.new() for _ in range(8))
+    for sz in (-1, 1):
+        z = 0.455 * sz; zi = z - sz * 0.02          # axe de la colonne ; sa face tournée vers l'autre colonne
+        boite(col, X - 0.02, 0.012, z - 0.02, X + 0.02, 1.62, z + 0.02); boite(col, X - 0.025, 1.62, z - 0.025, X + 0.025, 1.634, z + 0.025)
+        boite(plat, X - 0.07, 0, min(z - sz * 0.07, z + sz * 0.044), X + 0.049, 0.012, max(z - sz * 0.07, z + sz * 0.044))   # dans le mètre de la pièce
+        for a in (-0.052, 0.034):
+            for b in (-0.052, 0.03): boulon(vis, 'y', (X + a, z + sz * b), 0.012, 1, 0.008, 0.006)
+        for y in (0.22, 0.83, 1.45): boite(plat, X - 0.03, y, min(zi, zi - sz * 0.012), X + 0.03, y + 0.03, max(zi, zi - sz * 0.012))
+        za, zb = sorted((zi - sz * 0.012, zi - sz * 0.052)); zc = (za + zb) / 2
+        boite(boi, X - 0.022, Y0, za, X + 0.022, Y1, zb)
+        boite(emb, X - 0.024, Y0 - 0.03, za - 0.002, X + 0.024, Y0, zb + 0.002); boite(emb, X - 0.024, Y1, za - 0.002, X + 0.024, Y1 + 0.03, zb + 0.002)
+        cylindre(emb, 'y', (X, zc), 0.011, Y0 - 0.055, Y0 - 0.03, seg=8)
+        zf = zi - sz * 0.052
+        boite(fen, X - 0.013, Y0 + 0.02, min(zf, zf - sz * 0.003), X + 0.013, Y1 - 0.02, max(zf, zf - sz * 0.003))
+        tube(cab, arrondi([(X, Y0 - 0.055, zc), (X, 0.06, zc), (X - 0.05, 0.02, zc), (X - 0.05, 0.012, z)], 0.03), 0.006, seg=6)
+        for k in range(2 if sz > 0 else 1): cylindre(voy, 'x', (Y1 - 0.05 - k * 0.035, zf + sz * 0.02), 0.008, X + 0.022, X + 0.027, seg=10)
+    p.objet("Colonnes", [(col, 0.004, 1)], m_c); p.objet("Platines", [(plat, 0.003, 1), (vis, 0, 0)], m_s)
+    p.objet("Boîtiers", [(boi, 0.005, 2)], m_j); p.objet("Embouts", [(emb, 0.003, 1)], m_n)
+    p.objet("Fenêtres", fen, m_f); p.objet("Câbles", cab, m_k)
+    # Voyants d'état et faisceaux (un tous les 8 cm) : la vue 3D les fait changer par leur matière
+    p.objet("Voyant barrière", voy, m_voy)
+    bm = bmesh.new()
+    for k in range(17): cylindre(bm, 'z', (X, Y0 + 0.06 + k * 0.08), 0.004, -0.40, 0.40, seg=6)
+    p.objet("Faisceaux", bm, m_fx)
+    p.ecrire()
+
+
+# ---------- Colonne lumineuse ----------
+def colonne():
+    p = Piece("colonne")
+    m_n = p.matiere("Socle", NOIR, 0.2, 0.6); m_a = p.matiere("Mât", CHROME, 0.9, 0.25); m_s = p.matiere("Séparations", (0.20, 0.22, 0.25), 0.3, 0.5)
+    # Socle : platine aux coins arrondis, quatre vis, embase du mât
+    bm = bmesh.new(); ronds = bmesh.new(); vis = bmesh.new()
+    profil(bm, contour(0.30, 0.30, 0.04, 3), 'y', 0, 0.03)
+    cylindre(ronds, 'y', (0, 0), 0.055, 0.03, 0.10, seg=20, r1=0.04)
+    for a in (-0.105, 0.105):
+        for b in (-0.105, 0.105): boulon(vis, 'y', (a, b), 0.03, 1, 0.011, 0.007)
+    p.objet("Socle", [(bm, 0.004, 1), (ronds, 0.003, 1), (vis, 0, 0)], m_n)
+    bm = bmesh.new(); cylindre(bm, 'y', (0, 0), 0.022, 0.10, 1.34, seg=14); cylindre(bm, 'y', (0, 0), 0.034, 1.30, 1.335, seg=14)
+    p.objet("Mât", [(bm, 0.003, 1)], m_a)
+    # Trois feux et la sonnerie, séparés par des bagues ; chapeau bombé
+    bm = bmesh.new()
+    for y in (1.33, 1.50, 1.67, 1.84): cylindre(bm, 'y', (0, 0), 0.08, y, y + 0.012, seg=18)
+    cylindre(bm, 'y', (0, 0), 0.08, 2.02, 2.05, seg=18, r1=0.055)
+    p.objet("Séparations", [(bm, 0.003, 1)], m_s)
+    for nom, rgb, y in (("Feu vert", (0.30, 0.80, 0.50), 1.342), ("Feu orange", (0.95, 0.64, 0.23), 1.512), ("Feu rouge", (1.0, 0.42, 0.37), 1.682)):
+        bm = bmesh.new(); cylindre(bm, 'y', (0, 0), 0.074, y, y + 0.158, seg=18)
+        for k in range(2): cylindre(bm, 'y', (0, 0), 0.0765, y + 0.045 + k * 0.06, y + 0.053 + k * 0.06, seg=18)   # stries de la lentille
+        p.objet(nom, bm, p.matiere(nom, rgb, 0.0, 0.35, alpha=0.9))
+    bm = bmesh.new(); cylindre(bm, 'y', (0, 0), 0.074, 1.852, 2.02, seg=18)
+    for k in range(5): cylindre(bm, 'y', (0, 0), 0.078, 1.87 + k * 0.03, 1.88 + k * 0.03, seg=18)
+    p.objet("Sonnerie", bm, p.matiere("Sonnerie", GRIS_SOMBRE, 0.3, 0.6))
+    p.ecrire()
+
+
+# ---------- Capteurs (éléments repris un à un par la vue 3D) ----------
+def capteurs():
+    p = Piece("capteurs")
+    m_p = p.matiere("Poteau", (0.20, 0.22, 0.25), 0.4, 0.5); m_s = p.matiere("Support", ACIER, 0.7, 0.35)
+    m_h = p.matiere("Boîtier capteur", (0.23, 0.26, 0.30), 0.2, 0.5); m_l = p.matiere("Lentille", VITRE, 0.1, 0.1)
+    m_i = p.matiere("Tête inductive", (0.55, 0.60, 0.66), 0.8, 0.3); m_ib = p.matiere("Bout inductif", (0.30, 0.55, 0.95), 0.1, 0.4)
+    m_r = p.matiere("Réflecteur", (0.85, 0.20, 0.15), 0.1, 0.3); m_las = p.matiere("Boîtier laser", JAUNE, 0.2, 0.5); m_n = p.matiere("Cadre noir", NOIR, 0.2, 0.6)
+    # Poteau d'un mètre (la vue 3D l'étire à la hauteur voulue : forme droite) et son pied boulonné
+    bm = bmesh.new(); boite(bm, -0.02, 0, -0.02, 0.02, 1.0, 0.02); p.objet("Poteau", [(bm, 0.004, 1)], m_p)
+    bm = bmesh.new(); vis = bmesh.new(); boite(bm, -0.05, 0, -0.05, 0.05, 0.012, 0.05)
+    for a in (-0.035, 0.035):
+        for b in (-0.035, 0.035): boulon(vis, 'y', (a, b), 0.012, 1, 0.008, 0.006)
+    p.objet("Pied", [(bm, 0.003, 1), (vis, 0, 0)], m_s)
+    # Têtes : origine au point de fixation sur le poteau ; elles regardent vers -Z (vers la bande)
+    bm = bmesh.new(); vis = bmesh.new()
+    boite(bm, -0.025, -0.03, -0.045, 0.025, 0.03, -0.02); boite(bm, -0.025, -0.03, -0.025, 0.025, -0.022, 0.02)
+    boulon(vis, 'y', (0, 0.0), -0.022, 1, 0.007, 0.005)
+    p.objet("Équerre", [(bm, 0.002, 1), (vis, 0, 0)], m_s)
+    tete = p.vide("Tête optique")
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, -0.025, -0.04, -0.095, 0.025, 0.04, -0.045)
+    cylindre(ronds, 'z', (0, 0.005), 0.019, -0.095, -0.099, seg=14); cylindre(ronds, 'y', (0, -0.07), 0.008, -0.04, -0.058, seg=6)
+    p.objet("Boîtier optique", [(bm, 0.006, 2), (ronds, 0, 0)], m_h, parent=tete)
+    bm = bmesh.new(); cylindre(bm, 'z', (0, 0.005), 0.014, -0.099, -0.103, seg=14); p.objet("Lentille optique", bm, m_l, parent=tete)
+    refl = p.vide("Réflecteur")
+    bm = bmesh.new(); boite(bm, -0.034, -0.039, -0.052, 0.034, 0.039, -0.045); p.objet("Cadre du réflecteur", [(bm, 0.003, 1)], m_n, parent=refl)
+    bm = bmesh.new(); boite(bm, -0.028, -0.033, -0.057, 0.028, 0.033, -0.052); p.objet("Face du réflecteur", [(bm, 0.002, 1)], m_r, parent=refl)
+    tete = p.vide("Tête inductive")
+    bm = bmesh.new(); cylindre(bm, 'z', (0, 0), 0.018, -0.12, -0.02, seg=16)
+    for z in (-0.05, -0.032): cylindre(bm, 'z', (0, 0), 0.027, z, z + 0.009, seg=6)
+    p.objet("Corps inductif", bm, m_i, parent=tete)
+    bm = bmesh.new(); cylindre(bm, 'z', (0, 0), 0.0175, -0.135, -0.12, seg=16); p.objet("Bout inductif", [(bm, 0.002, 1)], m_ib, parent=tete)
+    tete = p.vide("Tête laser")
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, -0.05, -0.04, -0.035, 0.03, 0.05, 0.035); cylindre(ronds, 'y', (0.0, 0.0), 0.008, -0.04, -0.058, seg=6)
+    p.objet("Boîtier laser", [(bm, 0.006, 2), (ronds, 0, 0)], m_las, parent=tete)
+    bm = bmesh.new(); boite(bm, -0.056, -0.02, -0.02, -0.05, 0.03, 0.02); p.objet("Fenêtre laser", bm, m_l, parent=tete)
+    p.ecrire()
+
+
 PIECES = {"bac": bac, "convoyeur": convoyeur, "verin": verin, "arrivee": arrivee,
-          "ascenseur": ascenseur, "table": table, "palette": palette, "butee": butee, "aiguillage": aiguillage}
+          "ascenseur": ascenseur, "table": table, "palette": palette, "butee": butee, "aiguillage": aiguillage,
+          "variateur": variateur, "porte": porte, "immaterielle": immaterielle, "colonne": colonne, "capteurs": capteurs}
 
 if __name__ == "__main__":
     noms = [a for a in sys.argv[1:] if a in PIECES] or list(PIECES)

@@ -30,6 +30,7 @@ AMBRE = (0.95, 0.71, 0.23); ANTHRACITE = (0.25, 0.29, 0.33); VERT = (0.30, 0.80,
 JAUNE = srgb("#f2c200"); NOIR = srgb("#16181b"); ROUGE = srgb("#d64541"); BLANC = srgb("#eef0f2")
 GRIS = srgb("#8f99a4"); CAOUTCHOUC = srgb("#1c1d1f"); LAITON = srgb("#b9953f"); BLEU_TUYAU = srgb("#2f6fd0")
 BOIS = srgb("#b98a54"); ORANGE_MOTEUR = (0.75, 0.20, 0.08); TOLE_CLAIRE = (0.62, 0.66, 0.70)
+VITRE = srgb("#a9c6d8"); GRIS_SOMBRE = (0.17, 0.19, 0.22)
 
 
 # ---------- Formes : chacune s'ajoute à un maillage en construction (bmesh) ----------
@@ -129,7 +130,7 @@ class Piece:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.fichier = fichier
 
-    def matiere(self, nom, rgb, metal=0.1, rugosite=0.7, emission=None):
+    def matiere(self, nom, rgb, metal=0.1, rugosite=0.7, emission=None, alpha=1.0):
         m = bpy.data.materials.get(nom)
         if m: return m
         m = bpy.data.materials.new(nom); m.use_nodes = True; m.use_backface_culling = True
@@ -138,6 +139,8 @@ class Piece:
         b.inputs["Metallic"].default_value = metal; b.inputs["Roughness"].default_value = rugosite
         if emission is not None:
             b.inputs["Emission Color"].default_value = (*emission, 1); b.inputs["Emission Strength"].default_value = 1.0
+        if alpha < 1.0:        # matière translucide : la vue 3D peut alors régler son opacité
+            b.inputs["Alpha"].default_value = alpha; m.surface_render_method = "BLENDED"
         return m
 
     def objet(self, nom, formes, mat, parent=None, lisse=38, uv=1.0, uv_fn=None):

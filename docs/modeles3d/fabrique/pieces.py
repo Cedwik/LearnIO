@@ -60,124 +60,8 @@ def ecrire(g, nom, info):
 
 # L'ascenseur, la table tournante, la palette, la butée et l'aiguillage sont fabriqués par blender_pieces.py depuis la 0.33.
 
-# ---------- Variateur ----------
-def variateur():
-    g = Glb("Learn I/O pieces.py (variateur)")
-    Z = 0.43  # à côté de la bande, face avant vers la bande (-Z)
-    m_p = g.matiere("Poteau", ANTHRACITE, 0.3, 0.6); m_b = g.matiere("Boîtier", AMBRE, 0.2, 0.5)
-    m_n = g.matiere("Face", NOIR, 0.1, 0.6); m_e = g.matiere("Afficheur", (0.25, 0.85, 0.55), 0.0, 0.3, emission=(0.1, 0.5, 0.25))
-    m_a = g.matiere("Radiateur", ACIER, 0.7, 0.35); m_d = g.matiere("Pictogramme", JAUNE, 0.0, 0.5)
-    g.noeud("Poteau", g.maillage("Poteau", fusion(boite(-0.02, 0, Z - 0.02, 0.02, 0.56, Z + 0.02), boite(-0.06, 0, Z - 0.06, 0.06, 0.012, Z + 0.06)), m_p))
-    g.noeud("Boîtier", g.maillage("Boîtier", boite(-0.15, 0.55, Z - 0.06, 0.15, 1.05, Z + 0.06), m_b))
-    face = fusion(boite(-0.11, 0.70, Z - 0.065, 0.11, 0.98, Z - 0.06), *[boite(-0.08 + c * 0.06, 0.73 + r * 0.04, Z - 0.072, -0.05 + c * 0.06, 0.76 + r * 0.04, Z - 0.065) for c in range(3) for r in range(2)])
-    g.noeud("Face", g.maillage("Face", face, m_n))
-    g.noeud("Afficheur", g.maillage("Afficheur", boite(-0.08, 0.86, Z - 0.068, 0.08, 0.94, Z - 0.064), m_e))
-    g.noeud("Radiateur", g.maillage("Radiateur", fusion(*[boite(-0.13 + k * 0.032, 0.58, Z + 0.06, -0.12 + k * 0.032, 1.02, Z + 0.09) for k in range(9)]), m_a))
-    g.noeud("Pictogramme", g.maillage("Pictogramme", boite(0.06, 1.00, Z - 0.064, 0.12, 1.03, Z - 0.06), m_d))
-    g.noeud("Presse-étoupes", g.maillage("Presse-étoupes", fusion(*[cylindre('y', (x, Z), 0.014, 0.52, 0.55, seg=12) for x in (-0.08, 0, 0.08)]), m_n))
-    ecrire(g, "variateur", {"piece": "vfd", "case": "posé au bord de la bande (z = 0,43)", "couleur": "matière Boîtier"})
-
-# ---------- Porte de sécurité ----------
-def porte():
-    g = Glb("Learn I/O pieces.py (porte)")
-    m_c = g.matiere("Cadre", (0.17, 0.19, 0.22), 0.3, 0.6); m_j = g.matiere("Battant", JAUNE, 0.2, 0.5)
-    m_g = g.matiere("Grillage", (0.60, 0.64, 0.70), 0.5, 0.5, alpha=0.55); m_s = g.matiere("Interrupteur", ROUGE, 0.2, 0.5)
-    cadre = fusion(*[boite(0.42, 0, b - 0.03, 0.48, 1.65, b + 0.03) for b in (-0.48, 0.48)], boite(0.42, 1.60, -0.48, 0.48, 1.66, 0.48),
-                   *[boite(0.38, 0, b - 0.06, 0.52, 0.015, b + 0.06) for b in (-0.48, 0.48)])
-    g.noeud("Cadre", g.maillage("Cadre", cadre, m_c))
-    g.noeud("Interrupteur", g.maillage("Interrupteur", fusion(boite(0.48, 1.00, 0.36, 0.53, 1.12, 0.45), cylindre('x', (1.06, 0.40), 0.012, 0.53, 0.56, seg=10)), m_s))
-    # Battant : charnière en (0,45 ; -0,45), il s'ouvre de -90° vers l'intérieur
-    bat = fusion(boite(-0.018, 0.08, 0.0, 0.018, 0.12, 0.90), boite(-0.018, 1.38, 0.0, 0.018, 1.42, 0.90),
-                 boite(-0.018, 0.08, 0.0, 0.018, 1.42, 0.04), boite(-0.018, 0.08, 0.86, 0.018, 1.42, 0.90),
-                 boite(-0.018, 0.70, 0.0, 0.018, 0.74, 0.90), boite(-0.05, 0.98, 0.80, -0.018, 1.10, 0.83))
-    k_b = g.noeud("Cadre du battant", g.maillage("Cadre du battant", bat, m_j), racine=False)
-    grille = fusion(boite(-0.004, 0.12, 0.04, 0.004, 1.38, 0.86), *[boite(-0.008, 0.12, 0.04 + k * 0.0911, 0.008, 1.38, 0.046 + k * 0.0911) for k in range(10)],
-                    *[boite(-0.008, 0.12 + k * 0.105, 0.04, 0.008, 0.126 + k * 0.105, 0.86) for k in range(13)])
-    k_g = g.noeud("Grillage", g.maillage("Grillage", grille, m_g), racine=False)
-    g.noeud("Battant", None, translation=(0.45, 0, -0.45), enfants=[k_b, k_g], extras={"learnio": {"mouvement": "rotation Y : 0 fermée, -90° ouverte"}})
-    # Verrou (porte à verrou seulement, caché sinon) : boîtier à électroaimant au-dessus de l'interrupteur, pêne vers le battant, voyant
-    m_v = g.matiere("Verrou", (0.13, 0.17, 0.24), 0.4, 0.45); m_pe = g.matiere("Pêne", CHROME, 0.9, 0.25)
-    verrou = fusion(boite(0.48, 1.15, 0.31, 0.488, 1.38, 0.51), boite(0.488, 1.17, 0.33, 0.545, 1.36, 0.46), boite(0.545, 1.19, 0.35, 0.552, 1.34, 0.44),
-                    *[vis(0.488, y, 0.485, 'x', 0.007, 0.005) for y in (1.18, 1.35)],
-                    cylindre('y', (0.512, 0.395), 0.014, 1.36, 1.39, seg=12), cylindre('y', (0.512, 0.395), 0.007, 1.39, 1.60, seg=8),
-                    *[vis(0.552, y, z, 'x', 0.006, 0.004) for y in (1.205, 1.325) for z in (0.365, 0.425)])
-    k_v = g.noeud("Boîtier du verrou", g.maillage("Boîtier du verrou", verrou, m_v), racine=False)
-    k_p = g.noeud("Pêne", g.maillage("Pêne", boite(0.425, 1.235, 0.372, 0.48, 1.295, 0.40), m_pe), racine=False)
-    k_l = g.noeud("Voyant verrou", g.maillage("Voyant verrou", fusion(cylindre('x', (1.265, 0.395), 0.016, 0.552, 0.562, seg=16)), g.matiere("Voyant verrou", ROUGE, 0.0, 0.35)), racine=False)
-    g.noeud("Verrou", None, enfants=[k_v, k_p, k_l], extras={"learnio": {"etat": "voyant rouge : porte retenue ; vert : déverrouillée (s'allume par sa matière)"}})
-    ecrire(g, "porte", {"piece": "door", "case": "posée au bord +X de la pièce", "verrou": "noeud Verrou, à cacher pour une porte sans verrou"})
-
-# ---------- Barrière immatérielle ----------
-def immaterielle():
-    """Deux colonnes au bord +X de la pièce (émetteur côté -Z, récepteur côté +Z) et leurs faisceaux."""
-    g = Glb("Learn I/O pieces.py (barrière immatérielle)")
-    m_c = g.matiere("Colonne", (0.17, 0.19, 0.22), 0.3, 0.6); m_s = g.matiere("Platine", ACIER, 0.7, 0.35)
-    m_j = g.matiere("Boîtier", JAUNE, 0.2, 0.5); m_n = g.matiere("Embouts", NOIR, 0.2, 0.6)
-    m_f = g.matiere("Fenêtre", (0.03, 0.04, 0.05), 0.1, 0.15); m_k = g.matiere("Câble", CAOUTCHOUC, 0.0, 0.8)
-    X, Y0, Y1 = 0.45, 0.16, 1.54
-    col, plat, boi, emb, fen, cab = [], [], [], [], [], []
-    for sz in (-1, 1):
-        z = 0.455 * sz                       # axe de la colonne ; le boîtier est sur sa face tournée vers l'autre colonne
-        zi = z - sz * 0.02                    # face intérieure de la colonne
-        col += [boite(X - 0.02, 0.012, z - 0.02, X + 0.02, 1.62, z + 0.02), boite(X - 0.024, 1.62, z - 0.024, X + 0.024, 1.632, z + 0.024)]
-        plat += [boite(X - 0.07, 0, z - 0.07, X + 0.07, 0.012, z + 0.07), *[vis(X + a, 0.012, z + b) for a in (-0.052, 0.052) for b in (-0.052, 0.052)],
-                 *[boite(X - 0.03, y, min(zi, zi - sz * 0.012), X + 0.03, y + 0.03, max(zi, zi - sz * 0.012)) for y in (0.22, 0.83, 1.45)]]
-        za, zb = sorted((zi - sz * 0.012, zi - sz * 0.052))
-        boi.append(boite(X - 0.022, Y0, za, X + 0.022, Y1, zb))
-        emb += [boite(X - 0.024, Y0 - 0.03, za - 0.002, X + 0.024, Y0, zb + 0.002), boite(X - 0.024, Y1, za - 0.002, X + 0.024, Y1 + 0.03, zb + 0.002),
-                cylindre('y', (X, (za + zb) / 2), 0.011, Y0 - 0.055, Y0 - 0.03, seg=10)]
-        zf = zi - sz * 0.052
-        fen.append(boite(X - 0.013, Y0 + 0.02, min(zf, zf - sz * 0.003), X + 0.013, Y1 - 0.02, max(zf, zf - sz * 0.003)))
-        cab += [cylindre('y', (X, (za + zb) / 2), 0.006, 0.012, Y0 - 0.055, seg=8)]
-    g.noeud("Colonnes", g.maillage("Colonnes", fusion(*col), m_c))
-    g.noeud("Platines", g.maillage("Platines", fusion(*plat), m_s))
-    g.noeud("Boîtiers", g.maillage("Boîtiers", fusion(*boi), m_j))
-    g.noeud("Embouts", g.maillage("Embouts", fusion(*emb), m_n))
-    g.noeud("Fenêtres", g.maillage("Fenêtres", fusion(*fen), m_f))
-    g.noeud("Câbles", g.maillage("Câbles", fusion(*cab), m_k))
-    # Voyants d'état sur la face avant des deux boîtiers, et faisceaux (un tous les 8 cm) : ils changent par leur matière
-    voy = fusion(*[cylindre('x', (Y1 - 0.05 - k * 0.035, 0.455 * sz - sz * 0.052), 0.008, X + 0.022, X + 0.027, seg=10) for sz in (-1, 1) for k in range(2 if sz > 0 else 1)])
-    g.noeud("Voyant barrière", g.maillage("Voyant barrière", voy, g.matiere("Voyant barrière", VERT, 0.0, 0.35)))
-    fais = fusion(*[cylindre('z', (X, Y0 + 0.06 + k * 0.08), 0.004, -0.40, 0.40, seg=6) for k in range(17)])
-    g.noeud("Faisceaux", g.maillage("Faisceaux", fais, g.matiere("Faisceaux", (1.0, 0.25, 0.20), 0.0, 0.4, alpha=0.45)),
-            extras={"learnio": {"etat": "discrets quand la barrière est libre, vifs quand elle est franchie (par leur matière)"}})
-    ecrire(g, "immaterielle", {"piece": "door immat", "case": "posée au bord +X de la pièce, comme la porte"})
-
-# ---------- Colonne lumineuse ----------
-def colonne():
-    g = Glb("Learn I/O pieces.py (colonne)")
-    m_n = g.matiere("Socle", NOIR, 0.2, 0.6); m_a = g.matiere("Mât", CHROME, 0.9, 0.25); m_s = g.matiere("Séparations", (0.20, 0.22, 0.25), 0.3, 0.5)
-    g.noeud("Socle", g.maillage("Socle", fusion(boite(-0.15, 0, -0.15, 0.15, 0.05, 0.15), cylindre('y', (0, 0), 0.05, 0.05, 0.10, seg=20)), m_n))
-    g.noeud("Mât", g.maillage("Mât", cylindre('y', (0, 0), 0.022, 0.10, 1.34, seg=16), m_a))
-    g.noeud("Séparations", g.maillage("Séparations", fusion(*[cylindre('y', (0, 0), 0.08, y, y + 0.012, seg=28) for y in (1.33, 1.50, 1.67, 1.84)], tronc(0, 0, 0.08, 0.06, 2.02, 2.05)), m_s))
-    for nom, rgb, y in (("Feu vert", (0.30, 0.80, 0.50), 1.342), ("Feu orange", (0.95, 0.64, 0.23), 1.512), ("Feu rouge", (1.0, 0.42, 0.37), 1.682)):
-        g.noeud(nom, g.maillage(nom, cylindre('y', (0, 0), 0.074, y, y + 0.158, seg=28), g.matiere(nom, rgb, 0.0, 0.35, alpha=0.9)))
-    g.noeud("Sonnerie", g.maillage("Sonnerie", fusion(cylindre('y', (0, 0), 0.074, 1.852, 2.02, seg=28), *[anneau(0.074, 0.078, 1.87 + k * 0.03, 1.88 + k * 0.03) for k in range(5)]), g.matiere("Sonnerie", (0.17, 0.19, 0.22), 0.3, 0.6)))
-    ecrire(g, "colonne", {"piece": "light", "feux": "noeuds Feu vert, Feu orange, Feu rouge et Sonnerie (s'allument par leur matière)"})
-
-# ---------- Capteurs (éléments repris par la vue 3D) ----------
-def capteurs():
-    g = Glb("Learn I/O pieces.py (capteurs)")
-    m_p = g.matiere("Poteau", (0.20, 0.22, 0.25), 0.4, 0.5); m_s = g.matiere("Support", ACIER, 0.7, 0.35)
-    m_h = g.matiere("Boîtier capteur", (0.23, 0.26, 0.30), 0.2, 0.5); m_l = g.matiere("Lentille", VITRE, 0.1, 0.1)
-    m_i = g.matiere("Tête inductive", (0.55, 0.60, 0.66), 0.8, 0.3); m_ib = g.matiere("Bout inductif", (0.30, 0.55, 0.95), 0.1, 0.4)
-    m_r = g.matiere("Réflecteur", (0.85, 0.20, 0.15), 0.1, 0.3); m_las = g.matiere("Boîtier laser", JAUNE, 0.2, 0.5)
-    # Poteau d'un mètre (échelle Y = hauteur) et son pied
-    g.noeud("Poteau", g.maillage("Poteau", boite(-0.02, 0, -0.02, 0.02, 1.0, 0.02), m_p))
-    g.noeud("Pied", g.maillage("Pied", fusion(boite(-0.05, 0, -0.05, 0.05, 0.012, 0.05), *[vis(x, 0.012, z) for x in (-0.035, 0.035) for z in (-0.035, 0.035)]), m_s))
-    # Têtes : origine au point de fixation sur le poteau ; elles regardent vers -Z (vers la bande)
-    g.noeud("Équerre", g.maillage("Équerre", fusion(boite(-0.025, -0.03, -0.045, 0.025, 0.03, -0.02), boite(-0.025, -0.03, -0.025, 0.025, -0.022, 0.02)), m_s))
-    k1 = g.noeud("Boîtier optique", g.maillage("Boîtier optique", boite(-0.025, -0.04, -0.095, 0.025, 0.04, -0.045), m_h), racine=False)
-    k2 = g.noeud("Lentille optique", g.maillage("Lentille optique", cylindre('z', (0, 0), 0.014, -0.1, -0.094, seg=16), m_l), racine=False)
-    g.noeud("Tête optique", None, enfants=[k1, k2])
-    g.noeud("Réflecteur", g.maillage("Réflecteur", fusion(boite(-0.03, -0.035, -0.055, 0.03, 0.035, -0.045)), m_r))
-    k3 = g.noeud("Corps inductif", g.maillage("Corps inductif", fusion(cylindre('z', (0, 0), 0.018, -0.12, -0.02, seg=18), *[cylindre('z', (0, 0), 0.026, z, z + 0.008, seg=6) for z in (-0.045, -0.03)]), m_i), racine=False)
-    k4 = g.noeud("Bout inductif", g.maillage("Bout inductif", cylindre('z', (0, 0), 0.0175, -0.135, -0.12, seg=18), m_ib), racine=False)
-    g.noeud("Tête inductive", None, enfants=[k3, k4])
-    k5 = g.noeud("Boîtier laser", g.maillage("Boîtier laser", boite(-0.05, -0.04, -0.035, 0.03, 0.05, 0.035), m_las), racine=False)
-    k6 = g.noeud("Fenêtre laser", g.maillage("Fenêtre laser", boite(-0.055, -0.02, -0.02, -0.05, 0.03, 0.02), m_l), racine=False)
-    g.noeud("Tête laser", None, enfants=[k5, k6])
-    ecrire(g, "capteurs", {"pieces": "éléments de capteurs (poteau d'un mètre, pied, têtes) assemblés par la vue 3D"})
+# Le variateur, la porte, la barrière immatérielle, la colonne lumineuse et les capteurs sont fabriqués par
+# blender_pieces.py depuis la 0.34.
 
 # ---------- Balance, lecteur de code, capteur de couleur ----------
 def portique(g, hauteur, m_p):
@@ -261,7 +145,6 @@ def cone():
     ecrire(g, "cone", {"piece": "deco cone"})
 
 if __name__ == "__main__":
-    variateur(); porte(); immaterielle(); colonne(); capteurs()
     balance(); lecteur("code", 1.18, (0.17, 0.30, 0.42)); lecteur("couleur", 1.03, (0.17, 0.19, 0.22))
     barriere(); rayonnage(); armoire(); cone()
     print("pièces écrites dans", SORTIE)
