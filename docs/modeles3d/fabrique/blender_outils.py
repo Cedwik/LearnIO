@@ -31,6 +31,7 @@ JAUNE = srgb("#f2c200"); NOIR = srgb("#16181b"); ROUGE = srgb("#d64541"); BLANC 
 GRIS = srgb("#8f99a4"); CAOUTCHOUC = srgb("#1c1d1f"); LAITON = srgb("#b9953f"); BLEU_TUYAU = srgb("#2f6fd0")
 BOIS = srgb("#b98a54"); ORANGE_MOTEUR = (0.75, 0.20, 0.08); TOLE_CLAIRE = (0.62, 0.66, 0.70)
 VITRE = srgb("#a9c6d8"); GRIS_SOMBRE = (0.17, 0.19, 0.22)
+BLEU = srgb("#3f7fc4"); ORANGE = srgb("#ff7a1a"); CARTON = srgb("#b98a55")
 
 
 # ---------- Formes : chacune s'ajoute à un maillage en construction (bmesh) ----------
@@ -143,16 +144,19 @@ class Piece:
             b.inputs["Alpha"].default_value = alpha; m.surface_render_method = "BLENDED"
         return m
 
-    def objet(self, nom, formes, mat, parent=None, lisse=38, uv=1.0, uv_fn=None):
+    def objet(self, nom, formes, mat, parent=None, lisse=38, uv=1.0, uv_fn=None, position=None):
         """Crée un objet nommé (le nom est lu par docs/vue3d.js).
         formes : un maillage, ou une liste de (maillage, chanfrein en mètres, segments du chanfrein) : chaque
         maillage est fini à part, puis tout est réuni. lisse : angle au-dessus duquel une arête reste vive.
         uv : nombre de répétitions d'une texture par mètre (projection en boîte).
         uv_fn : pour une texture qui ne se répète pas (planche d'images), une fonction (x, y, z, axe de la face)
-        -> (u, v), v compté depuis le haut de l'image."""
+        -> (u, v), v compté depuis le haut de l'image. Une forme peut porter la sienne en quatrième valeur.
+        position : place le noeud ailleurs qu'à l'origine ; ses formes se dessinent alors depuis ce point
+        (pour un noeud que la vue 3D étire, comme le liquide de la citerne)."""
         if isinstance(formes, bmesh.types.BMesh): formes = [(formes, 0, 0)]
-        tout = bmesh.new()
-        for bm, chanfrein, segments in formes:
+        tout = bmesh.new(); visees = []
+        for forme in formes:
+            bm, chanfrein, segments = forme[:3]
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
             if chanfrein:
                 ar = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(40)]
@@ -162,18 +166,20 @@ class Piece:
             for f in bm.faces: f.smooth = True
             for e in bm.edges: e.smooth = not (len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(lisse))
             tmp = bpy.data.meshes.new("tmp"); bm.to_mesh(tmp); bm.free(); tout.from_mesh(tmp); bpy.data.meshes.remove(tmp)
+            visees += [forme[3] if len(forme) > 3 else uv_fn] * (len(tout.faces) - len(visees))
         couche = tout.loops.layers.uv.new("UVMap")
-        for f in tout.faces:
+        for f, visee in zip(tout.faces, visees):
             n = f.normal; a = max(range(3), key=lambda i: abs(n[i]))
             for l in f.loops:
                 c = l.vert.co * uv
                 l[couche].uv = (c[1], c[2]) if a == 0 else (c[0], c[2]) if a == 1 else (c[0], c[1])
-                if uv_fn:
-                    q = l.vert.co; l[couche].uv = uv_fn(q[0], q[2], -q[1], 'xzy'[a])
+                if visee:
+                    q = l.vert.co; l[couche].uv = visee(q[0], q[2], -q[1], 'xzy'[a])
         bmesh.ops.triangulate(tout, faces=tout.faces)
         me = bpy.data.meshes.new(nom); tout.to_mesh(me); tout.free(); me.materials.append(mat)
         o = bpy.data.objects.new(nom, me); bpy.context.collection.objects.link(o)
         if parent is not None: o.parent = parent
+        if position is not None: o.location = P(*position)
         return o
 
     def vide(self, nom, position=(0.0, 0.0, 0.0), parent=None):

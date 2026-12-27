@@ -60,7 +60,7 @@ function restyle(o, map) {
   o.traverse((m) => { if (m.isMesh && byName[m.name]) m.material = byName[m.name]; });
 }
 
-// Modèles fabriqués par docs/modeles3d/fabrique (blender_pieces.py avec Blender ; fabrique.py et pieces.py pour les autres)
+// Modèles fabriqués par docs/modeles3d/fabrique/blender_pieces.py, avec Blender
 const MODELES = { conv: 'convoyeur', verin: 'verin', citerne: 'citerne', arrivee: 'arrivee', bac: 'bac', ascenseur: 'ascenseur', table: 'table', palette: 'palette',
   butee: 'butee', variateur: 'variateur', aiguillage: 'aiguillage', porte: 'porte', immaterielle: 'immaterielle', colonne: 'colonne', capteurs: 'capteurs', balance: 'balance',
   code: 'capteur-code', couleur: 'capteur-couleur', barriere: 'barriere', rayonnage: 'rayonnage', armoire: 'armoire', cone: 'cone' };
@@ -671,8 +671,8 @@ function build() {
     } else if (p.t === 'tank') {
       // Citerne : le liquide suit le niveau (échelle Y), les vannes s'allument quand elles laissent passer.
       const o = models.citerne.clone(true); o.scale.setScalar(0.92); tgt.add(o);
-      const liq = o.getObjectByName('Liquide');
-      const vm = (n) => { const v = o.getObjectByName(n); if (!v || !v.material) return null; v.material = v.material.clone(); return v.material; };
+      const liq = node(o, 'Liquide');
+      const vm = (n) => { const v = node(o, n); if (!v || !v.material) return null; v.material = v.material.clone(); return v.material; }; // node() : le chargeur remplace l'espace du nom par un tiret bas
       live.push({ t: 'tank', k: kTank++, liq, vin: vm('Vanne remplissage'), vout: vm('Vanne vidange'), name: p.name, tg: tag(p.name, cx, 2.25, cz) });
     } else if (p.t === 'vfd') {
       // Variateur : boîtier au bord de la bande ; sa couleur dit son état

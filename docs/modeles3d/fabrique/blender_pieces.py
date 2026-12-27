@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Pièces de Learn I/O refaites avec Blender (voir blender_outils.py) : bac, convoyeur, vérin, arrivée de caisses,
-ascenseur, table tournante, palette, butée, aiguillage, variateur, porte de sécurité, barrière immatérielle,
-colonne lumineuse, capteurs.
+"""Toutes les pièces de Learn I/O, fabriquées avec Blender (voir blender_outils.py) : bac, convoyeur, vérin,
+arrivée de caisses, ascenseur, table tournante, palette, butée, aiguillage, variateur, porte de sécurité,
+barrière immatérielle, colonne lumineuse, capteurs, balance, lecteur de code, capteur de couleur, citerne et
+décors (barrière, rayonnage, armoire électrique, cône).
 
 Mêmes cotes et mêmes noms de noeuds que les anciens modèles : docs/vue3d.js les retrouve sans changement.
 Dessus de la bande à y = 0,60 ; rien au-dessus de y = 0,60 dans le passage des caisses (z de -0,30 à 0,30)
@@ -15,7 +16,7 @@ import bpy          # avant bmesh : c'est Blender qui l'apporte
 import bmesh
 from blender_outils import (Piece, boite, cylindre, profil, contour, cercle, paroi, arrondi, tube, boulon,
                             GRIS_BLEU, ACIER, CHROME, AMBRE, ANTHRACITE, VERT, JAUNE, NOIR, BLANC, GRIS, CAOUTCHOUC, LAITON, BLEU_TUYAU,
-                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE, VITRE, GRIS_SOMBRE, ROUGE)
+                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE, VITRE, GRIS_SOMBRE, ROUGE, BLEU, ORANGE, CARTON)
 
 BELT = 0.60
 
@@ -622,9 +623,242 @@ def capteurs():
     p.ecrire()
 
 
+# ---------- Balance ----------
+def balance():
+    p = Piece("balance")
+    m_pl = p.matiere("Plateau de pesée", (0.70, 0.74, 0.79), 0.8, 0.3); m_c = p.matiere("Cellules", ANTHRACITE, 0.3, 0.6)
+    m_p = p.matiere("Poteau", (0.20, 0.22, 0.25), 0.4, 0.5); m_i = p.matiere("Indicateur", (0.12, 0.13, 0.15), 0.2, 0.5)
+    m_e = p.matiere("Écran", (0.30, 0.90, 0.55), 0.0, 0.3, emission=(0.1, 0.5, 0.25))
+    # Quatre cellules de pesée au sol ; plateau en tôle larmée aux coins arrondis, qui s'arrête avant le poteau
+    bm = bmesh.new()
+    for x in (-0.4, 0.4):
+        for z in (-0.4, 0.34): cylindre(bm, 'y', (x, z), 0.045, 0, 0.014, seg=12)
+    p.objet("Cellules", bm, m_c)
+    bm = bmesh.new(); profil(bm, contour(0.96, 0.90, 0.03, 3, cz=-0.03), 'y', 0.014, 0.034)
+    p.objet("Plateau de pesée", [(bm, 0.003, 1)], m_pl, uv=8)
+    # Indicateur sur son poteau, au bord +Z : l'écran et les touches regardent l'allée, là où se tient l'opérateur.
+    # Il est décalé de 10 cm vers -X, pour ne pas toucher le moteur du convoyeur posé sur la même case.
+    X = -0.10; bm = bmesh.new(); vis = bmesh.new()
+    boite(bm, X - 0.02, 0.012, 0.44, X + 0.02, 0.50, 0.48); boite(bm, X - 0.06, 0, 0.425, X + 0.06, 0.014, 0.499)
+    for d in (-0.042, 0.042): boulon(vis, 'y', (X + d, 0.462), 0.014, 1, 0.008, 0.006)
+    p.objet("Poteau", [(bm, 0.004, 1), (vis, 0, 0)], m_p)
+    bm = bmesh.new(); touches = bmesh.new()
+    boite(bm, X - 0.09, 0.50, 0.42, X + 0.09, 0.62, 0.494)
+    for k in range(3): boite(touches, X - 0.062 + k * 0.045, 0.512, 0.494, X - 0.028 + k * 0.045, 0.534, 0.499)
+    p.objet("Indicateur", [(bm, 0.006, 2), (touches, 0.002, 1)], m_i)
+    bm = bmesh.new(); boite(bm, X - 0.07, 0.55, 0.494, X + 0.07, 0.605, 0.498); p.objet("Écran", bm, m_e)
+    p.ecrire()
+
+
+# ---------- Lecteur de code, capteur de couleur ----------
+def lecteur(nom, hauteur, couleur):
+    p = Piece("capteur-" + nom); h = hauteur
+    m_p = p.matiere("Potence", (0.20, 0.22, 0.25), 0.4, 0.5); m_h = p.matiere("Tête", couleur, 0.2, 0.5)
+    m_c = p.matiere("Câble", NOIR, 0.0, 0.8)
+    # Potence au bord +Z de la bande : poteau sur platine boulonnée, bras jusqu'au milieu, gousset
+    bm = bmesh.new(); vis = bmesh.new()
+    boite(bm, -0.02, 0.012, 0.43, 0.02, h + 0.04, 0.47); boite(bm, -0.06, 0, 0.39, 0.06, 0.014, 0.499)
+    boite(bm, -0.02, h, -0.03, 0.02, h + 0.04, 0.47)
+    profil(bm, [(h, 0.43), (h - 0.17, 0.43), (h - 0.17, 0.415), (h - 0.015, 0.26), (h, 0.26)], 'x', -0.006, 0.006)
+    for x in (-0.042, 0.042):
+        for z in (0.41, 0.485): boulon(vis, 'y', (x, z), 0.014, 1, 0.008, 0.006)
+    p.objet("Potence", [(bm, 0.004, 1), (vis, 0, 0)], m_p)
+    # Tête au-dessus du milieu de la bande, tenue par sa bride ; le câble longe le bras et descend le poteau
+    bm = bmesh.new(); bride = bmesh.new()
+    boite(bm, -0.09, h - 0.12, -0.09, 0.09, h, 0.09); boite(bride, -0.05, h, -0.035, 0.05, h + 0.045, 0.035)
+    p.objet("Tête", [(bm, 0.008, 2), (bride, 0.003, 1)], m_h)
+    bm = bmesh.new(); ronds = bmesh.new()
+    cylindre(ronds, 'z', (0.035, h - 0.06), 0.011, 0.09, 0.11, seg=6)
+    tube(bm, arrondi([(0.035, h - 0.06, 0.11), (0.035, h - 0.06, 0.21), (0.035, h - 0.03, 0.38), (0.035, h - 0.22, 0.45),
+                      (0.035, h - 0.55, 0.45), (0.018, h - 0.58, 0.45)], 0.05), 0.007, seg=6)
+    p.objet("Câble", [(bm, 0, 0), (ronds, 0, 0)], m_c)
+    if nom == "couleur":      # la diode prend la couleur lue : la vue 3D règle sa lumière
+        bm = bmesh.new(); cylindre(bm, 'y', (0, 0), 0.045, h - 0.126, h - 0.12, seg=16)
+        p.objet("Diode", bm, p.matiere("Diode", BLANC, 0.0, 0.3))
+    else:
+        bm = bmesh.new(); boite(bm, -0.06, h - 0.126, -0.06, 0.06, h - 0.12, 0.06)
+        p.objet("Fenêtre", bm, p.matiere("Fenêtre", VITRE, 0.1, 0.1))
+    p.ecrire()
+
+
+# ---------- Décor : barrière ----------
+def barriere():
+    p = Piece("barriere")
+    m_p = p.matiere("Poteaux", GRIS_SOMBRE, 0.3, 0.6); m_j = p.matiere("Lisses", JAUNE, 0.2, 0.5)
+    m_pj = p.matiere("Plinthe", JAUNE, 0.2, 0.5); m_pn = p.matiere("Plinthe rayures", NOIR, 0.2, 0.6)
+    # Trois poteaux coiffés, sur platines boulonnées, au bord +X (le tout dans le mètre de la pièce)
+    bm = bmesh.new(); vis = bmesh.new()
+    for b in (-0.47, 0.0, 0.47):
+        boite(bm, 0.42, 0.012, b - 0.03, 0.48, 1.12, b + 0.03); boite(bm, 0.414, 1.12, max(-0.5, b - 0.036), 0.486, 1.133, min(0.5, b + 0.036))
+        boite(bm, 0.385, 0, max(-0.499, b - 0.06), 0.499, 0.014, min(0.499, b + 0.06))
+        for d in (-0.042, 0.042):
+            if abs(b + d) < 0.48: boulon(vis, 'y', (0.402, b + d), 0.014, 1, 0.008, 0.006)
+    p.objet("Poteaux", [(bm, 0.004, 1), (vis, 0, 0)], m_p)
+    # Deux lisses aux arêtes rondes, et une plinthe rayée jaune et noir
+    bm = bmesh.new()
+    for h in (0.55, 1.06): boite(bm, 0.425, h - 0.03, -0.5, 0.475, h + 0.03, 0.5)
+    p.objet("Lisses", [(bm, 0.012, 2)], m_j)
+    j = bmesh.new(); n = bmesh.new()
+    for k in range(10): boite(j if k % 2 == 0 else n, 0.435, 0.04, -0.5 + k * 0.1, 0.465, 0.22, -0.4 + k * 0.1)
+    p.objet("Plinthe", j, m_pj); p.objet("Plinthe rayures", n, m_pn)
+    p.ecrire()
+
+
+# ---------- Décor : rayonnage ----------
+def rayonnage():
+    p = Piece("rayonnage")
+    m_b = p.matiere("Échelles", BLEU, 0.4, 0.5); m_o = p.matiere("Lisses", ORANGE, 0.3, 0.5)
+    m_w = p.matiere("Bois", BOIS, 0.0, 0.85); m_k = p.matiere("Carton", CARTON, 0.0, 0.9)
+    # Deux échelles dans la moitié -X : montants sur platines, entretoises et diagonales.
+    # Arêtes vives partout : on pose souvent plusieurs rayonnages, et un chanfrein de 4 mm ne se voit pas d'où on les regarde.
+    bm = bmesh.new(); fers = bmesh.new()
+    for b in (-0.46, 0.46):
+        for a in (-0.45, -0.05):
+            boite(bm, a - 0.025, 0.012, b - 0.025, a + 0.025, 2.6, b + 0.025)
+            boite(bm, max(-0.499, a - 0.06), 0, max(-0.499, b - 0.045), a + 0.06, 0.014, min(0.499, b + 0.045))
+        for h in (0.6, 1.4, 2.2): boite(fers, -0.43, h - 0.012, b - 0.007, -0.07, h + 0.012, b + 0.007)
+        profil(fers, [(-0.43, 0.612), (-0.43, 0.646), (-0.07, 1.388), (-0.07, 1.354)], 'z', b - 0.007, b + 0.007)
+        profil(fers, [(-0.07, 1.412), (-0.07, 1.446), (-0.43, 2.188), (-0.43, 2.154)], 'z', b - 0.007, b + 0.007)
+    p.objet("Échelles", [(bm, 0, 0), (fers, 0, 0)], m_b)
+    # Lisses orange à quatre niveaux, avec leurs connecteurs aux deux bouts
+    bm = bmesh.new(); griffes = bmesh.new()
+    for h in (0.2, 1.05, 1.85, 2.55):
+        for a in (-0.45, -0.05):
+            boite(bm, a - 0.02, h - 0.04, -0.435, a + 0.02, h + 0.04, 0.435)
+            for z0, z1 in ((-0.435, -0.415), (0.415, 0.435)): boite(griffes, a - 0.028, h - 0.06, z0, a + 0.028, h + 0.06, z1)
+    p.objet("Lisses", [(bm, 0, 0), (griffes, 0, 0)], m_o)
+    # Planchers : une seule dalle par niveau (seize lattes séparées coûtaient cher à l'affichage pour rien). La texture
+    # de bois de la vue 3D est une planche d'images : on vise sa bande de quatre lattes jointives (colonnes 0,52 à 0,92,
+    # lignes 0,476 à 0,546), le fil le long de Z.
+    def bois(x, y, z, axe):
+        return (0.52 + min(1.0, max(0.0, (z + 0.455) / 0.91)) * 0.40, 0.476 + min(1.0, max(0.0, (x + 0.46) / 0.415)) * 0.07)
+    bm = bmesh.new()
+    for h in (0.2, 1.05, 1.85, 2.55): boite(bm, -0.46, h + 0.04, -0.455, -0.045, h + 0.06, 0.455)
+    p.objet("Bois", bm, m_w, uv_fn=bois)
+    # Cartons. La texture de carton est aussi une planche d'images : les côtés visent son panneau aux pictogrammes,
+    # le dessus vise les rabats et leur adhésif.
+    def carton(x0, y0, z0, x1, y1, z1):
+        def vise(x, y, z, axe):
+            if axe == 'y': return (0.01 + (z - z0) / (z1 - z0) * 0.48, 0.345 + (x - x0) / (x1 - x0) * 0.31)
+            return (0.01 + ((z - z0) / (z1 - z0) if axe == 'x' else (x - x0) / (x1 - x0)) * 0.48, 0.02 + (y1 - y) / (y1 - y0) * 0.305)
+        return vise
+    formes = []
+    for h in (0.2, 1.05, 1.85):
+        for c in [(-0.42, h + 0.06, -0.42, -0.08, h + 0.42, -0.02)] + ([(-0.42, h + 0.06, 0.06, -0.10, h + 0.32, 0.40)] if h > 1 else []):
+            bm = bmesh.new(); boite(bm, *c); formes.append((bm, 0, 0, carton(*c)))
+    p.objet("Carton", formes, m_k)
+    p.ecrire()
+
+
+# ---------- Décor : armoire électrique ----------
+def armoire():
+    p = Piece("armoire")
+    m_c = p.matiere("Caisse", (0.78, 0.80, 0.83), 0.3, 0.5); m_s = p.matiere("Socle", GRIS_SOMBRE, 0.3, 0.6)
+    m_h = p.matiere("Poignées", GRIS_SOMBRE, 0.4, 0.5); m_d = p.matiere("Pictogramme", JAUNE, 0.0, 0.5)
+    m_g = p.matiere("Ouïes", (0.45, 0.48, 0.52), 0.3, 0.5); m_n = p.matiere("Éclair", NOIR, 0.0, 0.6); m_r = p.matiere("Manette", ROUGE, 0.1, 0.5)
+    bm = bmesh.new(); boite(bm, -0.40, 0, -0.40, -0.005, 0.10, 0.40); p.objet("Socle", [(bm, 0.004, 1)], m_s)
+    # Caisse dans la moitié -X, toit débordant, deux portes tournées vers +X
+    bm = bmesh.new(); portes = bmesh.new()
+    boite(bm, -0.40, 0.10, -0.40, -0.012, 2.0, 0.40); boite(bm, -0.41, 2.0, -0.41, 0.0, 2.02, 0.41)
+    for z0, z1 in ((-0.39, -0.004), (0.004, 0.39)): boite(portes, -0.012, 0.12, z0, 0.0, 1.98, z1)
+    p.objet("Caisse", [(bm, 0.008, 1), (portes, 0.004, 1)], m_c)
+    # Poignées, serrures, charnières
+    bm = bmesh.new(); ronds = bmesh.new()
+    for b in (-0.05, 0.05): boite(bm, 0.0, 0.95, b - 0.012, 0.03, 1.25, b + 0.012)
+    for b in (-0.3, 0.3): cylindre(ronds, 'x', (1.88, b), 0.013, 0.0, 0.014, seg=8)
+    for b in (-0.392, 0.392):
+        for y in (0.35, 1.05, 1.75): cylindre(ronds, 'y', (0.003, b), 0.009, y - 0.04, y + 0.04, seg=6)
+    p.objet("Poignées", [(bm, 0.005, 1), (ronds, 0, 0)], m_h)
+    # Ouïes d'aération en bas des portes
+    bm = bmesh.new()
+    for k in range(5):
+        for b in (-0.2, 0.2): boite(bm, 0.0, 0.25 + k * 0.035, b - 0.12, 0.008, 0.265 + k * 0.035, b + 0.12)
+    p.objet("Ouïes", bm, m_g)
+    # Avertissement « tension » : triangle jaune et son éclair ; sectionneur à manette rouge sur l'autre porte
+    bm = bmesh.new(); profil(bm, [(1.58, 0.16), (1.58, 0.32), (1.73, 0.24)], 'x', 0.0, 0.006)
+    boite(bm, 0.0, 1.40, -0.29, 0.006, 1.50, -0.19)
+    p.objet("Pictogramme", bm, m_d)
+    bm = bmesh.new(); profil(bm, [(1.700, 0.250), (1.650, 0.228), (1.650, 0.241), (1.612, 0.230), (1.662, 0.256), (1.662, 0.243)], 'x', 0.006, 0.008)
+    p.objet("Éclair", bm, m_n)
+    bm = bmesh.new(); ronds = bmesh.new()
+    boite(bm, 0.012, 1.412, -0.252, 0.034, 1.488, -0.228); cylindre(ronds, 'x', (1.45, -0.24), 0.028, 0.006, 0.014, seg=10)
+    p.objet("Manette", [(bm, 0.005, 1), (ronds, 0, 0)], m_r)
+    p.ecrire()
+
+
+# ---------- Décor : cône ----------
+def cone():
+    p = Piece("cone")
+    m_o = p.matiere("Cône", ORANGE, 0.0, 0.6); m_b = p.matiere("Bandes", BLANC, 0.1, 0.4); m_s = p.matiere("Socle", NOIR, 0.0, 0.8)
+    r = lambda y: 0.15 - (y - 0.035) / 0.685 * 0.125              # rayon du cône à la hauteur y
+    bm = bmesh.new(); profil(bm, contour(0.36, 0.36, 0.05, 3), 'y', 0, 0.035); p.objet("Socle", [(bm, 0.006, 1)], m_s)
+    bm = bmesh.new(); cylindre(bm, 'y', (0, 0), 0.15, 0.035, 0.72, seg=20, r1=0.025); p.objet("Cône", [(bm, 0.004, 1)], m_o)
+    bm = bmesh.new()
+    for y0, y1 in ((0.28, 0.34), (0.44, 0.50)): cylindre(bm, 'y', (0, 0), r(y0) + 0.004, y0, y1, seg=20, r1=r(y1) + 0.004)
+    p.objet("Bandes", bm, m_b)
+    p.ecrire()
+
+
+# ---------- Citerne ----------
+FOND_Y, HAUT_Y, R_CUVE = 0.40, 1.70, 0.38
+LIQ_Y0, LIQ_H, R_LIQ = 0.42, 1.24, 0.365          # le liquide plein va de 0,42 à 1,66
+
+def citerne():
+    p = Piece("citerne")
+    m_paroi = p.matiere("Paroi", (0.70, 0.80, 0.88), 0.3, 0.2, alpha=0.30); m_cercle = p.matiere("Cerclage", ACIER, 0.7, 0.3)
+    m_pieds = p.matiere("Pieds", ANTHRACITE, 0.1, 0.7); m_liq = p.matiere("Liquide", (0.18, 0.52, 0.92), 0.0, 0.15, alpha=0.85)
+    m_tuyau = p.matiere("Tuyauterie", (0.55, 0.58, 0.62), 0.6, 0.4); m_vanne = p.matiere("Vanne", AMBRE, 0.2, 0.5)
+    m_capt = p.matiere("Capteur", VERT, 0.1, 0.5); m_radar = p.matiere("Capteur de niveau", GRIS_BLEU, 0.3, 0.5)
+    # Pieds : quatre montants sur platines boulonnées
+    bm = bmesh.new(); vis = bmesh.new()
+    for x in (-0.30, 0.30):
+        for z in (-0.30, 0.30):
+            boite(bm, x - 0.04, 0.012, z - 0.04, x + 0.04, FOND_Y + 0.05, z + 0.04); boite(bm, x - 0.075, 0, z - 0.075, x + 0.075, 0.014, z + 0.075)
+            for d in (-1, 1): boulon(vis, 'y', (x + d * 0.057, z + d * 0.057), 0.014, 1, 0.009, 0.007)
+    p.objet("Pieds", [(bm, 0.004, 1), (vis, 0, 0)], m_pieds, uv=2)
+    # Cerclage : trois ceintures, le fond en tôle, et la traverse du dessus qui porte le capteur de niveau
+    bm = bmesh.new(); plats = bmesh.new()
+    for y0, y1, e in ((FOND_Y - 0.02, FOND_Y + 0.04, 0.014), (HAUT_Y - 0.04, HAUT_Y + 0.02, 0.014), (1.02, 1.06, 0.010)):
+        paroi(bm, cercle(R_CUVE + e, 28), cercle(R_CUVE - 0.004, 28), y0, y1)
+    cylindre(bm, 'y', (0, 0), R_CUVE + 0.006, FOND_Y - 0.03, FOND_Y - 0.002, seg=28)
+    boite(plats, -0.37, HAUT_Y + 0.02, 0.07, 0.37, HAUT_Y + 0.032, 0.13)
+    p.objet("Cerclage", [(bm, 0, 0), (plats, 0.003, 1)], m_cercle, uv=2)
+    # Liquide : son origine est au fond ; la vue 3D règle son échelle Y de 0 (vide) à 1 (plein)
+    bm = bmesh.new(); cylindre(bm, 'y', (0, 0), R_LIQ, 0.0, LIQ_H, seg=28)
+    p.objet("Liquide", bm, m_liq, position=(0, LIQ_Y0, 0))
+    bm = bmesh.new(); cylindre(bm, 'y', (0, 0), R_CUVE, FOND_Y, HAUT_Y, seg=28); p.objet("Paroi", bm, m_paroi)
+    # Remplissage par le haut depuis le bord -X, vidange sous le fond vers le bord +X : tuyaux cintrés, brides
+    bm = bmesh.new(); brides = bmesh.new()
+    tube(bm, arrondi([(-0.50, 1.95, 0), (-0.18, 1.95, 0), (-0.18, HAUT_Y - 0.02, 0)], 0.07, 5), 0.035, seg=12)
+    for x in (-0.494, -0.43, -0.29): cylindre(brides, 'x', (1.95, 0), 0.05, x - 0.006, x + 0.006, seg=14)
+    p.objet("Tuyau remplissage", [(bm, 0, 0), (brides, 0, 0)], m_tuyau)
+    bm = bmesh.new(); brides = bmesh.new()
+    tube(bm, arrondi([(0, FOND_Y + 0.01, 0), (0, 0.20, 0), (0.50, 0.20, 0)], 0.07, 5), 0.035, seg=12)
+    for x in (0.19, 0.33, 0.494): cylindre(brides, 'x', (0.20, 0), 0.05, x - 0.006, x + 0.006, seg=14)
+    p.objet("Tuyau vidange", [(bm, 0, 0), (brides, 0, 0)], m_tuyau)
+    # Vannes à volant : la vue 3D les allume en vert quand elles laissent passer
+    for nom, x, y in (("Vanne remplissage", -0.36, 1.95), ("Vanne vidange", 0.26, 0.20)):
+        bm = bmesh.new(); ronds = bmesh.new()
+        boite(bm, x - 0.06, y - 0.06, -0.06, x + 0.06, y + 0.06, 0.06)
+        cylindre(ronds, 'y', (x, 0), 0.014, y + 0.06, y + 0.125, seg=8); cylindre(ronds, 'y', (x, 0), 0.058, y + 0.125, y + 0.137, seg=14)
+        p.objet(nom, [(bm, 0.008, 2), (ronds, 0, 0)], m_vanne)
+    # Capteurs : niveau haut et niveau bas sur la paroi, côté +Z ; niveau continu sur la traverse du dessus
+    for nom, y in (("Capteur niveau haut", 1.50), ("Capteur niveau bas", 0.60)):
+        bm = bmesh.new(); ronds = bmesh.new()
+        boite(bm, -0.04, y - 0.04, R_CUVE - 0.005, 0.04, y + 0.04, R_CUVE + 0.05); cylindre(ronds, 'y', (0, R_CUVE + 0.03), 0.013, y + 0.04, y + 0.085, seg=8)
+        p.objet(nom, [(bm, 0.005, 2), (ronds, 0, 0)], m_capt)
+    bm = bmesh.new()
+    cylindre(bm, 'y', (0.16, 0.10), 0.05, HAUT_Y + 0.032, HAUT_Y + 0.075, seg=14); cylindre(bm, 'y', (0.16, 0.10), 0.035, HAUT_Y + 0.075, HAUT_Y + 0.18, seg=14)
+    p.objet("Capteur de niveau", [(bm, 0.004, 1)], m_radar)
+    p.ecrire()
+
+
 PIECES = {"bac": bac, "convoyeur": convoyeur, "verin": verin, "arrivee": arrivee,
           "ascenseur": ascenseur, "table": table, "palette": palette, "butee": butee, "aiguillage": aiguillage,
-          "variateur": variateur, "porte": porte, "immaterielle": immaterielle, "colonne": colonne, "capteurs": capteurs}
+          "variateur": variateur, "porte": porte, "immaterielle": immaterielle, "colonne": colonne, "capteurs": capteurs,
+          "balance": balance, "capteur-code": lambda: lecteur("code", 1.18, (0.17, 0.30, 0.42)),
+          "capteur-couleur": lambda: lecteur("couleur", 1.03, GRIS_SOMBRE),
+          "barriere": barriere, "rayonnage": rayonnage, "armoire": armoire, "cone": cone, "citerne": citerne}
 
 if __name__ == "__main__":
     noms = [a for a in sys.argv[1:] if a in PIECES] or list(PIECES)
