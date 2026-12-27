@@ -52,6 +52,7 @@ function makeMaterials() {
     wood: new THREE.MeshStandardMaterial({ map: TX.PalletWood, normalMap: TX.PalletWoodNormal, roughness: 0.85 }),
     card: new THREE.MeshStandardMaterial({ map: TX.BoxCardboard, normalMap: TX.BoxCardboardNormal, roughnessMap: TX.BoxCardboardRoughness }),
     metalBox: new THREE.MeshStandardMaterial({ map: TX.Metal, color: 0xb8c2cc, metalness: 0.8, roughness: 0.3 }),
+    nose: new THREE.MeshStandardMaterial({ color: 0x302a29, roughness: 0.85 }), // la toile enroulée sur son tambour (teinte moyenne de la toile)
   };
 }
 // Les modèles gardent leurs formes ; leurs matières passent au nouveau style
@@ -60,6 +61,41 @@ function restyle(o, map) {
   o.traverse((m) => { if (m.isMesh && byName[m.name]) m.material = byName[m.name]; });
 }
 
+// Styles de convoyeur, au choix dans la vue (réglage du site, gardé dans le navigateur). f : le modèle ; haut : hauteur des
+// flancs, pour dessiner les courbes pareil ; tube : flancs en tubes ; acier : pieds en acier brossé ; bande : teinte de la
+// toile (facteurs appliqués à sa texture, qui garde son tissage) ; nez : la même teinte, unie, pour ses bouts enroulés.
+const STYLES = {
+  tole: { f: 'convoyeur', haut: 0.10, acier: true },
+  tube: { f: 'convoyeur-tube', haut: 0.10, tube: true },
+  atelier: { f: 'convoyeur-atelier', haut: 0.16 },
+  classique: { f: 'convoyeur-classique', haut: 0.13, bande: [0.92, 11.1, 4.3], nez: 0x2e8b57 },
+};
+let styleId = 'tole';
+const convModels = {}, stylePending = {}, styleMats = {};
+// Toile et nez du style en cours (la toile teintée garde la texture commune)
+function toileOf(S) { if (!S.bande) return MAT.belt; const k = 't' + S.f; if (!styleMats[k]) { styleMats[k] = MAT.belt.clone(); styleMats[k].color.setRGB(S.bande[0], S.bande[1], S.bande[2]); } return styleMats[k]; }
+function nezOf(S) { if (!S.nez) return MAT.nose; const k = 'n' + S.f; return styleMats[k] || (styleMats[k] = new THREE.MeshStandardMaterial({ color: S.nez, roughness: 0.85 })); }
+// Prépare un modèle de convoyeur : sa bande de catalogue est cachée (dans l'usine, la toile la remplace), ses pieds passent
+// à l'acier brossé si le style le veut, et l'on note leur hauteur (pour les étirer quand la bande est en hauteur).
+function prepConv(id) {
+  const m = convModels[id];
+  if (STYLES[id].acier) restyle(m, { 'Pieds': MAT.steel });
+  const bande = node(m, 'Bande transporteuse'); if (bande) bande.visible = false;
+  const pd = node(m, 'Pieds'); m.userData.pied = pd ? new THREE.Box3().setFromObject(pd).max.y : 0.44;
+}
+function loadStyle(id) {
+  if (!stylePending[id]) stylePending[id] = new GLTFLoader().loadAsync('modeles3d/' + STYLES[id].f + '.glb?v=' + encodeURIComponent(api.ver))
+    .then((g) => { convModels[id] = g.scene; prepConv(id); return true; }).catch(() => { stylePending[id] = null; return false; });
+  return stylePending[id];
+}
+// Change le style des convoyeurs : charge son modèle au besoin, puis l'usine se redessine. Renvoie false si le style est
+// inconnu ou si son modèle n'a pas pu être chargé (hors connexion, par exemple) : rien ne change alors.
+export async function setStyle(id) {
+  if (!Object.prototype.hasOwnProperty.call(STYLES, id) || !models) return false;
+  if (!(await loadStyle(id))) return false;
+  styleId = id; models.conv = convModels[id]; key = '';
+  return true;
+}
 // Modèles fabriqués par docs/modeles3d/fabrique/blender_pieces.py, avec Blender
 const MODELES = { conv: 'convoyeur', verin: 'verin', citerne: 'citerne', arrivee: 'arrivee', bac: 'bac', ascenseur: 'ascenseur', table: 'table', palette: 'palette',
   butee: 'butee', variateur: 'variateur', aiguillage: 'aiguillage', porte: 'porte', immaterielle: 'immaterielle', colonne: 'colonne', capteurs: 'capteurs', balance: 'balance',
@@ -425,6 +461,17 @@ function arcStrip(sc, g, r0, r1, y0, y1) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals(); return geo;
 }
+// Tube rond le long d'une courbe (flancs du style tubulaire) : au rayon r, à la hauteur y.
+function arcTube(sc, g, r, y, rad) {
+  const n = Math.max(8, Math.ceil(Math.abs(g.sw) / 0.1)), m = 8, pos = [], idx = [];
+  for (let k = 0; k <= n; k++) {
+    const ph = g.phi0 + k / n * g.sw, c = Math.cos(ph), s = Math.sin(ph);
+    for (let j = 0; j < m; j++) { const a = j / m * 2 * Math.PI, rr = r + rad * Math.cos(a); pos.push(g.cx + rr * c - sc.w / 2, y + rad * Math.sin(a), g.cy + rr * s - sc.h / 2); }
+    if (k) for (let j = 0; j < m; j++) { const a0 = (k - 1) * m + j, a1 = (k - 1) * m + (j + 1) % m; idx.push(a0, a0 + m, a1, a1, a0 + m, a1 + m); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+}
 // Décor de la vue 3D pour chaque thème du site : fond, teinte du sol (plain : sol uni), quadrillage, marquage jaune
 const DECO = {
   pupitre: { bg: 0x1c2024, floor: 0x767d86, grid: 0xaab2bb, gridA: 0.22 },
@@ -472,11 +519,22 @@ function build() {
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   gridLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: deco.grid, transparent: true, opacity: deco.gridA }));
   gridLines.visible = !api.grid || api.grid(); root.add(gridLines);
-  // Bandes portant un variateur (leur moteur est dessiné), ascenseurs (numéro), moteurs déjà montrés
-  const vfdOn = new Set(), liftNo = {}, shown = new Set(); let nl = 0;
+  // Bandes portant un variateur (leur moteur est dessiné), ascenseurs (numéro)
+  const vfdOn = new Set(), liftNo = {}; let nl = 0;
   sc.parts.forEach((p, i) => { if (p.t === 'lift') liftNo[i] = nl++; if (p.t === 'vfd') { const h = api.beltAt(p.x, p.y); if (h) vfdOn.add(h.i); } });
   const ioOf = (i, kind) => IO.findIndex((d) => d.part === i && (!kind || d.kind === kind));
   const motorIo = (name) => IO.findIndex((d) => d.name === name && d.kind === 'motor');
+  // Le motoréducteur d'un moteur se dessine en tête de ligne : sur la bande qu'aucune autre bande du même moteur ne suit
+  // (à défaut, sur la première bande ou la première courbe de ce moteur).
+  const motorAt = {};
+  sc.parts.forEach((p, i) => {
+    if ((p.t !== 'conv' && p.t !== 'courbe') || motorIo(p.name) < 0) return;
+    let head = false;
+    if (p.t === 'conv') { const w = api.worldOf(p, (p.len || 1) / 2 + 0.12, 0), h = api.beltAt(w[0], w[1]); head = !(h && h.i !== i && h.p.name === p.name); }
+    const cur = motorAt[p.name];
+    if (!cur || (head && !cur.head)) motorAt[p.name] = { i, head };
+  });
+  const CS = STYLES[styleId], H0 = models.conv.userData.pied || 0.44; // style des convoyeurs, hauteur de ses pieds
   const UP = 1.2 * BELT; // un étage (0,72 m)
   let kPush = 0, kTank = 0, kLift = 0, kTurn = 0, kPal = 0;
   const M = {
@@ -503,20 +561,24 @@ function build() {
   function conv3d(p, i) {
     const L = p.len || 1, n = Math.max(1, Math.round(L)), z = p.z || 0;
     const g = new THREE.Group(); g.position.set(p.x - sc.w / 2, z, p.y - sc.h / 2); g.rotation.y = -(p.a || 0) * Math.PI / 180; root.add(g);
+    // Bout libre : rien ne continue la ligne à ce bout (ni bande ou courbe à la même hauteur, ni ascenseur, ni table tournante)
+    const libre = (s) => { const w = api.worldOf(p, s * (L / 2 + 0.12), 0), h = api.beltAt(w[0], w[1], true); return !(h && h.i !== i && (h.mach || Math.abs((h.z || 0) - z) < 0.05)); };
+    const tete = libre(1), queue = libre(-1);
     // Le châssis : le modèle d'un mètre, répété (et étiré un peu si la longueur n'est pas un nombre entier de mètres)
     for (let k = 0; k < n; k++) {
       const o = models.conv.clone(true); o.scale.x = L / n; o.position.x = -L / 2 + (k + 0.5) * L / n; g.add(o);
-      // Les deux rouleaux d'extrémité du modèle d'un mètre affleurent la toile : entre deux mètres, ils dépassaient
-      // (dessus et bouts visibles). La toile continue (ou les rouleaux dessinés à part) les remplace.
-      const rl = o.getObjectByName(nameOf('Rouleaux')); if (rl) rl.visible = false;
-      // Bande en hauteur : ses piétements s'allongent jusqu'au sol (le modèle les donne pour une bande posée, hauts de 0,44 m)
-      const pd = o.getObjectByName(nameOf('Pieds')); if (pd && z > 0.01) { pd.scale.y = (0.44 + z) / 0.44; pd.position.y = -z; }
-      const mot = o.getObjectByName(nameOf('Moteur'));
+      // Les tambours du modèle servent au catalogue : dans l'usine, la toile continue d'un mètre à l'autre
+      const rl = node(o, 'Rouleaux'); if (rl) rl.visible = false;
+      // Paliers du tambour : seulement aux bouts libres (le modèle les donne au bout +X ; retournés pour le bout -X)
+      const bo = node(o, 'Bouts');
+      if (bo) { bo.visible = tete && k === n - 1; if (queue && k === 0) { const b2 = bo.clone(true); b2.visible = true; b2.rotation.y = Math.PI; o.add(b2); } }
+      // Bande en hauteur : ses piétements s'allongent jusqu'au sol (le modèle les donne pour une bande posée)
+      const pd = node(o, 'Pieds'); if (pd && z > 0.01) { pd.scale.y = (H0 + z) / H0; pd.position.y = -z; }
+      const mot = node(o, 'Moteur');
       if (!mot) continue;
-      // Un seul moteur dessiné par nom de moteur (sur la première bande), ou sous un variateur.
-      mot.visible = k === 0 && ((!shown.has(p.name) && motorIo(p.name) >= 0) || vfdOn.has(i));
+      // Un seul motoréducteur par moteur, en tête de ligne (au bout +X), ou sous un variateur.
+      mot.visible = k === n - 1 && ((motorAt[p.name] && motorAt[p.name].i === i) || vfdOn.has(i));
       if (mot.visible) {
-        shown.add(p.name);
         mot.material = mot.material.clone(); const c0 = mot.material.color.getHex();
         const v = sc.parts.find((q) => q.t === 'vfd' && api.beltAt(q.x, q.y) && api.beltAt(q.x, q.y).i === i);
         const iv = v ? IO.findIndex((dd) => dd.name === v.name + '_VIT') : -1, im = v ? -1 : motorIo(p.name);
@@ -525,38 +587,54 @@ function build() {
     }
     if (p.rol) { for (let a = -L / 2 + 0.125; a < L / 2; a += 0.25) { const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 16), MAT.roller); r2.rotation.x = Math.PI / 2; r2.position.set(a, BELT - 0.015, 0); g.add(r2); } }
     else {
-      // Bande en toile qui défile au rythme réel du tapis (texture décalée)
-      const bt = TX.BeltFabric.clone(); bt.repeat.set(L, 0.6); bt.needsUpdate = true;
-      const bm = MAT.belt.clone(); bm.map = bt;
-      g.add(mesh(geoBox(L, 0.04, 0.6), bm, 0, BELT - 0.02, 0));
+      // Bande en toile qui défile au rythme réel du tapis (texture décalée). À un bout libre, elle s'arrête 5 cm plus tôt
+      // et s'enroule sur son tambour ; dessous, la sole qui la porte et le brin de retour.
+      const e0 = queue ? 0.05 : 0, e1 = tete ? 0.05 : 0, Lb = L - e0 - e1, xb = (e0 - e1) / 2, nm = nezOf(CS);
+      const bt = TX.BeltFabric.clone(); bt.repeat.set(Lb, 0.6); bt.needsUpdate = true;
+      const bm = toileOf(CS).clone(); bm.map = bt;
+      g.add(mesh(geoBox(Lb, 0.04, 0.6), bm, xb, BELT - 0.02, 0));
+      g.add(mesh(geoBox(Lb, 0.05, 0.596), MAT.dark, xb, BELT - 0.065, 0)); g.add(mesh(geoBox(Lb, 0.006, 0.6), nm, xb, BELT - 0.097, 0));
+      for (const s of [-1, 1]) {
+        if (!(s > 0 ? tete : queue)) continue;
+        const kn = 'nez' + s, nz = new THREE.Mesh(shared[kn] || (shared[kn] = new THREE.CylinderGeometry(0.05, 0.05, 0.6, 16, 1, false, s > 0 ? 0 : Math.PI, Math.PI)), nm);
+        nz.rotation.x = Math.PI / 2; nz.position.set(s * (L / 2 - 0.05), BELT - 0.05, 0); g.add(nz);
+      }
       live.push({ t: 'belt', name: p.name, tex: bt });
     }
   }
   function curve3d(p, i) {
     const z = p.z || 0, cg = api.curveGeo(p), g = new THREE.Group(); g.position.y = z; root.add(g);
     const bt = TX.BeltFabric.clone(); bt.repeat.set(1, 0.6); bt.needsUpdate = true;
-    const bm = MAT.belt.clone(); bm.map = bt; bm.side = THREE.DoubleSide;
+    const bm = toileOf(CS).clone(); bm.map = bt; bm.side = THREE.DoubleSide;
     g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.3, cg.r + 0.3, BELT, BELT), bm));
-    const fm = MAT.frame.clone(); fm.side = THREE.DoubleSide;
-    // Longerons comme ceux des bandes droites : âme dehors, aile du dessus au ras de la toile, fond dessous
-    for (const d of [-1, 1]) {
-      g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r + d * 0.335, cg.r + d * 0.335, BELT - 0.16, BELT - 0.002), fm));
-      g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r + d * 0.302, cg.r + d * 0.335, BELT - 0.002, BELT - 0.002), fm));
+    // Longerons comme ceux des bandes droites du style choisi, dans la même matière
+    const chassis = node(models.conv, 'Châssis'), fm = (chassis && chassis.material ? chassis.material : MAT.frame).clone(); fm.side = THREE.DoubleSide;
+    if (CS.tube) {
+      // deux tubes par côté ; la sole se voit entre eux
+      for (const d of [-1, 1]) { g.add(new THREE.Mesh(arcTube(sc, cg, cg.r + d * 0.325, BELT - 0.023, 0.021), fm)); g.add(new THREE.Mesh(arcTube(sc, cg, cg.r + d * 0.325, BELT - 0.103, 0.015), fm)); }
+      const dm = MAT.dark.clone(); dm.side = THREE.DoubleSide;
+      g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.3, cg.r + 0.3, BELT - 0.09, BELT - 0.09), dm));
+    } else {
+      // âme dehors, aile du dessus au ras de la toile, fond dessous
+      for (const d of [-1, 1]) {
+        g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r + d * 0.335, cg.r + d * 0.335, BELT - CS.haut, BELT - 0.002), fm));
+        g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r + d * 0.302, cg.r + d * 0.335, BELT - 0.002, BELT - 0.002), fm));
+      }
+      g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.335, cg.r + 0.335, BELT - CS.haut, BELT - CS.haut), fm)); // dessous
     }
-    g.add(new THREE.Mesh(arcStrip(sc, cg, cg.r - 0.335, cg.r + 0.335, BELT - 0.16, BELT - 0.16), fm)); // dessous
     const at = (t, l) => { const ph = cg.phi0 + t * cg.sw; return [cg.cx + (cg.r + l) * Math.cos(ph) - sc.w / 2, cg.cy + (cg.r + l) * Math.sin(ph) - sc.h / 2]; };
     // Un repère posé sur la courbe : son axe X suit la bande, son axe Z part vers l'extérieur du virage
     const onArc = (t) => { const q2 = at(t, 0), h = new THREE.Group(); h.position.set(q2[0], 0, q2[1]); h.rotation.y = Math.PI / 2 - (cg.phi0 + t * cg.sw); g.add(h); return h; };
     // Piétements et motoréducteur : ceux du modèle de convoyeur, posés le long de la courbe
     const pied = models.conv.getObjectByName(nameOf('Pieds')), moteur = models.conv.getObjectByName(nameOf('Moteur'));
     if (pied) for (const t of Math.abs(cg.sw) * cg.r > 1.2 ? [0.2, 0.8] : [0.5]) {
-      const pd = pied.clone(); pd.scale.y = (0.44 + z) / 0.44; pd.position.y = -z; onArc(t).add(pd);
+      const pd = pied.clone(); pd.scale.y = (H0 + z) / H0; pd.position.y = -z; onArc(t).add(pd);
     }
+    if (CS.tube) for (const t of [0.1, 0.5, 0.9]) for (const d of [-1, 1]) onArc(t).add(mesh(geoBox(0.016, 0.07, 0.016), fm, 0, BELT - 0.065, d * 0.325)); // montants entre les deux tubes
     live.push({ t: 'belt', name: p.name, tex: bt });
-    if (moteur && !shown.has(p.name) && motorIo(p.name) >= 0) {
-      shown.add(p.name);
+    if (moteur && motorAt[p.name] && motorAt[p.name].i === i) {
       const m = at(0.5, 0.45), mot = moteur.clone(); mot.material = mot.material.clone(); mot.visible = true;
-      mot.position.x = -0.405; onArc(0.5).add(mot); // le réducteur touche le longeron au milieu du virage
+      mot.position.x = -0.43; onArc(0.5).add(mot); // le réducteur touche le longeron au milieu du virage
       live.push({ t: 'motor', m: mot.material, c0: mot.material.color.getHex(), im: motorIo(p.name), iv: -1, tg: tag(p.name, m[0], z + BELT + 0.2, m[1]) });
     }
     void i;
@@ -838,8 +916,12 @@ export async function start(a, el) {
     TX = await loadTextures(api.ver);
     MAT = makeMaterials();
     models = await loadModels(api.ver);
-    restyle(models.conv, { 'Châssis': MAT.frame, 'Pieds': MAT.steel, 'Rouleaux': MAT.roller });
-    const bande = models.conv.getObjectByName(nameOf('Bande transporteuse')); if (bande) bande.visible = false; // remplacée par la toile
+    convModels.tole = models.conv; stylePending.tole = Promise.resolve(true); prepConv('tole');
+    // Style des convoyeurs choisi dans le site (revérifié ici) ; les autres styles se chargent ensuite, sans faire attendre,
+    // pour qu'en changer soit immédiat et marche hors connexion.
+    const s0 = api.style ? api.style() : 'tole';
+    if (s0 !== 'tole' && Object.prototype.hasOwnProperty.call(STYLES, s0) && await loadStyle(s0)) { styleId = s0; models.conv = convModels[s0]; }
+    for (const id of Object.keys(STYLES)) loadStyle(id);
     restyle(models.verin, { 'Corps': MAT.steel, 'Support': MAT.dark, 'Etage 1': MAT.roller, 'Tige': MAT.roller });
     restyle(models.citerne, { 'Pieds': MAT.steel, 'Cerclage': MAT.steel });
     restyle(models.arrivee, { 'Caisson': MAT.frame });
@@ -866,7 +948,8 @@ function catalogObject(id, kind) {
   const c = id === 'deco' && kind ? [kind] : CATA[id]; if (!c || !models || !models[c[0]]) return null;
   const o = models[c[0]].clone(true);
   for (const n of c[1] || []) { const m = node(o, n); if (m) m.visible = false; }
-  const band = node(o, 'Bande transporteuse'); if (band) { band.visible = true; band.traverse((m) => { if (m.isMesh) m.material = MAT.belt; }); }
+  const band = node(o, 'Bande transporteuse'); if (band) { band.visible = true; band.traverse((m) => { if (m.isMesh) m.material = c[0] === 'conv' ? toileOf(STYLES[styleId]) : MAT.belt; }); }
+  const bo = c[0] === 'conv' ? node(o, 'Bouts') : null; if (bo) { const b2 = bo.clone(true); b2.rotation.y = Math.PI; o.add(b2); } // les paliers aux deux bouts
   if (id === 'lift') { for (const n of ['Montants', 'Chaînes']) { const m = node(o, n); if (m) m.scale.y = 2.1; } for (const n of ['Tête', 'Moteur']) { const m = node(o, n); if (m) m.position.y = 2.1; } }
   return o;
 }

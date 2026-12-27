@@ -41,6 +41,19 @@ for cle, fichier in modeles.items():
         noeuds[cle] = {nd.get("name", "") for nd in json.loads(d[20:20 + n]).get("nodes", [])}
     except Exception as e:
         ok(False, "modèle %s illisible : %s" % (fichier, e)); noeuds[cle] = set()
+# Les styles de convoyeur : chaque modèle tient le même contrat (noms lus par la vue 3D et par le catalogue)
+bloc = re.search(r"const STYLES = \{(.*?)\n\};", js, re.S)
+styles = re.findall(r"(\w+): \{ f: '([\w-]+)'", bloc.group(1)) if bloc else []
+ok(len(styles) == 4 and styles[0] == ("tole", "convoyeur"), "styles de convoyeur lus %s" % [k for k, _ in styles])
+for cle, fichier in styles:
+    try:
+        d = lire("modeles3d/" + fichier + ".glb"); n = struct.unpack("<I", d[12:16])[0]
+        noms = {nd.get("name", "") for nd in json.loads(d[20:20 + n]).get("nodes", [])}
+    except Exception as e:
+        ok(False, "style %s illisible : %s" % (cle, e)); noms = set()
+    manque = [x for x in ("Châssis", "Pieds", "Moteur", "Bouts", "Paliers", "Rouleaux", "Bande transporteuse") if x not in noms]
+    ok(not manque, "style %s : tous les éléments attendus %s" % (cle, manque))
+    noeuds["style " + cle] = noms
 tous = set().union(*noeuds.values()) if noeuds else set()
 ok(len(tous) > 80, "noeuds nommés dans les modèles (%d)" % len(tous))
 

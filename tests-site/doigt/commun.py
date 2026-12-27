@@ -13,10 +13,11 @@ def prog(lang="LAD", nets=LAD):
 SCL="VAR\n  MARCHE : BOOL;\nEND_VAR\nIF BP_MARCHE THEN MARCHE := TRUE; END_IF;\nIF NOT BP_ARRET THEN MARCHE := FALSE; END_IF;\nM1 := MARCHE;\n"
 class Tel:
     """Un téléphone simulé : doigts, écran de 412 x 915."""
-    def __init__(self, w=412, h=915):
+    def __init__(self, w=412, h=915, **contexte):
+        # contexte : réglages du navigateur en plus (service_workers="block" pour qu'une panne de réseau simulée soit bien vue par la page)
         self.pw=sync_playwright().start()
         self.b=self.pw.chromium.launch(executable_path="/usr/bin/google-chrome",args=ARGS)
-        self.cx=self.b.new_context(viewport={"width":w,"height":h},has_touch=True,is_mobile=True)
+        self.cx=self.b.new_context(viewport={"width":w,"height":h},has_touch=True,is_mobile=True,**contexte)
         self.pg=self.cx.new_page(); self.pg.set_default_timeout(60000)
         self.errs=[]; self.dialogs=[]
         self.pg.on("pageerror",lambda e:self.errs.append(str(e)))

@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.35.0', BUILD = '27/12/2026 13:31'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.36.0', BUILD = '27/12/2026 15:13'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -1810,7 +1810,7 @@
   const api3d = { get scene() { return scene; }, get IO() { return IO; }, state, ST, ver: VERSION, sceneKey: () => toText(scene) + '|' + theme, theme: () => theme,
     // Avancée de la bande d'un moteur, en mètres (modulo 1), la même que la vue 2D : elle suit le moteur ou le variateur.
     beltPhase: (name) => phase[name] || 0,
-    grid: () => showGrid, curveGeo, worldOf, beltAt,
+    grid: () => showGrid, style: () => convStyle, curveGeo, worldOf, beltAt,
     // Modifier en 3D : la vue 3D donne un point du sol (en mètres), le site applique l'outil avec les mêmes règles qu'en 2D.
     editing: () => mode === 'edit', tool: () => tool, selected: () => selection(), snap: () => ({ len: snapLen, ang: snapAng }),
     hover: (pt) => { setGhost(pt); return ghost; },
@@ -1863,7 +1863,7 @@
   }
   const NO_3D = 'La vue 3D ne peut pas s\'ouvrir ici : ce navigateur, ou la carte graphique de cet appareil, n\'offre pas ce qu\'elle demande (WebGL 2). Le plan 2D fait tout le reste. À essayer : un navigateur à jour (Chrome, Firefox, ou Safari 15 et plus) et l\'accélération matérielle activée dans ses réglages.';
   const NO_3D_AUTO = 'Vue 3D indisponible sur cet appareil (WebGL 2 absent) : voici le plan 2D. Touchez « 3D » pour en savoir plus.';
-  function no3d(text) { v3dOn = false; $('scene3d').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false; viewBtns(); $('viewHint').textContent = text; }
+  function no3d(text) { v3dOn = false; $('scene3d').hidden = true; $('cvWrap').hidden = true; cv.hidden = false; viewSwitch(false); $('viewInfo').hidden = false; viewBtns(); $('viewHint').textContent = text; }
   // auto : ouverture d'office au chargement (un mot suffit) ; sinon c'est l'utilisateur qui demande la 3D (on explique)
   async function set3d(on, auto) {
     if (!on && !v3dOn && !v3dBusy) { $('viewHint').textContent = HINT_2D; return; } // déjà en 2D : on retire un éventuel message sur la 3D
@@ -1872,7 +1872,7 @@
     if (on && !webgl2()) { no3d(auto ? NO_3D_AUTO : NO_3D); return; }
     if (!on) {
       v3dOn = false; if (v3d) v3d.stop();
-      $('scene3d').hidden = true; cv.hidden = false;
+      $('scene3d').hidden = true; cv.hidden = false; $('cvWrap').hidden = true; // le style des convoyeurs ne se voit qu'en 3D
       for (const id of ['zOut', 'zIn', 'rotL', 'rotR', 'viewInfo']) $(id).hidden = false;
       $('viewHint').textContent = HINT_2D; viewSwitch(false);
       layout(); return;
@@ -1884,6 +1884,7 @@
       await v3d.start(api3d, $('scene3d'));
       catalogThumbs();
       for (const id of ['zOut', 'zIn', 'rotL', 'rotR', 'viewInfo']) $(id).hidden = true; // zoom et quarts de tour : seulement en 2D
+      $('cvWrap').hidden = false;
       $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
       viewSwitch(true);
     } catch (e) {
@@ -1893,12 +1894,14 @@
   }
   // ---------- Catalogue (mode Édition) : images des pièces, et glisser-déposer dans l'usine, en 3D comme en 2D ----------
   let thumbsDone = false;
-  function catalogThumbs() {
-    if (thumbsDone || !v3d || !v3d.thumbnails) return;
+  // refaire : seulement les images des convoyeurs, quand leur style change
+  function catalogThumbs(refaire) {
+    if ((thumbsDone && !refaire) || !v3d || !v3d.thumbnails) return;
     thumbsDone = true;
     try {
-      const ids = [...document.querySelectorAll('#tools button[data-tool]')].map((b) => b.dataset.tool), imgs = v3d.thumbnails(ids, 128, 96);
-      document.querySelectorAll('#tools button[data-tool]').forEach((b) => { const c = imgs[b.dataset.tool]; if (c) { c.className = 'thumb'; c.setAttribute('aria-hidden', 'true'); b.querySelector('i').replaceWith(c); b.classList.add('pic'); } });
+      const btns = [...document.querySelectorAll('#tools button[data-tool]')].filter((b) => !refaire || b.dataset.tool === 'conv' || b.dataset.tool === 'courbe');
+      const imgs = v3d.thumbnails(btns.map((b) => b.dataset.tool), 128, 96);
+      btns.forEach((b) => { const c = imgs[b.dataset.tool], old = b.querySelector('i, canvas.thumb'); if (c && old) { c.className = 'thumb'; c.setAttribute('aria-hidden', 'true'); old.replaceWith(c); b.classList.add('pic'); } });
     } catch (e) { /* sans images : les pastilles de couleur restent */ }
   }
   let catDrag = null;
@@ -1942,6 +1945,21 @@
   const gridBtn = () => { $('vGrid').setAttribute('aria-pressed', String(showGrid)); $('vGrid').title = showGrid ? 'Quadrillage affiché : toucher pour le cacher' : 'Quadrillage caché : toucher pour l\'afficher'; };
   gridBtn();
   $('vGrid').addEventListener('click', () => { showGrid = !showGrid; store.set('learnio.grille', showGrid ? '1' : '0'); gridBtn(); });
+  // Style des convoyeurs dans la vue 3D : quatre dessins au choix (réglage gardé dans ce navigateur, revérifié à la lecture)
+  const CONV_STYLES = [['tole', 'Tôle', 'Tôle fine bleue'], ['tube', 'Tube', 'Tubulaire noir'], ['atelier', 'Atelier', 'Vert atelier'], ['classique', 'Classique', 'Classique d\'usine']];
+  const okStyle = (v) => (CONV_STYLES.some((c) => c[0] === v) ? v : 'tole');
+  let convStyle = okStyle(store.get('learnio.convoyeur'));
+  const styleBtns = () => { $('cvSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === convStyle))); };
+  CONV_STYLES.forEach(([id, court, long]) => { const b = mk('button', null, court); b.dataset.style = id; b.title = 'Convoyeurs : ' + long; b.setAttribute('aria-label', 'Convoyeurs : ' + long); $('cvSeg').appendChild(b); });
+  styleBtns();
+  $('cvSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-style]');
+    if (!b || b.dataset.style === convStyle || !v3d || !v3dOn) return;
+    const id = okStyle(b.dataset.style);
+    if (!(await v3d.setStyle(id))) { $('viewHint').textContent = 'Ce style de convoyeur n\'a pas pu être chargé (hors connexion ?) : le style en cours est gardé.'; return; }
+    convStyle = id; store.set('learnio.convoyeur', id); styleBtns(); catalogThumbs(true);
+    $('viewHint').textContent = mode === 'edit' ? HINT_3D_EDIT : HINT_3D;
+  });
   const HINT_3D = 'Vue 3D : un doigt pour déplacer, deux doigts pour tourner (glissez-les ou faites-les pivoter), pincer pour zoomer. À la souris : clic gauche pour tourner, clic droit pour déplacer, molette pour zoomer. Touchez une pièce pour voir ses signaux.';
   const HINT_3D_EDIT = 'Édition en 3D : avec « Sélection » ou « Déplacer la vue », un doigt (ou le clic gauche) glissé déplace la vue ; avec un autre outil, il sert à l\'outil. Avec « Sélection », touchez une pièce : tirez les flèches pour la déplacer, ou choisissez « Rotation » (anneau, ou ↺ ↻ d\'un cran) pour la faire pivoter. Deux doigts ou clic droit : tourner la vue ; pincer ou molette : zoomer.';
   // Vue choisie gardée dans ce navigateur : la 3D à l'ouverture, sauf si l'on a choisi la 2D

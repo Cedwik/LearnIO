@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Toutes les pièces de Learn I/O, fabriquées avec Blender (voir blender_outils.py) : bac, convoyeur, vérin,
+"""Toutes les pièces de Learn I/O, fabriquées avec Blender (voir blender_outils.py) : bac, convoyeur (quatre styles), vérin,
 arrivée de caisses, ascenseur, table tournante, palette, butée, aiguillage, variateur, porte de sécurité,
 barrière immatérielle, colonne lumineuse, capteurs, balance, lecteur de code, capteur de couleur, citerne et
 décors (barrière, rayonnage, armoire électrique, cône).
@@ -16,7 +16,7 @@ import bpy          # avant bmesh : c'est Blender qui l'apporte
 import bmesh
 from blender_outils import (Piece, boite, cylindre, profil, contour, cercle, paroi, arrondi, tube, boulon,
                             GRIS_BLEU, ACIER, CHROME, AMBRE, ANTHRACITE, VERT, JAUNE, NOIR, BLANC, GRIS, CAOUTCHOUC, LAITON, BLEU_TUYAU,
-                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE, VITRE, GRIS_SOMBRE, ROUGE, BLEU, ORANGE, CARTON)
+                            BOIS, ORANGE_MOTEUR, TOLE_CLAIRE, VITRE, GRIS_SOMBRE, ROUGE, BLEU, ORANGE, CARTON, srgb)
 
 BELT = 0.60
 
@@ -71,54 +71,121 @@ def bac():
     p.ecrire()
 
 
-# ---------- Convoyeur (module d'un mètre, répété et un peu étiré en X par la vue 3D) ----------
-def convoyeur():
-    p = Piece("convoyeur")
-    m_ch = p.matiere("Châssis", GRIS_BLEU, 0.4, 0.5); m_pi = p.matiere("Pieds", ANTHRACITE, 0.3, 0.6)
-    m_ro = p.matiere("Rouleaux", ACIER, 0.7, 0.3); m_ba = p.matiere("Bande", (0.055, 0.065, 0.075), 0.0, 0.9)
-    m_mo = p.matiere("Moteur", (0.75, 0.20, 0.08), 0.3, 0.5)
-    # Châssis : deux longerons en U (âme dehors, ailes vers la bande), la sole sous la toile, deux traverses.
-    # Tirés de -0,5 à 0,5 : deux modules se suivent sans jour. Le dessus des longerons affleure la toile.
-    bm = bmesh.new()
+# ---------- Convoyeur : quatre styles, au choix dans la vue 3D ----------
+# Le même contrat pour chaque style :
+# « Châssis » : longerons tirés de -0,5 à 0,5 (deux modules se suivent sans jour), dessus au ras de la toile (0,598) ;
+# « Pieds » : un piétement par mètre, que la vue 3D étire quand la bande est en hauteur (formes droites seulement) ;
+# « Moteur » : un seul objet, en tête de ligne (bout +X, côté +Z), sur l'axe du tambour ; sa couleur passe au vert quand il tourne ;
+# « Bouts » : les paliers du tambour, au bout +X ; la vue 3D ne les montre qu'aux bouts libres et les retourne pour le bout -X ;
+# « Rouleaux » et « Bande transporteuse » : montrés dans le catalogue seulement. Dans l'usine, la vue 3D dessine la toile,
+# sa sole et ses nez arrondis, à la bonne longueur.
+def _bz(bm, x0, y0, z0, x1, y1, z1, s):
+    """Boîte donnée pour le côté +Z, retournée pour le côté -Z quand s = -1."""
+    boite(bm, x0, y0, min(s * z0, s * z1), x1, y1, max(s * z0, s * z1))
+
+
+def _rail_u(bm, y0):
+    """Tôle pliée en U, âme dehors, de y0 au ras de la toile ; deux traverses sous la sole."""
     for s in (-1, 1):
-        profil(bm, [(0.44, s * 0.335), (0.598, s * 0.335), (0.598, s * 0.302), (0.586, s * 0.302), (0.586, s * 0.323),
-                    (0.452, s * 0.323), (0.452, s * 0.25), (0.44, s * 0.25)], 'x', -0.5, 0.5)
-    boite(bm, -0.5, 0.50, -0.302, 0.5, 0.56, 0.302)
-    for x in (-0.30, 0.30): boite(bm, x - 0.025, 0.452, -0.323, x + 0.025, 0.50, 0.323)
-    vis = bmesh.new()
+        profil(bm, [(y0, s * 0.335), (0.598, s * 0.335), (0.598, s * 0.302), (0.586, s * 0.302), (0.586, s * 0.323),
+                    (y0 + 0.012, s * 0.323), (y0 + 0.012, s * 0.25), (y0, s * 0.25)], 'x', -0.5, 0.5)
+    for x in (-0.30, 0.30): boite(bm, x - 0.025, y0 + 0.012, -0.323, x + 0.025, 0.51, 0.323)
+
+
+def _rail_tole(bm):
+    """Tôle fine en Z : âme de 10 cm, aile du dessus vers la bande, bord tombé vers l'extérieur."""
     for s in (-1, 1):
-        for x in (-0.30, 0.30): boulon(vis, 'z', (x, 0.52), s * 0.335, s, 0.013)
-    p.objet("Châssis", [(bm, 0.003, 1), (vis, 0, 0)], m_ch)
-    # Pieds : un piétement en T renversé par mètre (deux montants sur semelles, patins de mise à niveau, entretoise,
-    # traverse). Un seul par module : la ligne reste légère à dessiner, même longue.
-    bm = bmesh.new(); ronds = bmesh.new()
+        profil(bm, [(0.50, s * 0.36), (0.512, s * 0.36), (0.512, s * 0.335), (0.598, s * 0.335), (0.598, s * 0.302), (0.586, s * 0.302),
+                    (0.586, s * 0.323), (0.50, s * 0.323)], 'x', -0.5, 0.5)
+
+
+def _rail_tube(bm, ronds):
+    """Deux tubes ronds par côté, reliés par des montants."""
+    for s in (-1, 1):
+        cylindre(ronds, 'x', (0.577, s * 0.325), 0.021, -0.5, 0.5, seg=12); cylindre(ronds, 'x', (0.497, s * 0.325), 0.015, -0.5, 0.5, seg=10)
+        for x in (-0.375, -0.125, 0.125, 0.375): _bz(bm, x - 0.008, 0.50, 0.317, x + 0.008, 0.57, 0.333, s)
+
+
+def _pieds_t(bm, ronds, yt):
+    """T renversé : deux montants sur semelles, patins de mise à niveau, entretoise, traverse."""
     for z in (-0.27, 0.27):
-        boite(bm, -0.025, 0.05, z - 0.025, 0.025, 0.44, z + 0.025)
-        boite(bm, -0.21, 0.018, z - 0.028, 0.21, 0.052, z + 0.028)
+        boite(bm, -0.025, 0.05, z - 0.025, 0.025, yt, z + 0.025); boite(bm, -0.21, 0.018, z - 0.028, 0.21, 0.052, z + 0.028)
         for x in (-0.17, 0.17): cylindre(ronds, 'y', (x, z), 0.036, 0.0, 0.018, seg=8)
-    boite(bm, -0.018, 0.17, -0.245, 0.018, 0.21, 0.245)
-    boite(bm, -0.03, 0.41, -0.30, 0.03, 0.44, 0.30)
-    p.objet("Pieds", [(bm, 0.004, 1), (ronds, 0, 0)], m_pi, uv=2)
-    # Tambours d'extrémité et leurs axes (cachés dans l'usine, où la toile continue d'un module à l'autre)
+    boite(bm, -0.018, 0.17, -0.245, 0.018, 0.21, 0.245); boite(bm, -0.03, yt - 0.03, -0.30, 0.03, yt, 0.30)
+
+
+def _pieds_a(bm, yt):
+    """Pieds en A : deux jambes écartées, une entretoise, une traverse."""
+    for s in (-1, 1):
+        profil(bm, [(yt, s * 0.21), (yt, s * 0.255), (0.012, s * 0.385), (0.012, s * 0.34)], 'x', -0.02, 0.02)
+        _bz(bm, -0.05, 0, 0.32, 0.05, 0.012, 0.40, s)
+    boite(bm, -0.012, 0.20, -0.30, 0.012, 0.23, 0.30); boite(bm, -0.03, yt - 0.025, -0.33, 0.03, yt, 0.33)
+
+
+def _pieds_mono(bm, ronds, yt):
+    """Pied central : platine, embase évasée, colonne, traverse et ses goussets."""
+    profil(bm, contour(0.34, 0.50, 0.04, 3), 'y', 0, 0.02)
+    cylindre(ronds, 'y', (0, 0), 0.12, 0.02, 0.11, seg=14, r1=0.06)
+    boite(bm, -0.045, 0.10, -0.045, 0.045, yt - 0.03, 0.045); boite(bm, -0.035, yt - 0.03, -0.31, 0.035, yt, 0.31)
+    for s in (-1, 1): profil(bm, [(yt - 0.03, s * 0.045), (yt - 0.03, s * 0.27), (yt - 0.17, s * 0.045)], 'x', -0.006, 0.006)
+
+
+def _pieds_force(bm, ronds, yt, z=0.29):
+    """Deux montants sur platines boulonnées, entretoise, et jambes de force le long de la bande."""
+    for s in (-1, 1):
+        _bz(bm, -0.022, 0.014, z - 0.022, 0.022, yt, z + 0.022, s); _bz(bm, -0.07, 0, z - 0.05, 0.07, 0.014, z + 0.05, s)
+        for d in (-1, 1):
+            profil(bm, [(d * 0.022, 0.27), (d * 0.022, 0.305), (d * 0.17, yt), (d * 0.135, yt)], 'z', min(s * (z - 0.006), s * (z + 0.006)), max(s * (z - 0.006), s * (z + 0.006)))
+            cylindre(ronds, 'y', (d * 0.05, s * z), 0.009, 0.014, 0.021, seg=6)
+    boite(bm, -0.015, 0.15, -z, 0.015, 0.19, z)
+
+
+def _paliers(bm, ronds, zf):
+    """Paliers à semelle du tambour, sur la face extérieure des deux longerons (à zf de l'axe de la bande)."""
+    for s in (-1, 1):
+        _bz(bm, 0.412, 0.512, zf, 0.488, 0.588, zf + 0.012, s)
+        cylindre(ronds, 'z', (0.45, 0.55), 0.026, min(s * (zf + 0.012), s * (zf + 0.032)), max(s * (zf + 0.012), s * (zf + 0.032)), seg=12)
+        cylindre(ronds, 'z', (0.45, 0.55), 0.012, min(s * (zf + 0.032), s * (zf + 0.046)), max(s * (zf + 0.032), s * (zf + 0.046)), seg=8)
+
+
+CONVOYEURS = {"tole": "convoyeur", "tube": "convoyeur-tube", "atelier": "convoyeur-atelier", "classique": "convoyeur-classique"}
+
+def convoyeur(style="tole"):
+    p = Piece(CONVOYEURS[style]); M = p.matiere
+    ch = bmesh.new(); chr_ = bmesh.new(); pi = bmesh.new(); pir = bmesh.new(); mo = bmesh.new(); mor = bmesh.new(); pa = bmesh.new(); par = bmesh.new()
+    bouts = p.vide("Bouts")
+    if style == "tole":          # tôle fine bleue : le style de départ
+        _rail_tole(ch); _pieds_t(pi, pir, 0.50); zf, zm = 0.335, 0.36
+        m_ch = M("Châssis", srgb("#3f7fc4"), 0.35, 0.45); m_pi = M("Pieds", srgb("#aeb5bc"), 0.8, 0.35)
+        m_mo = M("Moteur", srgb("#3a4149"), 0.4, 0.5); m_pa = M("Paliers", srgb("#2b3037"), 0.4, 0.5)
+    elif style == "tube":        # tubulaire noir, pieds en A, moteur orange
+        _rail_tube(ch, chr_); _pieds_a(pi, 0.482); zf, zm = 0.337, 0.346
+        for s in (-1, 1): _bz(pa, 0.39, 0.50, 0.325, 0.5, 0.598, 0.337, s)          # platines qui portent le tambour entre les deux tubes
+        m_ch = m_pi = M("Tubes", srgb("#1e2125"), 0.5, 0.45)
+        m_mo = M("Moteur", srgb("#e0651f"), 0.3, 0.5); m_pa = M("Paliers", srgb("#9aa3ab"), 0.7, 0.4)
+    elif style == "atelier":     # vert atelier : flancs hauts, pied central, paliers laiton
+        _rail_u(ch, 0.44); _pieds_mono(pi, pir, 0.44); zf, zm = 0.345, 0.345
+        bm = bmesh.new()
+        for s in (-1, 1): _bz(bm, 0.37, 0.452, 0.335, 0.5, 0.598, 0.345, s)
+        p.objet("Flasques", [(bm, 0.012, 2)], M("Flasques", srgb("#234f3b"), 0.3, 0.5), parent=bouts)
+        m_ch = M("Châssis", srgb("#2f6b4f"), 0.3, 0.5); m_pi = M("Pieds", srgb("#1c1f22"), 0.4, 0.55)
+        m_mo = M("Moteur", srgb("#1b1d20"), 0.4, 0.5); m_pa = M("Paliers", LAITON, 0.8, 0.35)
+    else:                        # classique d'usine : gris clair, jambes de force, moteur bleu (la vue 3D lui donne une bande verte)
+        _rail_u(ch, 0.47); _pieds_force(pi, pir, 0.47); zf, zm = 0.335, 0.335
+        m_ch = m_pi = M("Châssis", srgb("#c3cad4"), 0.3, 0.5)
+        m_mo = M("Moteur", srgb("#1f5fa8"), 0.3, 0.5); m_pa = M("Paliers", srgb("#2f6b4f"), 0.4, 0.5)
+    _paliers(pa, par, zf); motoreducteur(mo, mor, 0.43, 0.53, zm + 0.065, 'x', -1)
+    p.objet("Châssis", [(ch, 0.003, 1), (chr_, 0, 0)], m_ch); p.objet("Pieds", [(pi, 0.004, 1), (pir, 0, 0)], m_pi, uv=2)
+    p.objet("Moteur", [(mo, 0.006, 2), (mor, 0.003, 1)], m_mo); p.objet("Paliers", [(pa, 0.003, 1), (par, 0, 0)], m_pa, parent=bouts)
+    # Pour le catalogue : les deux tambours et la boucle de la bande
     bm = bmesh.new()
-    for x in (-0.456, 0.456):
-        cylindre(bm, 'z', (x, 0.556), 0.040, -0.298, 0.298, seg=20); cylindre(bm, 'z', (x, 0.556), 0.012, -0.345, 0.345, seg=10)
-    p.objet("Rouleaux", [(bm, 0.003, 1)], m_ro)
-    # Bande : une boucle autour des deux tambours (montrée dans le catalogue ; dans l'usine, la toile la remplace)
-    boucle = [(0.456 + 0.044 * math.cos(math.radians(a)), 0.556 + 0.044 * math.sin(math.radians(a))) for a in range(-90, 91, 15)] + \
-             [(-0.456 + 0.044 * math.cos(math.radians(a)), 0.556 + 0.044 * math.sin(math.radians(a))) for a in range(90, 271, 15)]
+    for x in (-0.45, 0.45):
+        cylindre(bm, 'z', (x, 0.55), 0.046, -0.298, 0.298, seg=16); cylindre(bm, 'z', (x, 0.55), 0.012, -zf, zf, seg=8)
+    p.objet("Rouleaux", bm, M("Rouleaux", ACIER, 0.7, 0.3))
+    boucle = [(0.45 + 0.05 * math.cos(math.radians(a)), 0.55 + 0.05 * math.sin(math.radians(a))) for a in range(-90, 91, 15)] + \
+             [(-0.45 + 0.05 * math.cos(math.radians(a)), 0.55 + 0.05 * math.sin(math.radians(a))) for a in range(90, 271, 15)]
     bm = bmesh.new(); profil(bm, boucle, 'z', -0.30, 0.30)
-    p.objet("Bande transporteuse", bm, m_ba, lisse=30)
-    # Motoréducteur sur le côté +Z : un seul objet, sa couleur passe au vert quand le moteur tourne
-    bm = bmesh.new(); ronds = bmesh.new()
-    boite(bm, 0.34, 0.41, 0.335, 0.47, 0.575, 0.455)                          # réducteur
-    boite(bm, 0.19, 0.545, 0.36, 0.28, 0.585, 0.43)                           # boîte à bornes
-    cylindre(ronds, 'x', (0.492, 0.395), 0.056, 0.13, 0.34, seg=16)           # carcasse
-    for k in range(6): cylindre(ronds, 'x', (0.492, 0.395), 0.066, 0.152 + k * 0.032, 0.160 + k * 0.032, seg=16)   # ailettes
-    cylindre(ronds, 'x', (0.492, 0.395), 0.064, 0.085, 0.13, seg=16)          # capot du ventilateur
-    cylindre(ronds, 'z', (0.235, 0.565), 0.011, 0.43, 0.452, seg=8)           # presse-étoupe
-    cylindre(ronds, 'z', (0.405, 0.492), 0.03, 0.455, 0.47, seg=16)           # palier de sortie
-    p.objet("Moteur", [(bm, 0.006, 2), (ronds, 0.003, 1)], m_mo)
+    p.objet("Bande transporteuse", bm, M("Bande", (0.055, 0.065, 0.075), 0.0, 0.9), lisse=30)
     p.ecrire()
 
 
@@ -853,7 +920,8 @@ def citerne():
     p.ecrire()
 
 
-PIECES = {"bac": bac, "convoyeur": convoyeur, "verin": verin, "arrivee": arrivee,
+PIECES = {"bac": bac, "convoyeur": convoyeur, "convoyeur-tube": lambda: convoyeur("tube"), "convoyeur-atelier": lambda: convoyeur("atelier"),
+          "convoyeur-classique": lambda: convoyeur("classique"), "verin": verin, "arrivee": arrivee,
           "ascenseur": ascenseur, "table": table, "palette": palette, "butee": butee, "aiguillage": aiguillage,
           "variateur": variateur, "porte": porte, "immaterielle": immaterielle, "colonne": colonne, "capteurs": capteurs,
           "balance": balance, "capteur-code": lambda: lecteur("code", 1.18, (0.17, 0.30, 0.42)),
