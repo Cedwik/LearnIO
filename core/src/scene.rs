@@ -404,6 +404,8 @@ pub struct Layout {
     pub n_inputs: usize,
     /// La même scène au format 2 (pour l'éditeur)
     pub v2: String,
+    /// Écran opérateur et alarmes
+    pub hmi: crate::hmi::Hmi,
 }
 
 fn err<T>(line: usize, msg: &str) -> Result<T, String> {
@@ -614,6 +616,7 @@ impl Layout {
         let mut used: Vec<String> = Vec::new();
         // Noms de moteurs de convoyeurs (format 2 : plusieurs convoyeurs peuvent partager un moteur)
         let mut belt_names: Vec<String> = Vec::new();
+        let mut hmi = crate::hmi::Hmi::default();
         for (ln, raw) in src.lines().enumerate() {
             let line = ln + 1;
             let t: Vec<&str> = raw.split_whitespace().collect();
@@ -659,6 +662,11 @@ impl Layout {
                 Some(g) => g,
                 None => return err(line, if v1 { "la ligne « grid » doit venir avant les pièces" } else { "la ligne « sol » doit venir avant les pièces" }),
             };
+            // Écran opérateur et alarmes : pas des pièces, ils ne comptent pas dans la liste
+            if t[0] == "ecran" || t[0] == "alarme" {
+                hmi.line(&t).or_else(|e| err(line, &e))?;
+                continue;
+            }
             if parts.len() >= MAX_PARTS {
                 return err(line, "trop de pièces");
             }
@@ -1089,7 +1097,12 @@ impl Layout {
             Some(g) => g,
             None => return Err(if version == 1 { "Scène sans ligne « grid »." } else { "Scène sans ligne « sol »." }.to_string()),
         };
-        build(parts, used, w, h, version, src)
+        let mut lay = build(parts, used, w, h, version, src)?;
+        if version == 1 {
+            lay.v2.push_str(&hmi.to_text()); // les formats 2 à 4 recopient les lignes d'écran telles quelles
+        }
+        lay.hmi = hmi;
+        Ok(lay)
     }
 }
 
@@ -1128,6 +1141,7 @@ fn build(mut parts: Vec<(P, usize)>, mut used: Vec<String>, w: f32, h: f32, vers
         io: Vec::new(),
         n_inputs: 0,
         v2: String::new(),
+        hmi: Default::default(),
     };
     // 1. Format 1 : virages automatiques. Une case de convoyeur sans rien derrière elle, alimentée par un seul
     // convoyeur posé sur le côté (au même étage, qui pointe vers elle), devient un quart de cercle de rayon 0,5.
@@ -1758,7 +1772,7 @@ fn v5_text(lay: &Layout, rank: &[usize], stops: &[usize], moved: bool) -> String
         } else if !head {
             head = true;
             out.push_str("learnio-scene 5");
-        } else if t[0] == "sol" {
+        } else if t[0] == "sol" || t[0] == "ecran" || t[0] == "alarme" {
             out.push_str(raw);
         } else if t[0] == "src" {
             // Les arrivées sont dans l'ordre du texte. « cadence » après « nom » serait un nom, pas le réglage.

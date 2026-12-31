@@ -52,8 +52,9 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 ### Organisation
 | Dossier / fichier | Rôle |
 |---|---|
-| `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL (blocs FC, FB, OB dépliés à l'analyse), schéma ladder calculé |
+| `core/src/plc.rs` | Automate simulé : lecture, vérification et exécution du langage type SCL (blocs FC, FB, OB dépliés à l'analyse ; types de données et blocs de données mis à plat en variables `DB.CHAMP`), schéma ladder calculé |
 | `core/src/scene.rs` | Lecture du format de scène (`learnio-scene 5`, en mètres ; les anciens formats 1 à 4 sont traduits) et pièces posées |
+| `core/src/hmi.rs` | Écran opérateur et alarmes : lignes `ecran …` et `alarme …` de la scène, liste d'alarmes et journal. Le site (`site/app/04-ecran-operateur.js`) affiche et transmet |
 | `core/src/motion.rs` | Mouvement des caisses sur les appuis (convoyeurs, courbes, plateaux), séparé pour un futur moteur physique |
 | `core/src/world.rs` | Relie la scène et l'automate : cycle de 10 ms, forçages, variateurs, historique, objectifs d'exercices |
 | `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |
@@ -121,6 +122,13 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 - **Convoyeur : quatre styles, au choix dans la vue 3D** (rangée « Convoyeurs », réglage `learnio.convoyeur` gardé dans le navigateur et revérifié ; table `STYLES` de `docs/vue3d.js`) : tôle fine bleue (`convoyeur.glb`, style de départ), tubulaire noir, vert atelier, classique d'usine. Ce n'est qu'une apparence : rien dans la scène ni dans le cœur. Chaque modèle tient le même contrat (`tests-site/noms3d.py` le vérifie) : « Châssis » tiré de -0,5 à 0,5 et pas plus haut que 0,598, « Pieds » (étirés quand la bande est en hauteur), « Moteur » (un seul objet, en tête de ligne au bout +X côté +Z, pas plus haut que 0,60 : une caisse poussée de côté passe au-dessus), « Bouts » (paliers au bout +X, montrés aux bouts libres et retournés pour l'autre bout), « Rouleaux » et « Bande transporteuse » (catalogue seulement). La vue 3D dessine la toile, sa sole, son brin de retour et ses nez arrondis aux bouts libres, et les courbes dans le style choisi (`haut`, `tube`). Un nouveau style : son modèle dans `blender_pieces.py`, une ligne dans `STYLES` et une dans `CONV_STYLES` (`site/app/06-vue3d.js`), puis `tests-site/styles1.py` et la mesure du temps par image.
 - Poids : le module de convoyeur est répété à chaque mètre, il reste sous 1 000 triangles visibles (châssis et pieds) ; une pièce ordinaire, sous 4 000. La finesse coûte : mesurer le temps par image avant et après un lot (la 0.32 a coûté environ un tiers de temps en plus sur un navigateur sans carte graphique). Un décor se pose en nombre : pas de chanfrein qui ne se voit pas, pas de planches séparées là où une dalle texturée suffit (seize lattes par rayonnage coûtaient plus que tout le reste de la pièce).
 - Modèles et textures originaux, ou repris d'un projet libre sous licence compatible (MIT) avec mention dans `THIRD_PARTY_NOTICES.md` (cas des textures d'Open Industry Project, sans leur nom ni leur logo) ; vérifier chaque fichier (dimensions, validateur glTF) avant de le livrer.
+
+### Blocs de données et écran opérateur
+- `TYPE`, `STRUCT` et `DATA_BLOCK` **ne sont pas des mots réservés** : ils n'ouvrent une définition que suivis d'un nom (un ancien programme avec une variable TYPE se recharge). La même règle est écrite dans le cœur (`is_def`) et dans l'atelier (`atIsDef`) : les changer ensemble.
+- Ce que le tableau de l'atelier ne sait pas montrer (structure écrite sur place, valeurs après `BEGIN`) garde son texte (`raw`) et se modifie en texte : **rien n'est perdu ni réécrit sans le dire**.
+- L'écran est relié aux variables par leur nom : tout renommage (pièce, variable, champ, bloc) passe aussi par `hmiRename` (dans l'usine) ou `hmiNote` (dans l'atelier, appliqué au chargement).
+- **Acquitter n'est pas réarmer** : acquitter une alarme ne change jamais une variable du programme.
+- Limites du cœur : 40 types, 40 blocs de données, 8 niveaux de structures, 12 éléments d'écran, 24 alarmes, 100 lignes de journal.
 
 ### Interface
 - Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.

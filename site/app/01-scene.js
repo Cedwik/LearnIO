@@ -4,10 +4,10 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'modes', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'modes', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => grab('lecons/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => grab('lecons/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -17,7 +17,7 @@
   // Les anciennes scènes (format 1, en cases) sont traduites par le cœur à l'ouverture.
   const LEVEL_M = 0.72; // un étage
   const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] }; // repère d'une pièce dessinée « vers l'est »
-  let scene = { w: 12, h: 8, parts: [] };
+  let scene = { w: 12, h: 8, parts: [] }; // et hmi : l'écran opérateur (voir 04-ecran-operateur.js)
   let IO = [];           // entrées/sorties données par le cœur
   const DECOS = ['barriere', 'rayonnage', 'armoire', 'cone', 'marquage'];
   const BELTS = new Set(['conv', 'courbe']);
@@ -56,6 +56,7 @@
       else if (p.t === 'aru' || p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
       else L.push(p.t + ' ' + p.color + ' ' + p.name);
     }
+    L.push(...hmiText(sc.hmi)); // écran opérateur et alarmes
     return L.join('\n') + '\n';
   }
   // Une scène d'un ancien format (1 : cases ; 2 et 3 : caisses toutes de 84 cm ; 4 : cadence comptée une fois la place libre)
@@ -67,13 +68,14 @@
   }
   // Lit un texte au format 5 déjà vérifié par le cœur.
   function fromText(text) {
-    const sc = { w: 12, h: 8, parts: [] };
+    const sc = { w: 12, h: 8, parts: [], hmi: hmiEmpty() };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
     const U = (s) => String(s || '').toUpperCase();
     for (const line of text.split('\n')) {
       const t = line.trim().split(/\s+/);
       if (!t[0] || t[0][0] === '#' || t[0] === 'learnio-scene') continue;
       if (t[0] === 'sol') { sc.w = f(t[1]); sc.h = f(t[2]); continue; }
+      if (t[0] === 'ecran' || t[0] === 'alarme') { hmiLine(sc, t); continue; }
       if (t[0] === 'btn' || t[0] === 'lamp') { sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) }); continue; }
       if (t[0] === 'pot' || t[0] === 'disp' || t[0] === 'aru') { sc.parts.push({ t: t[0], name: U(t[1]) }); continue; }
       const p = { t: t[0], x: f(t[1]), y: f(t[2]), z: f(t[3]), a: wrapDeg(f(t[4])) }, o = t.slice(5);
@@ -199,9 +201,10 @@
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
     if (ok && started && announce) fallNote = ''; // un programme chargé à la main et accepté : le mot sur la chute du cœur a fait son temps
-    if (ok) { store.set(K_PROG, src.value); store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
+    if (ok) { store.set(K_PROG, src.value); if (started) store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
+    if (ok && started && announce) atHmiFollow(); // noms changés dans l'atelier : l'écran opérateur suit
     return [ok, msg];
   }
   // Envoie la scène au cœur. Renvoie null si tout va bien, sinon le message d'erreur.
@@ -210,7 +213,7 @@
     if (!ok) return msg;
     X.io_dump();
     IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10), int: f[4] === 'W' }; });
-    indexScene(); layout(); buildTables(); buildDesk(); buildSrcPanel(); buildDeskList(); refreshInspector(); endFault('');
+    indexScene(); layout(); buildTables(); buildDesk(); buildHmi(); buildSrcPanel(); buildDeskList(); refreshInspector(); endFault('');
     // Le cœur oublie les objectifs à chaque changement de scène : on les lui redonne, ou l'exercice s'arrête.
     if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
     wireKey = '';
@@ -218,6 +221,7 @@
     $('sceneText').value = text; store.set(K_SCENE, text); cartouche();
     $('gridW').value = fnum(scene.w); $('gridH').value = fnum(scene.h);
     const [pok, pmsg] = compile(false);
+    buildHmiEdit(); // après le programme : la liste des variables vient de lui
     if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);
     return null;
   }
@@ -278,6 +282,7 @@
       const [ok, out2] = renameInProgram(pairs, prog0);
       if (!ok) { setScene(snap.s); src.value = prog0; compile(false); say(out2, true); undoBtns(); return false; }
       src.value = out2; renameSchemas(pairs);
+      if (hmiRename(pairs)) sync(); // l'écran opérateur aussi
     }
     pushUndo(snap);
     const [pok] = compile(false);
@@ -297,7 +302,7 @@
     src.value = out2;
     const [pok, msg] = compile(false);
     if (!pok) { src.value = prog0; compile(false); say(msg, true); return; }
-    renameSchemas([[old, v]]); pushUndo(snap);
+    renameSchemas([[old, v]]); if (hmiRename([[old, v]])) sync(); pushUndo(snap);
     if (mode === 'sim' && wantRun) X.set_run(1);
     say(old + ' renommée en ' + v + ' dans le programme.', false);
   }

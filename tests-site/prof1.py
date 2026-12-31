@@ -27,7 +27,7 @@ def lecon(n):
                 f = raw.split(" | ")
                 if len(f) >= 3: x["why"][f[1].strip()] = " | ".join(f[2:]).strip(); x["labels"].append(f[1].strip())
     return x
-NB = 11
+NB = 16
 L = {n: lecon(n) for n in range(1, NB + 1)}
 
 t = Tel(); t.boot(); ev = t.ev
@@ -54,7 +54,7 @@ def petits(racine):
 # ---------- A. Au doigt : la leçon 1 de bout en bout, en LAD ----------
 T = "A. au doigt, leçon 1 : "
 onglet()
-ok(ev("document.querySelectorAll('#profList li').length") == NB and "leçon 1" in ev("document.getElementById('profProg').textContent"), T + "1. l'onglet Prof liste les onze leçons et dit par où commencer")
+ok(ev("document.querySelectorAll('#profList li').length") == NB and "leçon 1" in ev("document.getElementById('profProg').textContent"), T + "1. l'onglet Prof liste les seize leçons et dit par où commencer")
 ok(ev("document.querySelector('#profLang button[aria-pressed=true]').dataset.k") == "LAD" and ev("document.querySelector('#profList li.next .pnx').textContent") == "à suivre", T + "2. langage du cours : LAD ; la leçon 1 est « à suivre »")
 t.tap("#profList li button", 0)
 ok(ev("document.getElementById('profTitle').textContent") == L[1]["titre"] and ev("document.querySelectorAll('#profNotion pre').length") == 2 and "BP_MARCHE" in ev("document.getElementById('profTask').textContent"), T + "3. une leçon montre sa notion (deux petits schémas) et sa consigne")

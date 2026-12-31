@@ -1,0 +1,33 @@
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 3500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+bin 7 3
+push 5 2 S V1
+bin 5 4
+sens 5 3 opt S2
+light 2 5 COL
+deco 9 1 armoire S
+aru ARU
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_INIT
+btn blanc BP_REARM
+lamp vert H_INIT
+ecran titre Poste de poussée
+ecran choix DB_CMD.MODE Mode = Arrêt | Manuel | Pas à pas | Auto
+ecran valeur DB_POSTE.ETAPE Étape en cours
+ecran voyant vert DB_POSTE.INITIAL Position initiale
+ecran bouton blanc DB_CMD.AVANCE Avancer M1 (manuel)
+ecran bouton blanc DB_CMD.POUSSE Sortir V1 (manuel)
+ecran bouton jaune DB_CMD.PAS Pas suivant
+ecran reglage DB_POSTE.LOT.VOULU 1 50 Caisses voulues
+ecran valeur DB_POSTE.LOT.FAIT Caisses faites
+alarme defaut DB_ALARMES.URGENCE Arrêt d'urgence enfoncé
+alarme defaut DB_ALARMES.VERIN Le vérin V1 n'arrive pas au bout
+alarme avert DB_ALARMES.ATTENTE Pas de caisse depuis 10 s

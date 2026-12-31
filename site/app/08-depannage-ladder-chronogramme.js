@@ -85,9 +85,9 @@
     svg.textContent = '';
     const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
     const wire = (x1, y1, x2, y2, on) => add('line', { x1, y1, x2, y2, stroke: on ? ON : OFF, 'stroke-width': on ? 2.5 : 1.5 });
-    const label = (x, y, t, color, size) => { const s = String(t); const e = add('text', { x, y, 'text-anchor': 'middle', fill: color || TXT, 'font-size': size || 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, s.length > 12 ? s.slice(0, 11) + '…' : s); if (s.length > 12) { const tt = document.createElementNS(NS, 'title'); tt.textContent = s; e.appendChild(tt); } return e; };
+    const label = (x, y, t, color, size, max) => { const s = String(t); const e = add('text', { x, y, 'text-anchor': 'middle', fill: color || TXT, 'font-size': size || 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, s.length > (max || 12) ? s.slice(0, (max || 12) - 1) + '…' : s); if (s.length > (max || 12)) { const tt = document.createElementNS(NS, 'title'); tt.textContent = s; e.appendChild(tt); } return e; };
     const size = (n) => {
-      if (n.t === 'c') return { w: 1, h: 1 };
+      if (n.t === 'c') return { w: Math.max(1, Math.ceil((n.s.length * 6.8 + 6) / CW)), h: 1 }; // un nom long (DB_LIGNE.M.MARCHE) prend plusieurs cases
       if (n.t === 'x') return { w: Math.max(1, Math.ceil((n.s.length * 6.8 + 30) / CW)), h: 1 };
       if (n.t === 'w') return { w: 0, h: 1 };
       const k = (n.k || []).map(size);
@@ -98,14 +98,15 @@
     const draw = (n, x, y, w, pin) => {
       const wy = y + 30;
       if (n.t === 'c') {
-        wire(x, wy, x + 30, wy, pin);
+        const x0 = x; x += (size(n).w - 1) * CW / 2;
+        wire(x0, wy, x + 30, wy, pin);
         const col = n.v ? ON : OFF;
         add('line', { x1: x + 30, y1: wy - 11, x2: x + 30, y2: wy + 11, stroke: col, 'stroke-width': 3 });
         add('line', { x1: x + 56, y1: wy - 11, x2: x + 56, y2: wy + 11, stroke: col, 'stroke-width': 3 });
         if (n.n) add('line', { x1: x + 34, y1: wy + 10, x2: x + 52, y2: wy - 10, stroke: col, 'stroke-width': 2 });
-        label(x + 43, y + 13, n.s);
+        label(x + 43, y + 13, n.s, null, 0, 110);
         const o = pin && !!n.v;
-        wire(x + 56, wy, x + w, wy, o);
+        wire(x + 56, wy, x0 + w, wy, o);
         return o;
       }
       if (n.t === 'x') {
@@ -130,7 +131,10 @@
       return any;
     };
     const cols = Math.max(2, rungs.reduce((m, r) => (r.n ? Math.max(m, size(r.n).w) : m), 0));
-    const ox = RX + cols * CW, right = ox + 2 * CW + 8;
+    // Zone des sorties : deux cases, ou plus pour un nom long
+    const isBox = (o) => ['TON', 'TOF', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD'].indexOf(o.t) >= 0;
+    const OW = rungs.reduce((m, r) => (r.o || []).reduce((q, o) => Math.max(q, Math.ceil((isBox(o) ? o.t.length + 1 + o.s.length : o.s.length) * 6.8) + (isBox(o) ? 56 : 48)), m), 2 * CW);
+    const ox = RX + cols * CW, right = ox + OW + 8;
     const lines = loadedSrc.split('\n');
     let y = 8;
     rungs.forEach((r, k) => {
@@ -151,21 +155,22 @@
       outs.forEach((o, i) => {
         const oy = y + i * CH, wy = oy + 30;
         if (i > 0) wire(ox, y + 30, ox, wy, p);
-        if (['TON', 'TOF', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD'].indexOf(o.t) >= 0) {
+        if (isBox(o)) {
           wire(ox, wy, ox + 6, wy, p);
-          add('rect', { x: ox + 6, y: oy + 6, width: 2 * CW - 12, height: 40, rx: 4, fill: '#1c2128', stroke: o.q ? ON : OFF, 'stroke-width': o.q ? 2 : 1 });
-          label(ox + CW, oy + 22, o.t + ' ' + o.s);
-          label(ox + CW, oy + 38, o.t === 'TON' || o.t === 'TOF' ? o.et + ' / ' + o.pt + ' ms' : o.t === 'CTU' || o.t === 'CTD' ? 'CV ' + o.cv + ' / PV ' + o.pv + (o.r ? (o.t === 'CTU' ? ' · R ' : ' · LD ') + o.r : '') : o.t === 'F_TRIG' ? 'front descendant' : 'front montant', '#9aa4b2', 10);
-          add('circle', { cx: ox + 2 * CW - 16, cy: oy + 16, r: 5, fill: o.q ? ON : '#333b46' });
+          add('rect', { x: ox + 6, y: oy + 6, width: OW - 12, height: 40, rx: 4, fill: '#1c2128', stroke: o.q ? ON : OFF, 'stroke-width': o.q ? 2 : 1 });
+          label(ox + OW / 2, oy + 22, o.t + ' ' + o.s, null, 0, 110);
+          label(ox + OW / 2, oy + 38, o.t === 'TON' || o.t === 'TOF' ? o.et + ' / ' + o.pt + ' ms' : o.t === 'CTU' || o.t === 'CTD' ? 'CV ' + o.cv + ' / PV ' + o.pv + (o.r ? (o.t === 'CTU' ? ' · R ' : ' · LD ') + o.r : '') : o.t === 'F_TRIG' ? 'front descendant' : 'front montant', '#9aa4b2', 10);
+          add('circle', { cx: ox + OW - 16, cy: oy + 16, r: 5, fill: o.q ? ON : '#333b46' });
         } else {
-          wire(ox, wy, ox + 34, wy, p);
+          const cx = ox + Math.max(0, o.s.length * 3.4 + 4 - 51); // le symbole reste sous son nom
+          wire(ox, wy, cx + 34, wy, p);
           const col = p ? ON : OFF;
-          add('path', { d: 'M' + (ox + 40) + ' ' + (wy - 12) + ' q-9 12 0 24 M' + (ox + 62) + ' ' + (wy - 12) + ' q9 12 0 24', fill: 'none', stroke: col, 'stroke-width': 3 });
-          if (o.t !== '=') label(ox + 51, wy + 4, o.t, col, 12);
-          label(ox + 51, oy + 13, o.s);
-          wire(ox + 68, wy, ox + 2 * CW - 34, wy, p);
-          add('rect', { x: ox + 2 * CW - 32, y: wy - 10, width: 20, height: 20, rx: 4, fill: o.v ? ON : '#232a33' });
-          label(ox + 2 * CW - 22, wy + 4, o.v ? '1' : '0', o.v ? '#0c0f12' : TXT, 12);
+          add('path', { d: 'M' + (cx + 40) + ' ' + (wy - 12) + ' q-9 12 0 24 M' + (cx + 62) + ' ' + (wy - 12) + ' q9 12 0 24', fill: 'none', stroke: col, 'stroke-width': 3 });
+          if (o.t !== '=') label(cx + 51, wy + 4, o.t, col, 12);
+          label(cx + 51, oy + 13, o.s, null, 0, 110);
+          wire(cx + 68, wy, ox + OW - 34, wy, p);
+          add('rect', { x: ox + OW - 32, y: wy - 10, width: 20, height: 20, rx: 4, fill: o.v ? ON : '#232a33' });
+          label(ox + OW - 22, wy + 4, o.v ? '1' : '0', o.v ? '#0c0f12' : TXT, 12);
         }
       });
       y += Math.max(sz.h, outs.length, 1) * CH + 6;

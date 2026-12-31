@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Learn I/O : simulateur d'usine et d'automate</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='6' fill='%23f2b53a'/%3E%3Cpath d='M8 8v12h6M18 8v12' stroke='%2314181d' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="theme.js?v=0.36.0"></script>
+<script src="theme.js?v=0.37.0"></script>
 <style>
 :root{--bg:#1c2024;--panel:#23282d;--line:#3a4047;--btn:#2a3036;--txt:#e8eaed;--mut:#a9b0b7;--amber:#ffd23f;--green:#3ecf7a;--red:#ff6b5e;--blue:#5aa9ff;
 --left:#171a1d;--stage:#14171a;--deep:#14171a;--screen:#14171a;--sclbg:#14171a;--well:#1f2428;--row:#262b31;--alt:#2e343b;--hover:#383f47;--sel:#3d3618;--selsoft:#2f2a14;--onacc:#14171a;--edge:#0c0e10;--line2:#444b53;
@@ -30,8 +30,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 
 .sub{color:var(--mut)}
 .saves{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .saves li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 6px;border-radius:8px}
-.saves li:nth-child(even),#deskList .row:nth-child(even),#ins .io:nth-child(even),#outs .io:nth-child(even),#mems .io:nth-child(even){background-image:linear-gradient(var(--zebra),var(--zebra))}
-#deskList .row{padding:4px 6px;border-radius:8px}
+.saves li:nth-child(even),#deskList .row:nth-child(even),#hmiList .row:nth-child(even),#ins .io:nth-child(even),#outs .io:nth-child(even),#mems .io:nth-child(even){background-image:linear-gradient(var(--zebra),var(--zebra))}
+#deskList .row,#hmiList .row{padding:4px 6px;border-radius:8px}
 .saves .sn{flex:1;min-width:120px;display:flex;flex-direction:column;overflow-wrap:anywhere}
 #saveName{flex:1;min-width:140px}
 .sp{flex:1 1 10px}
@@ -154,6 +154,27 @@ body.fs-panel .under,body.detache .under{display:none}
 .door.locked{background:#d9ae00;box-shadow:0 5px 0 #8a6f00,inset 0 0 0 3px #7a1a14}
 .door.refus{animation:refus .3s}
 @keyframes refus{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+/* Écran opérateur : un appareil réel, ses couleurs ne changent pas avec le thème */
+.hmi{flex:1 1 330px;min-width:0;max-width:640px;box-sizing:border-box;border:8px solid #2b3036;border-radius:10px;background:#10161b;color:#e8eaed;padding:8px 10px 10px;font-size:15px}
+.hmi-h{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 0 6px;border-bottom:1px solid #35404a}.hmi-clk{color:#a9b4bd;font-size:13px}
+.hmi button{min-height:44px;border-radius:4px;border:1px solid #4a5763;background:#26313a;color:#e8eaed;font-weight:600}
+.hmi button:disabled,.hmi input:disabled{opacity:.45}
+.hmi-tabs{display:flex;gap:6px;margin:8px 0 4px}.hmi-tabs button{flex:1;padding:4px 6px}.hmi-tabs button[aria-pressed=true]{background:#dfe6ec;color:#10161b;border-color:#dfe6ec}.hmi-tabs button.hot{border-color:#ff6b5e}.hmi-tabs button.hot:not([aria-pressed=true]){color:#ff9a90}
+.hmi-ban{display:flex;align-items:center;gap:10px;margin:8px 0 0;padding:4px 4px 4px 10px;background:#b3261e;color:#fff;border-radius:4px;font-weight:600}.hmi-ban[hidden]{display:none}.hmi-ban span{flex:1;min-width:0;overflow-wrap:anywhere}.hmi-ban button{background:#fff;color:#7a130d;border-color:#fff}
+.hmi-p{display:flex;flex-direction:column}.hmi-p[hidden]{display:none}
+.hmi-r{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:4px 6px;min-height:44px;box-sizing:border-box}.hmi-r:nth-child(even),.hmi .alt{background:#18212a}
+.hmi-p[data-page=cmd]:not([hidden]){flex-flow:row wrap}.hmi-r{flex:1 1 100%}.hmi-r.k-bouton{flex:1 1 42%;background:transparent}.hmi-l{flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+.hmi-v{width:26px;height:26px;border-radius:50%;border:3px solid #05080a;opacity:.2}.hmi-v.on{opacity:1}
+.hmi-n{min-width:84px;padding:6px 10px;text-align:right;background:#05080a;color:#7dffb0;border-radius:4px;font-size:18px;font-weight:700}
+.hmi .hmi-b{flex:1;line-height:1.2;padding:6px 8px;color:#10161b;border-color:#05080a}.hmi .hmi-b.c-vert{background:#4ccb7f}.hmi .hmi-b.c-rouge{background:#ff6b5e}.hmi .hmi-b.c-jaune{background:#f2b53a}.hmi .hmi-b.c-bleu{background:#5aa9ff}.hmi .hmi-b.c-blanc{background:#e6e9ed}.hmi .hmi-b.down{outline:3px solid #fff;outline-offset:-5px}
+.hmi-b{touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.hmi-ch{display:flex;flex-wrap:wrap;gap:6px}.hmi-ch button{padding:4px 12px}.hmi-ch button[aria-pressed=true]{background:#ffd23f;color:#10161b;border-color:#ffd23f}
+.hmi-set{display:flex;gap:6px}.hmi-set button{width:48px;font-size:20px;padding:0}.hmi .hmi-set input{width:92px;min-height:44px;box-sizing:border-box;text-align:center;font-size:18px;font-weight:700;background:#05080a;color:#7dffb0;border:1px solid #4a5763;border-radius:4px}
+.hmi-miss{flex-basis:100%;margin:0;color:#ffb4ac;font-size:13px;overflow-wrap:anywhere}
+.hmi-a{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:6px 8px;border-left:4px solid transparent}.hmi-a.defaut{border-left-color:#ff6b5e}.hmi-a.avert{border-left-color:#f2b53a}.hmi-a small{grid-column:2;grid-row:2;color:#a9b4bd}.hmi-a button{grid-column:3;grid-row:1/3}.hmi-a.new .hmi-x{font-weight:700}
+.hmi-t{color:#a9b4bd;font-size:13px}.hmi-x{min-width:0;overflow-wrap:anywhere}.hmi-none{color:#a9b4bd;margin:10px 6px}
+#hmiAl,#hmiJr{max-height:300px;overflow-y:auto}.hmi-j{display:grid;grid-template-columns:62px 84px 1fr;gap:10px;padding:6px 8px;font-size:14px}.hmi-j.e1 .hmi-e{color:#ff9a90}.hmi-j.e2 .hmi-e{color:#7dffb0}.hmi-j.e3 .hmi-e{color:#ffd23f}
+.hmi-ek{min-width:64px;font-weight:600}.hmi-el{flex:1 1 170px;min-width:0}.hmi-ev{flex:1 1 170px;min-width:0;max-width:100%}#hmiList .hmi-em{width:76px;text-align:center}#hmiList button,#hmiList input,#hmiList select,#hmiTitle{min-height:44px}#hmiList button{min-width:44px}.hmi-ec{flex:1 1 220px;min-width:0}
 .desksay{flex-basis:100%;margin:0;padding:6px 10px;border-radius:8px;background:var(--sel);color:var(--amber);font-size:13px}
 .aru.down{transform:translateY(6px);box-shadow:0 1px 0 #6e140e,0 0 0 3px #0c0f12;filter:brightness(.8)}
 .c-vert{background:#4ccb7f}.c-rouge{background:#ff6b5e}.c-jaune{background:#f2b53a}.c-bleu{background:#5aa9ff}.c-blanc{background:#e6e9ed}
@@ -383,7 +404,7 @@ body.at-open{overflow:hidden}
 .at-tree .tb .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .at-tree .tb.add{color:var(--amber);background:transparent}
 .ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:20px;border-radius:4px;font-size:10px;font-weight:700;color:#0c0f12;background:#9aa4b2}
-.ico.ob{background:#8fb3ff}.ico.fc{background:#7fdc9f}.ico.fb{background:#f2b53a}.ico.tag{background:#3a434f;color:#e8eaed;font-size:12px}
+.ico.ob{background:#8fb3ff}.ico.fc{background:#7fdc9f}.ico.fb{background:#f2b53a}.ico.db{background:#c9a6ff}.ico.udt{background:#9fd3e6}.ico.tag{background:#3a434f;color:#e8eaed;font-size:12px}
 .at-ed{flex:1;min-width:0;display:flex;flex-direction:column;overflow:auto;padding:10px 14px 30px}
 .at-bhead h2{margin:0 0 2px;font-size:18px;text-transform:none;letter-spacing:0;color:var(--txt)}
 .atelier input,.atelier select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:14px}
@@ -403,6 +424,10 @@ body.at-open{overflow:hidden}
 .at-row.alt{background:var(--alt)}
 .at-row.io{grid-template-columns:170px 60px 80px 1fr}
 .at-row.tag{grid-template-columns:170px 110px 100px 1fr 40px}
+.at-row.dat{grid-template-columns:150px 110px 110px 100px 1fr 40px}
+.at-row.dat.ro{min-height:34px}.at-now{color:var(--mut);overflow-wrap:anywhere}.at-now.on{color:var(--green);font-weight:700}
+.at-row .at-bool{min-height:34px;padding:2px 8px;flex:1}.at-dv{display:flex;align-items:center;gap:6px;min-width:0}.at-dv>.sub{display:none}.at-dv input{min-width:0}
+.at-raw{width:100%;box-sizing:border-box;margin:6px 0;line-height:1.45}
 .at-cols{background:transparent;padding-top:0;padding-bottom:0}
 .at-row input:disabled{opacity:.45}
 .at-row input,.at-row select{min-height:34px;width:100%}
@@ -501,6 +526,7 @@ body.at-open{overflow:hidden}
 .at-title{display:none}
 .at-row{grid-template-columns:1fr 100px 40px}.at-row input:nth-child(3){grid-column:1/-1;order:4}
 .at-bar .lg{display:none}.at-bar{gap:6px}.at-bar .sp{display:none}.at-state{flex:1}
+.at-row.dat{grid-template-columns:1fr 96px 40px}.at-row.dat>:nth-child(6){grid-column:3;grid-row:1}.at-row.dat>:nth-child(3){grid-column:1;grid-row:2}.at-row.dat>:nth-child(4){grid-column:2/-1;grid-row:2}.at-row.dat>:nth-child(5){grid-column:1/-1;grid-row:3}.at-row.dat>span:empty,.at-row.dat.at-cols{display:none}.at-dv>.sub{display:inline}.at-row.tag .at-dv{grid-column:1/-1;order:3}.at-row.dat.ro>:nth-child(3):not(:empty)::before{content:"départ : "}.at-now:not(:empty)::before{content:"actuel : ";font-weight:400;color:var(--mut)}.at-row .at-bool{min-height:44px}
 .at-row.io{grid-template-columns:1fr 50px 70px}.at-row.io input{grid-column:1/-1}
 .at-row.tag{grid-template-columns:1fr 90px 40px}.at-row.tag input:nth-child(3){order:3}.at-row.tag input:nth-child(4){grid-column:1/-1;order:5}.at-cols{display:none}
 .at-info{max-height:18vh}
@@ -696,6 +722,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <div class="desk" id="desk" aria-label="Pupitre de commande">
 <div class="deskgrp" id="deskBtns"></div>
 <div class="deskgrp" id="deskLamps"></div>
+<section class="hmi" id="hmi" aria-label="Écran opérateur" hidden></section>
 <p class="sub desksay" id="deskSay" role="status" hidden></p>
 <p class="grafdesk mono" id="grafDesk" hidden aria-live="polite"></p>
 <div class="srcpanel" id="srcPanel" hidden></div>
@@ -723,10 +750,18 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 </div>
 
 <div class="card">
+<h2>Écran opérateur</h2>
+<p class="sub">Relié directement aux variables du programme, sans câblage : ce que l'opérateur voit, commande et règle, et la liste d'alarmes. Un défaut reste affiché jusqu'à ce qu'on l'acquitte ; un avertissement s'efface tout seul.</p>
+<label class="atf"><span class="sub">Titre</span><input type="text" id="hmiTitle" maxlength="30" placeholder="Écran opérateur" autocomplete="off"></label>
+<div class="list" id="hmiList"></div>
+<div class="row" id="hmiAdd"><button data-k="voyant">+ Voyant</button><button data-k="valeur">+ Valeur</button><button data-k="reglage">+ Réglage</button><button data-k="bouton">+ Bouton</button><button data-k="choix">+ Choix</button><button data-k="defaut">+ Alarme</button></div>
+</div>
+
+<div class="card">
 <h2>Sauvegarde et partage</h2>
 <p class="sub">La scène est enregistrée dans ce navigateur. Ce texte la décrit entièrement : copiez-le pour la garder ou la partager, collez-en un autre pour la charger.</p>
 <label for="sceneText" class="sub">Texte de la scène</label>
-<textarea id="sceneText" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="8000"></textarea>
+<textarea id="sceneText" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="16000"></textarea>
 <div class="row"><button id="applyText">Appliquer ce texte</button><button id="clearAll" class="danger">Tout effacer</button></div>
 <p class="msg" id="textMsg" role="status"></p>
 </div>
@@ -941,7 +976,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 
 <div class="card" id="tab-vars" hidden>
 <h2>Références croisées</h2>
-<div class="row"><input type="text" id="xrName" class="mono" list="dlWatch" maxlength="40" placeholder="Nom d'une variable" aria-label="Variable à chercher" autocomplete="off" spellcheck="false"><button id="xrGo">Où est-elle utilisée ?</button></div>
+<div class="row"><input type="text" id="xrName" class="mono" list="dlWatch" maxlength="100" placeholder="Nom d'une variable" aria-label="Variable à chercher" autocomplete="off" spellcheck="false"><button id="xrGo">Où est-elle utilisée ?</button></div>
 <p class="sub" id="xrMsg" role="status"></p>
 <div class="scroll"><table class="xr"><tbody id="xrBody"></tbody></table></div>
 <p class="sub">Touchez <b>✎</b> pour renommer : le nouveau nom est reporté partout, dans la scène, le programme, le ladder et le GRAFCET.</p>
@@ -1056,6 +1091,14 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <li><b>Capteur de couleur</b> : donne 1 (rouge), 2 (vert), 3 (bleu), 4 (sans couleur) ou 0 (rien). Réglez « Couleurs » sur une arrivée pour avoir des caisses peintes. Objectifs possibles : <code>bin 1 rouge &gt;= 2</code>.</li>
 <li><b>Décor</b> : barrière, rayonnage, armoire électrique, cône et marquage au sol. Il ne fait rien dans la simulation ; une caisse qui arrive sur un décor tombe. Le marquage au sol peut passer sous les machines.</li>
 </ul>
+<h3>Écran opérateur et alarmes</h3>
+<ul>
+<li>En mode Édition, sous le pupitre, la carte <b>Écran opérateur</b> compose un petit écran de machine : voyants, valeurs, réglages, boutons, choix (par exemple le mode de marche) et alarmes. Il s'affiche sur le pupitre en simulation. Pas de câblage : chaque élément est relié à une variable du programme. S'il en manque une, elle est créée dans le bloc de données <code>DB_ECRAN</code>.</li>
+<li>Un <b>bouton</b> de l'écran vaut 1 tant qu'on le tient. Un <b>réglage</b> reste entre ses deux bornes. Un <b>choix</b> écrit 0 pour la première possibilité, 1 pour la deuxième, et ainsi de suite.</li>
+<li>Une <b>alarme</b> suit une variable : à 1, elle apparaît dans la liste avec son heure. Un <b>défaut</b> y reste jusqu'à ce qu'il soit à la fois disparu et acquitté ; un <b>avertissement</b> s'efface tout seul. Le <b>journal</b> garde les 100 derniers événements, jusqu'à la remise à zéro.</li>
+<li><b>Acquitter n'est pas réarmer</b> : « Acquitter » dit seulement « j'ai vu » et ne change rien dans le programme. C'est le programme qui efface la mémoire du défaut, avec un bouton de réarmement (leçon 13 du prof).</li>
+<li>Le modèle <b>Modes de marche</b> montre un poste complet : arrêt, manuel, pas à pas, auto, retour en position initiale, alarmes et taille du lot réglée à l'écran.</li>
+</ul>
 <h3>Citernes</h3>
 <ul>
 <li>Une <b>citerne</b> contient 1000 litres. La vanne d'entrée <code>_VE</code> la remplit (50 litres par seconde), la vanne de sortie <code>_VS</code> la vide (35 litres par seconde).</li>
@@ -1072,7 +1115,7 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 </ul>
 <h3>Le prof, les exercices et le câblage</h3>
 <ul>
-<li>Onglet <b>Prof</b>, le cours : onze leçons, de la première bobine au cycle complet, puis la sécurité (ET, OU, NON, mémoire, Set et Reset, temporisation, compteur, front, séquence, porte verrouillée, barrière immatérielle et réarmement). Chaque leçon explique une notion, installe une petite usine et vous laisse faire, en LAD, en LOG ou en SCL.</li>
+<li>Onglet <b>Prof</b>, le cours : seize leçons, de la première bobine au cycle complet (ET, OU, NON, mémoire, Set et Reset, temporisation, compteur, front, séquence), puis la sécurité (porte verrouillée, barrière immatérielle et réarmement), puis la vraie machine (bloc de données, alarme, auto et manuel, retour en position initiale, pas à pas). Chaque leçon explique une notion, installe une petite usine et vous laisse faire, en LAD, en LOG ou en SCL.</li>
 <li>Le prof essaie votre programme dès que vous le chargez (ou avec « Montrer au prof »), sur une usine à part : il coche ce qui marche et explique la première chose qui ne va pas, et pourquoi. Il donne des indices, et sa solution si vous la demandez (elle ne valide pas la leçon : refaites-la). Dans l'atelier, un bandeau porte sa consigne et son avis. Aucune IA, rien n'est envoyé : tout marche hors connexion.</li>
 <li>Plus bas dans l'onglet, les <b>exercices libres</b> : dix exercices, du plus simple au tri par couleur. Chacun installe sa scène, donne des objectifs qui se cochent tout seuls, des indices et une solution.</li>
 <li>Onglet <b>Câblage</b> : le schéma de principe des entrées et sorties de la scène, avec en vert ce qui est sous tension.</li>
@@ -1086,6 +1129,8 @@ button.chip.gone[aria-pressed=true]{background:transparent;color:var(--txt);bord
 <li><b>Le schéma est le programme</b> : ce qui est dessiné est ce que l'automate exécute. Un <b>NOT</b> inverse le courant qui lui arrive, comme dans TIA : dans une branche parallèle, il inverse donc aussi ce qui précède le groupe. Un réseau compte au plus 16 éléments en série, 8 branches et 8 sorties, un bloc 60 réseaux : au-delà, l'atelier le dit et rien n'est coupé (une conversion depuis le SCL est alors refusée, avec la raison). Si le texte d'un bloc en schéma est retouché à la main dans l'onglet Programme, le bloc s'ouvre ensuite en SCL : c'est ce texte que l'automate exécute. La visualisation se met en pause tant que le bloc affiché n'est pas celui de l'automate ; « Charger » la relance. Un front (P ou N) dans une fonction FC exécutée plusieurs fois par cycle est refusé : sa mémoire serait commune à tous les appels, faites-en un FB.</li>
 <li><b>SCL</b> : couleurs, numéros de ligne, liste des noms en tapant (ou Ctrl+Espace). Comme dans TIA, on peut écrire <code>#local</code> et <code>"GLOBAL"</code>.</li>
 <li><b>Interface</b> d'un bloc : Input, Output, InOut, Static (FB) et Temp. <b>Variables API</b> : les entrées et sorties de l'usine (%I, %Q) et les variables globales, avec une colonne <b>Adresse</b> : %M2.1 pour un BOOL, %MW10 pour un INT (« Adresses automatiques » en donne une à chacune). Dans le code, on écrit le nom ou l'adresse : <code>IF %I0.0 THEN %M2.1 := TRUE; END_IF;</code>. Différence avec un vrai automate : une adresse ne désigne qu'une variable (%MW2 et %M2.0 ne se recouvrent pas).</li>
+<li><b>Blocs de données</b> (DB) : des valeurs rangées ensemble, que tous les blocs lisent et écrivent. « ＋ Ajouter un bloc de données » ouvre un tableau : nom, type, valeur de départ, valeur actuelle, commentaire. Dans le code, on écrit <code>DB_LIGNE.CONSIGNE</code>. Renommer un champ le renomme partout, écran opérateur compris.</li>
+<li><b>Types de données</b> : un modèle de structure (vitesse, marche, défaut d'un moteur...), donné ensuite comme type à une variable, à un champ de DB ou à un paramètre de bloc : <code>DB_LIGNE.MOTEUR1.VITESSE</code>. Les listes de choix et la saisie proposent les noms complets.</li>
 <li>Une erreur s'affiche tout de suite, avec le bloc et la ligne ou le réseau : touchez-la pour y aller. <b>Compiler</b> vérifie sans toucher à l'automate ; <b>Charger</b> envoie le programme (Ctrl+Entrée). Tant qu'il n'est pas chargé, l'automate garde l'ancien.</li>
 <li><b>👓 Visualiser</b> : contacts et fils passants en vert, valeurs en direct. Pour un FB, choisissez l'instance visualisée.</li>
 <li><b>Clic droit</b> (ou appui long au doigt) sur un élément d'un réseau : ses variables avec leur adresse et leur valeur en direct (1, 0, × pour forcer une entrée ou une sortie), puis Modifier, Supprimer, Références croisées et Copier le nom. Sur le fond d'un réseau : ajouter un réseau après, ou le supprimer. En SCL, le clic droit porte sur le mot sous le pointeur ; Maj + clic droit garde le menu du navigateur (copier, coller).</li>
@@ -1125,6 +1170,7 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <li><b>CTU</b> (compteur) : compte les fronts montants de CU ; R remet à zéro ; <code>.CV</code> est la valeur, <code>.Q</code> passe à 1 quand CV atteint PV. <b>CTD</b> (décompteur) : CD fait descendre CV, LD le recharge à PV, <code>.Q</code> à 1 quand CV arrive à 0.</li>
 <li><b>TP</b> (impulsion) : <code>.Q</code> reste à 1 pendant PT à chaque front montant de IN.</li>
 <li><b>Blocs</b> : <code>FUNCTION NOM : Void</code> … <code>END_FUNCTION</code> (FC), <code>FUNCTION_BLOCK NOM</code> … <code>END_FUNCTION_BLOCK</code> (FB, avec une instance déclarée : <code>inst : NOM;</code>), <code>ORGANIZATION_BLOCK MAIN</code> … <code>END_ORGANIZATION_BLOCK</code>. Appel : <code>NOM(entree := S1, sortie =&gt; M1);</code>, sortie d'instance : <code>inst.sortie</code>. Un bloc ne peut pas s'appeler lui-même.</li>
+<li><b>Bloc de données</b> : <code>DATA_BLOCK DB_LIGNE VAR CONSIGNE : INT := 5; END_VAR BEGIN END_DATA_BLOCK</code>, ou d'un type : <code>DATA_BLOCK DB_M1 MOTEUR BEGIN END_DATA_BLOCK</code>. <b>Type</b> : <code>TYPE MOTEUR STRUCT VITESSE : INT := 60; MARCHE : BOOL; END_STRUCT; END_TYPE</code>. Les valeurs de départ sont reprises au chargement et à la remise à zéro. Une structure se recopie d'un coup : <code>A := B;</code>. Pas de tableau (<code>ARRAY</code>) ni de <code>REAL</code>.</li>
 <li>Onglet <b>Variables</b> : chaque variable a un <b>commentaire</b> modifiable, repris dans l'export TIA.</li>
 <li>Une variable <b>Temp</b> repart de zéro à chaque appel de son bloc. Pour garder une valeur d'un cycle à l'autre : une variable Static dans un FB, ou une variable globale.</li>
 <li>Pas de boucle (<code>FOR</code>, <code>WHILE</code>, <code>REPEAT</code>) ni de <code>CASE</code> : écrivez <code>IF … ELSIF … ELSE … END_IF</code>.</li>
@@ -1159,6 +1205,6 @@ H1 := compte.Q;                 // 5 caisses vues</pre>
 <div class="at-info"><div class="at-th">Informations</div><div id="atInfoList" role="log"></div></div>
 <datalist id="atNames"></datalist>
 </div>
-<script src="app.js?v=0.36.0"></script>
+<script src="app.js?v=0.37.0"></script>
 </body>
 </html>

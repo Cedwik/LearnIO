@@ -10,6 +10,11 @@
 //! appelé, avec ses paramètres reliés aux variables de l'appel. Les variables d'une
 //! instance de FB s'appellent « instance.membre ». Un bloc ne peut pas s'appeler
 //! lui-même, ni directement ni par un autre bloc.
+//!
+//! Les données peuvent être rangées dans des blocs de données (DATA_BLOCK) et décrites par des types
+//! structurés (TYPE ... STRUCT). Une structure est « mise à plat » à l'analyse : chaque champ est une
+//! variable ordinaire nommée « DB.CHAMP » ou « DB.MOTEUR.VITESSE ». Ses valeurs de départ sont remises à
+//! chaque chargement et à chaque remise à zéro.
 
 use std::collections::HashMap;
 
@@ -27,6 +32,8 @@ const MAX_STMTS: usize = 20_000;
 /// Profondeur maximale des appels de blocs et des instances imbriquées.
 const MAX_CALLS: usize = 8;
 const MAX_BLOCKS: usize = 40;
+/// Nombre maximal de types structurés et de blocs de données.
+const MAX_DATA: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ty {
@@ -85,6 +92,39 @@ pub struct Slot {
 enum Val {
     B(bool),
     I(i32),
+}
+
+/// Valeur de départ écrite dans une déclaration (une durée est un nombre de millisecondes).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Lit {
+    B(bool),
+    I(i32),
+}
+
+/// Champ d'un type structuré ou d'un bloc de données, tel qu'il est écrit.
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    pub ty: FieldTy,
+    pub init: Option<Lit>,
+    pub line: u32,
+}
+#[derive(Clone, Debug)]
+pub enum FieldTy {
+    Name(String),
+    /// Structure écrite sur place : « moteur : STRUCT ... END_STRUCT; »
+    Struct(Vec<Field>),
+}
+/// Bloc de données tel qu'il est écrit.
+#[derive(Clone, Debug)]
+pub struct DbDef {
+    pub name: String,
+    /// DB d'un FB (bloc de données d'instance) ou d'un type structuré : « DATA_BLOCK nom TYPE »
+    pub of: Option<String>,
+    pub fields: Vec<Field>,
+    /// Valeurs données après BEGIN : « MOTEUR.VITESSE := 50; »
+    pub sets: Vec<(String, Lit, u32)>,
+    pub line: u32,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -182,6 +222,8 @@ pub struct Program {
     /// Adresses de mémento qui occupent les mêmes octets : « %M10.0 (A) et %MW10 (W) ». Le programme est
     /// accepté, mais un vrai automate y verrait une seule mémoire : à dire à l'utilisateur.
     pub overlaps: Vec<String>,
+    /// Valeurs de départ (blocs de données, types structurés, interface des FB), dans l'ordre où elles s'appliquent
+    inits: Vec<(usize, Lit)>,
 }
 
 /// Vrai si une variable de ce genre contient un nombre.
@@ -231,6 +273,21 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
                 }
                 i += 1;
             }
+            continue;
+        }
+        // Attributs d'une source TIA : { S7_Optimized_Access := 'TRUE' }. Sans effet ici, sautés comme un commentaire.
+        if ch == '{' {
+            let start = line;
+            while i < c.len() && c[i] != '}' {
+                if c[i] == '\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            if i >= c.len() {
+                return err(start, "attribut { ... } non fermé");
+            }
+            i += 1;
             continue;
         }
         if out.len() >= MAX_TOKENS {
@@ -453,6 +510,31 @@ enum Sec {
 enum DTy {
     K(Kind),
     Fb(usize),
+    /// Type structuré (numéro dans Parser::sts)
+    St(usize),
+}
+
+/// Déclaration « nom : TYPE := valeur; »
+struct Decl {
+    n: String,
+    t: String,
+    line: u32,
+    at: Option<String>,
+    init: Option<Lit>,
+}
+
+/// Type structuré vérifié. Une structure écrite sur place n'a pas de nom.
+#[derive(Clone, Debug)]
+struct StDef {
+    name: String,
+    fields: Vec<(String, DTy, Option<Lit>)>,
+}
+/// Une structure en mémoire : son type, sa première variable et leur nombre (elles se suivent toujours).
+#[derive(Clone, Copy, Debug)]
+struct StInst {
+    st: usize,
+    at: usize,
+    n: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -467,8 +549,10 @@ struct BlockDef {
     name: String,
     kind: BKind,
     /// (section, nom, type écrit, ligne) ; le type est vérifié une fois tous les blocs connus
-    raw: Vec<(Sec, String, String, u32)>,
+    raw: Vec<(Sec, String, String, u32, Option<Lit>)>,
     secs: Vec<(Sec, String, DTy)>,
+    /// Valeurs de départ de l'interface d'un FB
+    inits: Vec<(String, Lit)>,
     /// Position du premier jeton après BEGIN, et position juste après le END_... du bloc
     body: usize,
     start: usize,
@@ -481,6 +565,8 @@ struct BlockDef {
 enum Tgt {
     V(usize),
     I(String),
+    /// Une structure (préfixe complet)
+    S(String),
 }
 
 /// Ce que désigne un nom rencontré dans une instruction.
@@ -488,6 +574,7 @@ enum Res {
     V(usize, String),
     I(String, usize),
     Fc(usize),
+    S(String),
 }
 
 struct Parser {
@@ -512,9 +599,34 @@ struct Parser {
     n_glob: usize,
     /// Adresses absolues : adresse → variable
     addr: HashMap<String, usize>,
+    /// Types structurés, et structures en mémoire (préfixe complet → place)
+    sts: Vec<StDef>,
+    structs: HashMap<String, StInst>,
+    inits: Vec<(usize, Lit)>,
 }
 
 impl Parser {
+    fn new(toks: Vec<(Tok, u32)>, vars: Vec<Var>) -> Parser {
+        Parser {
+            toks,
+            pos: 0,
+            vars,
+            depth: 0,
+            h: 0,
+            n_stmts: 0,
+            last_line: 1,
+            blocks: Vec::new(),
+            scopes: Vec::new(),
+            insts: HashMap::new(),
+            calls: Vec::new(),
+            ncall: Vec::new(),
+            n_glob: 0,
+            addr: HashMap::new(),
+            sts: Vec::new(),
+            structs: HashMap::new(),
+            inits: Vec::new(),
+        }
+    }
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].0
     }
@@ -581,9 +693,12 @@ impl Parser {
                 let f = self.insts[&pre];
                 Some(Res::I(pre, f))
             }
+            Some(Tgt::S(pre)) => Some(Res::S(pre)),
             None => {
                 if let Some(&f) = self.insts.get(name) {
                     Some(Res::I(name.to_string(), f))
+                } else if self.structs.contains_key(name) {
+                    Some(Res::S(name.to_string()))
                 } else if let Some(i) = self.find_vis(name) {
                     Some(Res::V(i, name.to_string()))
                 } else {
@@ -598,14 +713,18 @@ impl Parser {
                 }
             }
         };
-        // Membres d'une instance : inst.membre, inst.sous_instance.membre
+        // Membres d'une instance ou champs d'une structure : inst.membre, DB.moteur.vitesse
         let mut r = first;
-        while let Some(Res::I(pre, f)) = &r {
+        while matches!(r, Some(Res::I(..)) | Some(Res::S(_))) {
             if *self.peek() != Tok::Dot {
                 break;
             }
             let member = match self.toks.get(self.pos + 1).map(|t| &t.0) {
                 Some(Tok::Id(m)) => m.clone(),
+                _ => break,
+            };
+            let pre = match &r {
+                Some(Res::I(p, _)) | Some(Res::S(p)) => p.clone(),
                 _ => break,
             };
             self.next();
@@ -614,14 +733,57 @@ impl Parser {
             let shown = full.trim_start_matches('?').to_string();
             r = if let Some(&g) = self.insts.get(&full) {
                 Some(Res::I(full, g))
+            } else if self.structs.contains_key(&full) {
+                Some(Res::S(full))
             } else if let Some(i) = self.find(&full) {
                 Some(Res::V(i, shown))
-            } else {
-                let fbname = self.blocks[*f].name.clone();
+            } else if let Some(&f) = self.insts.get(&pre) {
+                let fbname = self.blocks[f].name.clone();
                 return err(line, &format!("le FB « {} » n'a pas de membre « {} » (les variables temporaires et IN_OUT ne se lisent pas de l'extérieur)", fbname, member));
+            } else {
+                return err(line, &format!("« {} » n'a pas de champ « {} » ({})", pre.trim_start_matches('?'), member, self.fields_of(&pre)));
             };
         }
         Ok(r)
+    }
+    /// Les champs d'une structure, pour un message : « ses champs : A, B, C ».
+    fn fields_of(&self, pre: &str) -> String {
+        let l: Vec<&str> = match self.structs.get(pre) {
+            Some(s) => self.sts[s.st].fields.iter().map(|f| f.0.as_str()).collect(),
+            None => Vec::new(),
+        };
+        let more = if l.len() > 8 { "…" } else { "" };
+        format!("ses champs : {}{}", l.iter().take(8).cloned().collect::<Vec<_>>().join(", "), more)
+    }
+    /// Lit le nom d'une structure du type voulu (paramètre structuré, copie de structure).
+    fn struct_ref(&mut self, want: usize, line: u32) -> Result<StInst, String> {
+        let r = match self.next() {
+            Tok::Id(n) => self.resolve(&n, line)?,
+            _ => None,
+        };
+        if let Some(Res::S(pre)) = r {
+            let s = self.structs[&pre];
+            if s.st == want {
+                return Ok(s);
+            }
+        }
+        let n = &self.sts[want].name;
+        err(line, &if n.is_empty() { "structure du même type attendue".to_string() } else { format!("une structure de type « {} » est attendue ici", n) })
+    }
+    /// Préfixe d'une structure lue par `struct_ref` : retrouvé par sa place.
+    fn prefix_of(&self, s: StInst) -> String {
+        self.structs.iter().filter(|(_, x)| x.at == s.at && x.n == s.n && x.st == s.st).map(|(k, _)| k.clone()).next().unwrap_or_default()
+    }
+    /// Copie une structure dans une autre du même type, champ par champ.
+    fn copy_struct(&mut self, dst: StInst, src: StInst, line: u32) -> Result<Vec<Stmt>, String> {
+        self.n_stmts += dst.n;
+        if self.n_stmts > MAX_STMTS {
+            return err(line, "programme trop gros une fois les structures recopiées");
+        }
+        if self.vars[dst.at..dst.at + dst.n].iter().any(|v| is_fb(v.kind)) {
+            return err(line, "cette structure contient une temporisation, un front ou un compteur : elle ne se copie pas d'un bloc, copiez ses champs un par un");
+        }
+        Ok((0..dst.n).map(|k| Stmt::Assign(dst.at + k, Expr::Var(src.at + k))).collect())
     }
     fn enter(&mut self) -> Result<(), String> {
         self.depth += 1;
@@ -640,36 +802,12 @@ impl Parser {
         Ok(())
     }
 
-    /// Lit des déclarations « a, b : TYPE; » jusqu'à END_VAR (compris). Le type est rendu tel qu'écrit.
-    fn decl_list(&mut self) -> Result<Vec<(String, String, u32)>, String> {
-        Ok(self.decl_list_at()?.into_iter().map(|(n, t, l, a)| {
-            let _ = a;
-            (n, t, l)
-        }).collect())
-    }
-    /// Comme decl_list, avec l'adresse absolue éventuelle : « nom AT %M2.1 : BOOL; »
-    fn decl_list_at(&mut self) -> Result<Vec<(String, String, u32, Option<String>)>, String> {
+    /// Lit des déclarations « a, b : TYPE; » jusqu'à END_VAR (compris). Le type est rendu tel qu'écrit, avec l'adresse
+    /// absolue éventuelle (« nom AT %M2.1 : BOOL; ») et la valeur de départ (« nom : INT := 5; »).
+    fn decl_list(&mut self) -> Result<Vec<Decl>, String> {
         let mut out = Vec::new();
         while !self.is_kw("END_VAR") {
-            let mut names: Vec<(String, u32)> = Vec::new();
-            loop {
-                let line = self.line();
-                match self.next() {
-                    Tok::Id(n) => {
-                        if KEYWORDS.contains(&n.as_str()) {
-                            return err(line, &format!("« {} » est un mot réservé", n));
-                        }
-                        names.push((n, line));
-                    }
-                    Tok::Eof => return err(line, "« END_VAR » attendu"),
-                    _ => return err(line, "nom de variable attendu"),
-                }
-                if *self.peek() == Tok::Comma {
-                    self.next();
-                } else {
-                    break;
-                }
-            }
+            let names = self.decl_names("END_VAR")?;
             let mut at = None;
             if self.eat_kw("AT") {
                 let al = self.line();
@@ -682,16 +820,14 @@ impl Parser {
             self.expect(Tok::Colon, ":")?;
             let tl = self.line();
             let ty = match self.next() {
+                Tok::Id(t) if t == "STRUCT" => return err(tl, "une structure se déclare dans un bloc de données (DATA_BLOCK) ou dans un type (TYPE ... STRUCT), puis son nom sert de type ici"),
                 Tok::Id(t) => t,
-                _ => return err(tl, "type attendu : BOOL, INT, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB"),
+                _ => return err(tl, "type attendu : BOOL, INT, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD, ou le nom d'un FB ou d'un type de données"),
             };
-            // Valeur initiale façon TIA (« := 5 ») : non gérée, on le dit clairement
-            if *self.peek() == Tok::Assign {
-                return err(tl, "valeur de départ non gérée : toutes les variables démarrent à 0 / FALSE");
-            }
+            let init = self.decl_init()?;
             self.expect(Tok::Semi, ";")?;
             for (n, line) in names {
-                out.push((n, ty.clone(), line, at.clone()));
+                out.push(Decl { n, t: ty.clone(), line, at: at.clone(), init });
             }
         }
         self.next();
@@ -699,6 +835,269 @@ impl Parser {
             self.next();
         }
         Ok(out)
+    }
+    /// Les noms d'une déclaration : « a, b, c ».
+    fn decl_names(&mut self, end: &str) -> Result<Vec<(String, u32)>, String> {
+        let mut names: Vec<(String, u32)> = Vec::new();
+        loop {
+            let line = self.line();
+            match self.next() {
+                Tok::Id(n) => {
+                    if KEYWORDS.contains(&n.as_str()) {
+                        return err(line, &format!("« {} » est un mot réservé", n));
+                    }
+                    if matches!(n.as_str(), "END_STRUCT" | "END_TYPE" | "END_DATA_BLOCK") {
+                        return err(line, &format!("« {} » attendu avant « {} »", end, n));
+                    }
+                    names.push((n, line));
+                }
+                Tok::Eof => return err(line, &format!("« {} » attendu", end)),
+                _ => return err(line, "nom de variable attendu"),
+            }
+            if *self.peek() == Tok::Comma {
+                self.next();
+            } else {
+                return Ok(names);
+            }
+        }
+    }
+    /// Valeur de départ facultative : « := 50 », « := -3 », « := TRUE », « := T#2s ».
+    fn decl_init(&mut self) -> Result<Option<Lit>, String> {
+        if *self.peek() != Tok::Assign {
+            return Ok(None);
+        }
+        self.next();
+        self.literal().map(Some)
+    }
+    fn literal(&mut self) -> Result<Lit, String> {
+        let l = self.line();
+        match self.next() {
+            Tok::Num(n) => Ok(Lit::I(n)),
+            Tok::Minus => match self.next() {
+                Tok::Num(n) => Ok(Lit::I(-n)),
+                _ => err(l, "nombre attendu après le signe moins"),
+            },
+            Tok::Id(w) if w == "TRUE" => Ok(Lit::B(true)),
+            Tok::Id(w) if w == "FALSE" => Ok(Lit::B(false)),
+            _ => err(l, "valeur de départ attendue : un nombre, TRUE, FALSE ou une durée comme T#2s"),
+        }
+    }
+    /// La valeur de départ convient-elle à ce type ?
+    fn lit_for(&self, d: DTy, v: Lit, name: &str, line: u32) -> Result<(), String> {
+        let what = match (d, v) {
+            (DTy::K(Kind::MemBool), Lit::B(_)) | (DTy::K(Kind::MemDint), Lit::I(_)) => return Ok(()),
+            (DTy::K(Kind::MemBool), Lit::I(0 | 1)) => return Ok(()),
+            (DTy::K(Kind::MemInt), Lit::I(n)) if (-32768..=32767).contains(&n) => return Ok(()),
+            (DTy::K(Kind::MemBool), _) => "TRUE ou FALSE",
+            (DTy::K(Kind::MemInt), _) => "un nombre de -32768 à 32767 (pour plus grand, prenez un DINT)",
+            (DTy::K(Kind::MemDint), _) => "un nombre ou une durée",
+            _ => return err(line, &format!("« {} » ne prend pas de valeur de départ : seuls un BOOL, un INT, un DINT ou une durée en ont une", name)),
+        };
+        err(line, &format!("la valeur de départ de « {} » doit être {}", name, what))
+    }
+
+    /// Vrai si le mot-clé `kw` ouvre une définition : il est suivi d'un nom. « TYPE » et « DATA_BLOCK » ne sont pas des
+    /// mots réservés, pour que les anciens programmes qui ont une variable TYPE se relisent.
+    fn is_def(&self, kw: &str) -> bool {
+        self.is_kw(kw) && matches!(self.toks.get(self.pos + 1).map(|t| &t.0), Some(Tok::Id(n)) if !KEYWORDS.contains(&n.as_str()))
+    }
+    /// En-tête facultatif d'une source TIA : VERSION : 0.1, NON_RETAIN.
+    fn skip_tia_head(&mut self) -> Result<(), String> {
+        loop {
+            if self.is_kw("VERSION") && matches!(self.toks.get(self.pos + 1).map(|t| &t.0), Some(Tok::Colon)) {
+                self.next();
+                self.next();
+                while matches!(self.peek(), Tok::Num(_) | Tok::Dot) {
+                    self.next();
+                }
+            } else if self.is_kw("NON_RETAIN") || self.is_kw("RETAIN") {
+                self.next();
+            } else {
+                return Ok(());
+            }
+        }
+    }
+    /// Champs d'une structure jusqu'à `end` (compris).
+    fn fields(&mut self, end: &str, depth: usize) -> Result<Vec<Field>, String> {
+        let l0 = self.line();
+        if depth > MAX_CALLS {
+            return err(l0, "structures imbriquées trop profondément");
+        }
+        let mut out: Vec<Field> = Vec::new();
+        while !self.is_kw(end) {
+            let names = self.decl_names(end)?;
+            self.expect(Tok::Colon, ":")?;
+            let tl = self.line();
+            let (ty, init) = match self.next() {
+                Tok::Id(t) if t == "STRUCT" => (FieldTy::Struct(self.fields("END_STRUCT", depth + 1)?), None),
+                Tok::Id(t) => {
+                    let init = self.decl_init()?;
+                    self.expect(Tok::Semi, ";")?;
+                    (FieldTy::Name(t), init)
+                }
+                _ => return err(tl, "type attendu : BOOL, INT, DINT, TIME, STRUCT ou le nom d'un type de données"),
+            };
+            for (name, line) in names {
+                if out.iter().any(|f| f.name == name) {
+                    return err(line, &format!("le champ « {} » est déjà déclaré dans cette structure", name));
+                }
+                out.push(Field { name, ty: ty.clone(), init, line });
+            }
+        }
+        self.next();
+        if *self.peek() == Tok::Semi {
+            self.next();
+        }
+        if out.is_empty() {
+            return err(l0, "structure vide : déclarez au moins un champ");
+        }
+        Ok(out)
+    }
+    /// « TYPE nom STRUCT ... END_STRUCT; END_TYPE ». `self.pos` est sur TYPE.
+    fn type_def(&mut self) -> Result<(String, Vec<Field>, u32), String> {
+        self.next();
+        let line = self.line();
+        let name = match self.next() {
+            Tok::Id(n) => n,
+            _ => return err(line, "nom du type attendu"),
+        };
+        if *self.peek() == Tok::Colon {
+            self.next();
+        }
+        self.skip_tia_head()?;
+        self.expect_kw("STRUCT")?;
+        let f = self.fields("END_STRUCT", 1)?;
+        self.expect_kw("END_TYPE")?;
+        if *self.peek() == Tok::Semi {
+            self.next();
+        }
+        Ok((name, f, line))
+    }
+    /// « DATA_BLOCK nom VAR ... END_VAR BEGIN ... END_DATA_BLOCK » (STRUCT accepté à la place de VAR, comme dans les
+    /// anciennes sources), ou « DATA_BLOCK nom TYPE_OU_FB ». `self.pos` est sur DATA_BLOCK.
+    fn db_def(&mut self) -> Result<DbDef, String> {
+        self.next();
+        let line = self.line();
+        let name = match self.next() {
+            Tok::Id(n) => n,
+            _ => return err(line, "nom du bloc de données attendu"),
+        };
+        self.skip_tia_head()?;
+        let mut of = None;
+        let mut fields = Vec::new();
+        if self.eat_kw("VAR") {
+            fields = self.fields("END_VAR", 1)?;
+        } else if self.eat_kw("STRUCT") {
+            fields = self.fields("END_STRUCT", 1)?;
+        } else {
+            let l = self.line();
+            match self.next() {
+                Tok::Id(t) if !KEYWORDS.contains(&t.as_str()) && t != "END_DATA_BLOCK" => of = Some(t),
+                _ => return err(l, &format!("« VAR » attendu : les données du bloc « {} » se déclarent entre VAR et END_VAR", name)),
+            }
+            if *self.peek() == Tok::Semi {
+                self.next();
+            }
+        }
+        let mut sets = Vec::new();
+        if self.eat_kw("BEGIN") {
+            while !self.is_kw("END_DATA_BLOCK") {
+                let l = self.line();
+                let mut path = match self.next() {
+                    Tok::Id(n) => n,
+                    Tok::Semi => continue,
+                    Tok::Eof => return err(line, &format!("« END_DATA_BLOCK » manquant pour le bloc de données « {} »", name)),
+                    _ => return err(l, "après BEGIN, un bloc de données ne contient que des valeurs de départ : CHAMP := valeur;"),
+                };
+                while *self.peek() == Tok::Dot {
+                    self.next();
+                    match self.next() {
+                        Tok::Id(n) => path = format!("{}.{}", path, n),
+                        _ => return err(l, "nom de champ attendu après le point"),
+                    }
+                }
+                if *self.peek() != Tok::Assign {
+                    return err(l, "après BEGIN, un bloc de données ne contient que des valeurs de départ : CHAMP := valeur;");
+                }
+                self.next();
+                let v = self.literal()?;
+                self.expect(Tok::Semi, ";")?;
+                sets.push((path, v, l));
+            }
+        }
+        if !self.eat_kw("END_DATA_BLOCK") {
+            return err(line, &format!("« END_DATA_BLOCK » manquant pour le bloc de données « {} »", name));
+        }
+        if *self.peek() == Tok::Semi {
+            self.next();
+        }
+        Ok(DbDef { name, of, fields, sets, line })
+    }
+    /// Vérifie les champs d'une structure ; une structure écrite sur place devient un type sans nom.
+    fn st_fields(&mut self, raw: &[Field]) -> Result<Vec<(String, DTy, Option<Lit>)>, String> {
+        let mut out = Vec::new();
+        for f in raw {
+            let d = match &f.ty {
+                FieldTy::Struct(inner) => {
+                    let fields = self.st_fields(inner)?;
+                    self.sts.push(StDef { name: String::new(), fields });
+                    DTy::St(self.sts.len() - 1)
+                }
+                FieldTy::Name(t) => self.decl_ty(t, f.line, None)?,
+            };
+            if let DTy::Fb(b) = d {
+                return err(f.line, &format!("« {} » est une instance du FB « {} » : elle se déclare dans la table des variables, ou avec son propre bloc de données (DATA_BLOCK {} {})", f.name, self.blocks[b].name, f.name, self.blocks[b].name));
+            }
+            if let Some(v) = f.init {
+                self.lit_for(d, v, &f.name, f.line)?;
+            }
+            out.push((f.name.clone(), d, f.init));
+        }
+        Ok(out)
+    }
+    /// Nombre de variables d'un type structuré. Refuse un type qui se contient lui-même, ou trop gros.
+    fn st_size(&self, st: usize, depth: usize, line: u32, total: &mut usize) -> Result<(), String> {
+        if depth > MAX_CALLS {
+            return err(line, "structures imbriquées trop profondément (un type se contient-il lui-même ?)");
+        }
+        for (_, d, _) in &self.sts[st].fields {
+            match d {
+                DTy::St(s) => self.st_size(*s, depth + 1, line, total)?,
+                _ => *total += 1,
+            }
+            if *total > MAX_VARS {
+                return err(line, "structure trop grosse");
+            }
+        }
+        Ok(())
+    }
+    /// Crée les variables d'une structure : « préfixe.champ », à la suite, avec leurs valeurs de départ.
+    fn alloc_struct(&mut self, prefix: &str, st: usize, depth: usize, line: u32) -> Result<StInst, String> {
+        if depth > MAX_CALLS {
+            return err(line, "structures imbriquées trop profondément (un type se contient-il lui-même ?)");
+        }
+        let at = self.vars.len();
+        for (n, d, init) in self.sts[st].fields.clone() {
+            let full = format!("{}.{}", prefix, n);
+            if full.len() > crate::MAX_NAME {
+                return err(line, &format!("« {} » : nom complet trop long ({} caractères au plus)", full, crate::MAX_NAME));
+            }
+            match d {
+                DTy::St(s) => {
+                    self.alloc_struct(&full, s, depth + 1, line)?;
+                }
+                DTy::K(k) => {
+                    let i = self.add_var(full, k, line)?;
+                    if let Some(v) = init {
+                        self.inits.push((i, v));
+                    }
+                }
+                DTy::Fb(_) => return err(line, "une structure ne contient pas d'instance de FB"),
+            }
+        }
+        let inst = StInst { st, at, n: self.vars.len() - at };
+        self.structs.insert(prefix.to_string(), inst);
+        Ok(inst)
     }
 
     /// Type écrit → type connu, avec les règles de la section (temporisations seulement en statique ou global).
@@ -721,10 +1120,13 @@ impl Parser {
             None => match self.block_named(ty) {
                 Some(b) if self.blocks[b].kind == BKind::Fb => DTy::Fb(b),
                 Some(_) => return err(line, &format!("« {} » n'est pas un FB : seul un FB peut servir de type (instance)", ty)),
-                None => return err(line, &format!("type inconnu « {} » : utilisez BOOL, INT, DINT, TIME, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB", ty)),
+                None => match self.sts.iter().position(|x| x.name == ty && !ty.is_empty()) {
+                    Some(k) => DTy::St(k),
+                    None => return err(line, &format!("type inconnu « {} » : utilisez BOOL, INT, DINT, TIME, TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD ou le nom d'un FB ou d'un type de données", ty)),
+                },
             },
         };
-        let simple = matches!(d, DTy::K(Kind::MemBool) | DTy::K(Kind::MemInt) | DTy::K(Kind::MemDint));
+        let simple = matches!(d, DTy::K(Kind::MemBool) | DTy::K(Kind::MemInt) | DTy::K(Kind::MemDint) | DTy::St(_));
         if let Some(sec) = sec {
             if sec != Sec::Stat && !simple {
                 let what = match sec {
@@ -733,7 +1135,7 @@ impl Parser {
                     Sec::InOut => "un paramètre IN_OUT",
                     _ => "une variable temporaire",
                 };
-                return err(line, &format!("{} ne peut être que BOOL, INT, DINT ou TIME : déclarez les temporisations, compteurs et instances en statique (VAR) d'un FB", what));
+                return err(line, &format!("{} ne peut être que BOOL, INT, DINT ou TIME (ou un type de données) : déclarez les temporisations, compteurs et instances en statique (VAR) d'un FB", what));
             }
         }
         Ok(d)
@@ -753,9 +1155,16 @@ impl Parser {
             let full = format!("{}.{}", prefix, n);
             match ty {
                 DTy::K(k) => {
-                    self.add_var(full, k, line)?;
+                    let i = self.add_var(full, k, line)?;
+                    let v = self.blocks[fb].inits.iter().find(|x| x.0 == n).map(|x| x.1);
+                    if let Some(v) = v {
+                        self.inits.push((i, v));
+                    }
                 }
                 DTy::Fb(f) => self.alloc_inst(&full, f, depth + 1, line)?,
+                DTy::St(s) => {
+                    self.alloc_struct(&full, s, 0, line)?;
+                }
             }
         }
         Ok(())
@@ -806,14 +1215,17 @@ impl Parser {
                 });
             }
             self.next();
-            for (n, t, l, a) in self.decl_list_at()? {
-                if a.is_some() {
-                    return err(l, "les adresses (%M...) se donnent dans la table des variables API, pas dans l'interface d'un bloc");
+            for d in self.decl_list()? {
+                if d.at.is_some() {
+                    return err(d.line, "les adresses (%M...) se donnent dans la table des variables API, pas dans l'interface d'un bloc");
                 }
-                if raw.iter().any(|r: &(Sec, String, String, u32)| r.1 == n) {
-                    return err(l, &format!("« {} » est déjà déclaré dans ce bloc", n));
+                if raw.iter().any(|r: &(Sec, String, String, u32, Option<Lit>)| r.1 == d.n) {
+                    return err(d.line, &format!("« {} » est déjà déclaré dans ce bloc", d.n));
                 }
-                raw.push((sec, n, t, l));
+                if d.init.is_some() && (kind != BKind::Fb || matches!(sec, Sec::InOut | Sec::Temp)) {
+                    return err(d.line, &format!("« {} » ne prend pas de valeur de départ : seules les entrées, sorties et variables statiques d'un FB en ont une", d.n));
+                }
+                raw.push((sec, d.n, d.t, d.line, d.init));
             }
         }
         self.next(); // BEGIN
@@ -835,7 +1247,7 @@ impl Parser {
         if *self.peek() == Tok::Semi {
             self.next();
         }
-        Ok(BlockDef { name, kind, raw, secs: Vec::new(), body, start, end: self.pos, end_kw })
+        Ok(BlockDef { name, kind, raw, secs: Vec::new(), inits: Vec::new(), body, start, end: self.pos, end_kw })
     }
 
     /// Déplie l'appel d'un FC (inst = None) ou d'un FB (inst = préfixe de l'instance). `self.pos` est après « ( ».
@@ -854,19 +1266,30 @@ impl Parser {
         for (sec, n, ty) in &def.secs {
             match (sec, &inst) {
                 (Sec::InOut, _) => {}
-                (Sec::Temp, _) | (_, None) => {
-                    if let DTy::K(k) = ty {
+                (Sec::Temp, _) | (_, None) => match ty {
+                    DTy::K(k) => {
                         let i = self.add_var(format!("{}.{}", site, n), *k, line)?;
                         scope.insert(n.clone(), Tgt::V(i));
                         if *sec == Sec::Temp {
                             temps.push(i);
                         }
                     }
-                }
+                    DTy::St(s) => {
+                        let full = format!("{}.{}", site, n);
+                        let x = self.alloc_struct(&full, *s, 0, line)?;
+                        scope.insert(n.clone(), Tgt::S(full));
+                        if *sec == Sec::Temp {
+                            temps.extend(x.at..x.at + x.n);
+                        }
+                    }
+                    DTy::Fb(_) => {}
+                },
                 (_, Some(pre)) => {
                     let full = format!("{}.{}", pre, n);
                     if self.insts.contains_key(&full) {
                         scope.insert(n.clone(), Tgt::I(full));
+                    } else if self.structs.contains_key(&full) {
+                        scope.insert(n.clone(), Tgt::S(full));
                     } else {
                         let i = self.find(&full).ok_or_else(|| format!("Ligne {} : instance incomplète", line))?;
                         scope.insert(n.clone(), Tgt::V(i));
@@ -901,6 +1324,29 @@ impl Parser {
                     Tok::Out if sec != Sec::Out => return err(pl, &format!("« {} » est une entrée : écrivez {} := valeur", pname, pname)),
                     Tok::Assign | Tok::Out => {}
                     _ => return err(pl, &format!("« := » ou « => » attendu après « {} »", pname)),
+                }
+                // Paramètre structuré : IN et OUT sont recopiés champ par champ, IN_OUT travaille sur l'original
+                if let DTy::St(st) = dty {
+                    let actual = self.struct_ref(st, pl)?;
+                    let own = match scope.get(&pname) {
+                        Some(Tgt::S(p)) => self.structs.get(p).copied(),
+                        _ => None,
+                    };
+                    match (sec, own) {
+                        (Sec::In, Some(o)) => pre.extend(self.copy_struct(o, actual, pl)?),
+                        (Sec::Out, Some(o)) => post.extend(self.copy_struct(actual, o, pl)?),
+                        (Sec::InOut, _) => {
+                            let p = self.prefix_of(actual);
+                            scope.insert(pname.clone(), Tgt::S(p));
+                        }
+                        _ => return err(pl, "paramètre invalide"),
+                    }
+                    given.push(pname);
+                    if *self.peek() == Tok::Comma {
+                        self.next();
+                        continue;
+                    }
+                    break;
                 }
                 let (e, t) = self.expr()?;
                 if t != want {
@@ -1027,6 +1473,9 @@ impl Parser {
         if self.is_kw("VAR") || self.is_kw("VAR_TEMP") || self.is_kw("VAR_INPUT") || self.is_kw("VAR_OUTPUT") {
             return err(line, if self.scopes.is_empty() { "les déclarations VAR se placent avant les instructions" } else { "les déclarations d'un bloc se placent avant BEGIN" });
         }
+        if self.is_def("TYPE") || self.is_def("DATA_BLOCK") {
+            return err(line, "un type ou un bloc de données se déclare en dehors des blocs de programme (il manque peut-être un END_...)");
+        }
         if self.is_kw("FUNCTION") || self.is_kw("FUNCTION_BLOCK") || self.is_kw("ORGANIZATION_BLOCK") {
             return err(line, "un bloc ne peut pas être défini à l'intérieur d'un autre (il manque peut-être un END_...)");
         }
@@ -1058,6 +1507,16 @@ impl Parser {
                 }
                 self.next();
                 return self.user_call(b, None, line);
+            }
+            Some(Res::S(pre)) => {
+                if *self.peek() != Tok::Assign {
+                    return err(line, &format!("« {} » est une structure : écrivez dans un de ses champs, exemple : {}.CHAMP := ... ({})", name0, name0, self.fields_of(&pre)));
+                }
+                self.next();
+                let dst = self.structs[&pre];
+                let src = self.struct_ref(dst.st, line)?;
+                self.expect(Tok::Semi, ";")?;
+                return Ok(Stmt::Seq(self.copy_struct(dst, src, line)?));
             }
             None => {
                 return err(
@@ -1396,6 +1855,7 @@ impl Parser {
                     Some(Res::I(_, f)) => {
                         return err(line, &format!("« {} » est une instance de « {} » : lisez un de ses membres, exemple : {}.Sortie", n, self.blocks[f].name, n))
                     }
+                    Some(Res::S(pre)) => return err(line, &format!("« {} » est une structure : lisez un de ses champs, exemple : {}.CHAMP ({})", n, n, self.fields_of(&pre))),
                     Some(Res::Fc(_)) => return err(line, &format!("« {} » est une FUNCTION : on l'appelle comme une instruction, avec ses sorties (=>)", n)),
                     None => {
                         return err(line, &format!("« {} » est inconnu : déclarez-le (table des variables API ou interface du bloc)", n))
@@ -1444,31 +1904,39 @@ impl Parser {
     }
 }
 
-/// Plan d'un programme : variables globales (nom, type écrit) et blocs (nom, genre FC/FB/OB,
-/// interface (section, nom, type écrit)). Sert à l'export TIA et à l'atelier ; ne vérifie pas les corps.
+/// Plan d'un programme : variables globales (nom, type écrit), types structurés, blocs de données et blocs de programme
+/// (nom, genre FC/FB/OB, interface (section, nom, type écrit, valeur de départ)). Sert à l'export TIA ; ne vérifie pas les corps.
 pub struct Outline {
     pub globals: Vec<(String, String)>,
     /// (nom, adresse) des variables globales qui en ont une
     pub addrs: Vec<(String, String)>,
-    pub blocks: Vec<(String, &'static str, Vec<(&'static str, String, String)>)>,
+    pub types: Vec<(String, Vec<Field>)>,
+    pub dbs: Vec<DbDef>,
+    pub blocks: Vec<(String, &'static str, Vec<(&'static str, String, String, Option<Lit>)>)>,
 }
 
 pub fn outline(src: &str) -> Result<Outline, String> {
-    let toks = lex(src)?;
-    let mut p = Parser { toks, pos: 0, vars: Vec::new(), depth: 0, h: 0, n_stmts: 0, last_line: 1, blocks: Vec::new(), scopes: Vec::new(), insts: HashMap::new(), calls: Vec::new(), ncall: Vec::new(), n_glob: 0, addr: HashMap::new() };
+    let mut p = Parser::new(lex(src)?, Vec::new());
     let mut globals = Vec::new();
     let mut addrs = Vec::new();
+    let mut types = Vec::new();
+    let mut dbs = Vec::new();
     while *p.peek() != Tok::Eof {
         if p.is_kw("FUNCTION") || p.is_kw("FUNCTION_BLOCK") || p.is_kw("ORGANIZATION_BLOCK") {
             let b = p.block_header()?;
             p.blocks.push(b);
+        } else if p.is_def("TYPE") {
+            let (n, f, _) = p.type_def()?;
+            types.push((n, f));
+        } else if p.is_def("DATA_BLOCK") {
+            dbs.push(p.db_def()?);
         } else if p.is_kw("VAR") {
             p.next();
-            for (n, t, _, a) in p.decl_list_at()? {
-                if let Some(a) = a {
-                    addrs.push((n.clone(), a));
+            for d in p.decl_list()? {
+                if let Some(a) = d.at {
+                    addrs.push((d.n.clone(), a));
                 }
-                globals.push((n, t));
+                globals.push((d.n, d.t));
             }
         } else {
             p.next();
@@ -1486,7 +1954,7 @@ pub fn outline(src: &str) -> Result<Outline, String> {
             let v = b
                 .raw
                 .iter()
-                .map(|(sec, n, t, _)| {
+                .map(|(sec, n, t, _, init)| {
                     let s = match sec {
                         Sec::In => "VAR_INPUT",
                         Sec::Out => "VAR_OUTPUT",
@@ -1494,13 +1962,13 @@ pub fn outline(src: &str) -> Result<Outline, String> {
                         Sec::Stat => "VAR",
                         Sec::Temp => "VAR_TEMP",
                     };
-                    (s, n.clone(), t.clone())
+                    (s, n.clone(), t.clone(), *init)
                 })
                 .collect();
             (b.name.clone(), k, v)
         })
         .collect();
-    Ok(Outline { globals, addrs, blocks })
+    Ok(Outline { globals, addrs, types, dbs, blocks })
 }
 
 /// Analyse un programme. `io` donne les entrées/sorties de la scène : (nom, est une entrée).
@@ -1521,24 +1989,12 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             },
         })
         .collect();
-    let mut p = Parser {
-        toks,
-        pos: 0,
-        vars,
-        depth: 0,
-        h: 0,
-        n_stmts: 0,
-        last_line: 1,
-        blocks: Vec::new(),
-        scopes: Vec::new(),
-        insts: HashMap::new(),
-        calls: Vec::new(),
-        ncall: Vec::new(),
-        n_glob: 0,
-        addr: HashMap::new(),
-    };
-    // 1. Repérage : les blocs (interface lue, corps sauté) et les sections VAR globales.
+    let mut p = Parser::new(toks, vars);
+    // 1. Repérage : les blocs (interface lue, corps sauté), les types, les blocs de données et les sections VAR globales.
     let mut globals: Vec<(usize, usize)> = Vec::new();
+    let mut raw_types: Vec<(String, Vec<Field>, u32)> = Vec::new();
+    let mut dbs: Vec<DbDef> = Vec::new();
+    let mut skips: Vec<(usize, usize)> = Vec::new(); // morceaux sans instruction : (premier jeton, jeton suivant)
     while *p.peek() != Tok::Eof {
         let at = p.pos;
         if p.is_kw("FUNCTION") || p.is_kw("FUNCTION_BLOCK") || p.is_kw("ORGANIZATION_BLOCK") {
@@ -1551,20 +2007,50 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
                 return err(l, "trop de blocs");
             }
             p.blocks.push(b);
+        } else if p.is_def("TYPE") {
+            let t = p.type_def()?;
+            if raw_types.len() >= MAX_DATA {
+                return err(t.2, "trop de types de données");
+            }
+            raw_types.push(t);
+            skips.push((at, p.pos));
+        } else if p.is_def("DATA_BLOCK") {
+            let d = p.db_def()?;
+            if dbs.len() >= MAX_DATA {
+                return err(d.line, "trop de blocs de données");
+            }
+            dbs.push(d);
+            skips.push((at, p.pos));
         } else if p.is_kw("VAR") {
             p.next();
             p.decl_list()?;
             globals.push((at, p.pos));
+            skips.push((at, p.pos));
         } else {
             p.next();
         }
+    }
+    // Types structurés : les noms d'abord (un type peut en utiliser un autre écrit plus bas), puis les champs
+    for (n, _, l) in &raw_types {
+        if p.block_named(n).is_some() || p.sts.iter().any(|x| x.name == *n) || io.iter().any(|d| d.0 == *n) {
+            return err(*l, &format!("« {} » existe déjà : choisissez un autre nom pour ce type", n));
+        }
+        p.sts.push(StDef { name: n.clone(), fields: Vec::new() });
+    }
+    for (k, (_, f, _)) in raw_types.iter().enumerate() {
+        let fields = p.st_fields(f)?;
+        p.sts[k].fields = fields;
+    }
+    for (k, t) in raw_types.iter().enumerate() {
+        p.st_size(k, 0, t.2, &mut 0)?;
     }
     p.ncall = vec![0; p.blocks.len()];
     // 2. Types des interfaces (tous les noms de blocs sont connus maintenant)
     for b in 0..p.blocks.len() {
         let raw = p.blocks[b].raw.clone();
         let mut secs = Vec::new();
-        for (sec, n, t, l) in raw {
+        let mut inits = Vec::new();
+        for (sec, n, t, l, init) in raw {
             if io.iter().any(|d| d.0 == n) {
                 return err(l, &format!("« {} » est déjà le nom d'une entrée ou d'une sortie de la scène", n));
             }
@@ -1572,9 +2058,14 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             if d == DTy::Fb(b) {
                 return err(l, &format!("un FB ne peut pas contenir une instance de lui-même (« {} »)", n));
             }
+            if let Some(v) = init {
+                p.lit_for(d, v, &n, l)?;
+                inits.push((n.clone(), v));
+            }
             secs.push((sec, n, d));
         }
         p.blocks[b].secs = secs;
+        p.blocks[b].inits = inits;
     }
     // 3. Variables globales (table des variables API), instances de FB comprises
     // Adresses des entrées et sorties de la scène (même règle que l'export TIA)
@@ -1585,12 +2076,15 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
     let mut overlaps: Vec<String> = Vec::new();
     for &(at, _) in &globals {
         p.pos = at + 1;
-        for (n, t, l, adr) in p.decl_list_at()? {
-            if p.find(&n).is_some() || p.insts.contains_key(&n) {
+        for Decl { n, t, line: l, at: adr, init } in p.decl_list()? {
+            if p.find(&n).is_some() || p.insts.contains_key(&n) || p.structs.contains_key(&n) {
                 return err(l, &format!("« {} » existe déjà", n));
             }
-            if p.block_named(&n).is_some() {
-                return err(l, &format!("« {} » est déjà le nom d'un bloc", n));
+            if p.block_named(&n).is_some() || p.sts.iter().any(|x| x.name == n) {
+                return err(l, &format!("« {} » est déjà le nom d'un bloc ou d'un type", n));
+            }
+            if init.is_some() {
+                return err(l, &format!("« {} » : une variable de la table démarre à 0 / FALSE. Pour une valeur de départ, rangez-la dans un bloc de données (DATA_BLOCK)", n));
             }
             let d = p.decl_ty(&t, l, None)?;
             if let Some(a) = &adr {
@@ -1628,7 +2122,39 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
                     }
                 }
                 DTy::Fb(f) => p.alloc_inst(&n, f, 0, l)?,
+                DTy::St(s) => {
+                    p.alloc_struct(&n, s, 0, l)?;
+                }
             }
+        }
+    }
+    // Blocs de données : une structure par bloc, ou l'instance d'un FB
+    for d in &dbs {
+        let (n, l) = (&d.name, d.line);
+        if p.find(n).is_some() || p.insts.contains_key(n) || p.structs.contains_key(n) || p.block_named(n).is_some() || p.sts.iter().any(|x| x.name == *n) {
+            return err(l, &format!("« {} » existe déjà : choisissez un autre nom pour ce bloc de données", n));
+        }
+        match &d.of {
+            Some(t) => match p.decl_ty(t, l, None)? {
+                DTy::Fb(f) => p.alloc_inst(n, f, 0, l)?,
+                DTy::St(s) => {
+                    p.alloc_struct(n, s, 0, l)?;
+                }
+                DTy::K(_) => return err(l, &format!("un bloc de données ne peut pas être de type « {} » : donnez un FB, un type de données, ou déclarez ses champs entre VAR et END_VAR", t)),
+            },
+            None => {
+                let fields = p.st_fields(&d.fields)?;
+                p.sts.push(StDef { name: String::new(), fields });
+                p.alloc_struct(n, p.sts.len() - 1, 0, l)?;
+            }
+        }
+        for (path, v, sl) in &d.sets {
+            let i = match p.find(&format!("{}.{}", n, path)) {
+                Some(i) => i,
+                None => return err(*sl, &format!("« {} » n'a pas de champ « {} »", n, path)),
+            };
+            p.lit_for(DTy::K(p.vars[i].kind), *v, path, *sl)?;
+            p.inits.push((i, *v));
         }
     }
     for b in &p.blocks {
@@ -1662,6 +2188,11 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             };
             if p.insts.contains_key(&full) {
                 scope.insert(n.clone(), Tgt::I(full));
+            } else if p.structs.contains_key(&full) {
+                scope.insert(n.clone(), Tgt::S(full));
+            } else if let DTy::St(s) = ty {
+                p.alloc_struct(&full, *s, 0, line)?;
+                scope.insert(n.clone(), Tgt::S(full));
             } else if let Some(i) = p.find(&full) {
                 scope.insert(n.clone(), Tgt::V(i));
             } else if let DTy::K(k) = ty {
@@ -1678,6 +2209,8 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         p.scopes.pop();
         p.vars.truncate(mark);
         p.insts.retain(|k, _| !k.starts_with('?'));
+        p.structs.retain(|_, x| x.at < mark);
+        p.inits.retain(|x| x.0 < mark);
         p.n_stmts = ns;
         p.ncall[b] = 0;
     }
@@ -1691,7 +2224,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             p.next();
             continue;
         }
-        if let Some(&(_, end)) = globals.iter().find(|g| g.0 == p.pos) {
+        if let Some(&(_, end)) = skips.iter().find(|g| g.0 == p.pos) {
             p.pos = end;
             continue;
         }
@@ -1700,11 +2233,19 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
             if def.kind == BKind::Ob {
                 let mut scope = HashMap::new();
                 for (sec, n, ty) in &def.secs {
+                    let full = format!("{}#.{}", def.name, n);
+                    let l = p.toks[def.start].1;
                     if let DTy::K(k) = ty {
-                        let i = p.add_var(format!("{}#.{}", def.name, n), *k, p.toks[def.start].1)?;
+                        let i = p.add_var(full, *k, l)?;
                         scope.insert(n.clone(), Tgt::V(i));
                         if *sec == Sec::Temp {
                             ob_temps.push(i);
+                        }
+                    } else if let DTy::St(s) = ty {
+                        let x = p.alloc_struct(&full, *s, 0, l)?;
+                        scope.insert(n.clone(), Tgt::S(full));
+                        if *sec == Sec::Temp {
+                            ob_temps.extend(x.at..x.at + x.n);
                         }
                     }
                 }
@@ -1731,7 +2272,7 @@ pub fn compile(src: &str, io: &[(String, bool, bool)]) -> Result<Program, String
         stmts.push(p.stmt()?);
         lines.push((l0, p.last_line));
     }
-    Ok(Program { temps: ob_temps, clock: std::cell::Cell::new(0), vars: p.vars, stmts, lines, n_stmts: p.n_stmts, overlaps })
+    Ok(Program { temps: ob_temps, clock: std::cell::Cell::new(0), vars: p.vars, stmts, lines, n_stmts: p.n_stmts, overlaps, inits: p.inits })
 }
 
 /// Bits occupés par une adresse de mémento : (premier, dernier). Un bit pour %M2.1, seize pour un mot
@@ -1964,6 +2505,20 @@ fn run(stmts: &[Stmt], mem: &mut [Slot], vars: &[Var], dt_ms: i32, now: i32) -> 
 }
 
 impl Program {
+    /// Mémoire neuve : tout à 0 / FALSE, puis les valeurs de départ des blocs de données et des FB.
+    pub fn fresh(&self) -> Vec<Slot> {
+        let mut mem = vec![Slot::default(); self.vars.len()];
+        for (i, v) in &self.inits {
+            if let Some(m) = mem.get_mut(*i) {
+                match v {
+                    Lit::B(b) => m.b = *b,
+                    Lit::I(n) if self.vars[*i].kind == Kind::MemBool => m.b = *n != 0,
+                    Lit::I(n) => m.i = *n,
+                }
+            }
+        }
+        mem
+    }
     /// Exécute un cycle. En cas d'erreur (division par zéro...), le cycle s'arrête.
     pub fn scan(&self, mem: &mut [Slot], dt_ms: i32) -> Result<(), String> {
         if mem.len() != self.vars.len() {

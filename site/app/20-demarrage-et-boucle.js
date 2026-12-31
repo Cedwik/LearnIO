@@ -67,6 +67,7 @@
       if (m.t === 'bye') { detSeen = -1e9; return; }
       if (now - detSeen > 2500) return; // seulement d'une fenêtre détachée qui répond
       if (m.t === 'prog' && okStr(m.text, 64000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
+      else if (m.t === 'noms') { hmiNote(hmiPairsOk(m.p)); atHmiFollow(); } // noms changés dans l'atelier de l'autre fenêtre : l'écran opérateur suit
       else if (m.t === 'reset') { X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1); }
       else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
       else if (m.t === 'btn' && okInt(m.i, 0, 63) && (m.v === 0 || m.v === 1)) { if (mode === 'sim') X.set_button(m.i, m.v); }
@@ -154,6 +155,7 @@
       fast = now;
       if (!$('tab-lad').hidden) { if (!$('ladEdit').hidden) ladLive(st); else renderLadder(); }
       grafLive(); // aussi pour le pupitre, même onglet fermé
+      if (mode === 'sim') hmiLive(); // écran opérateur
       if (v3dOn) viewBtns(); // en 3D, la vue bouge sans passer par le site : « Recentrer » suit
       exoLive(); // même onglet fermé : la réussite d'un exercice s'annonce dans la ligne d'état
       if (!$('tab-wire').hidden) wireLive(st);

@@ -137,7 +137,9 @@ ok(not sm, T + "18. outils et fiche : aucune cible sous 44 px %s" % sm[:3])
 # ---------- D. Vue 3D ----------
 T = "D. vue 3D : "
 t.tap("#mSim"); t.trois_d()
-t.pg.wait_for_timeout(400)
+for _ in range(20):  # la vue 3D finit de se mettre en place (plus long quand la machine est chargée)
+    t.pg.wait_for_timeout(200)
+    if dis("vReset"): break
 ok(dis("vReset"), T + "1. en 3D, la vue à sa place de départ : « Recentrer » attend")
 h = ev("(()=>{const e=document.getElementById('scene3d'); e.scrollIntoView({block:'center'}); const b=e.getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]})()")
 t.glisser((h[0] - 50, h[1] + 40), (h[0] + 30, h[1] + 40)); t.pg.wait_for_timeout(700)

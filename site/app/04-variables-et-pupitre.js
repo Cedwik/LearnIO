@@ -96,13 +96,14 @@
 
   // ---------- Pupitre ----------
   let lamps = [], arus = [];
-  function pushButton(b, i) {
+  // Bouton à impulsion : à 1 tant qu'on le tient (pupitre et écran opérateur). put(1 ou 0) transmet au cœur.
+  function holdButton(b, put) {
     let t0 = 0, timer = 0, held = false;
-    const down = () => { if (held) return; held = true; clearTimeout(timer); t0 = performance.now(); X.set_button(i, 1); b.classList.add('down'); };
+    const down = () => { if (held || b.disabled) return; held = true; clearTimeout(timer); t0 = performance.now(); put(1); b.classList.add('down'); };
     const up = () => {
       if (!held) return; held = false;
       // Un appui très bref reste visible au moins 150 ms, pour que l'automate le voie.
-      timer = setTimeout(() => { X.set_button(i, 0); b.classList.remove('down'); }, Math.max(0, 150 - (performance.now() - t0)));
+      timer = setTimeout(() => { put(0); b.classList.remove('down'); }, Math.max(0, 150 - (performance.now() - t0)));
     };
     b.addEventListener('pointerdown', (e) => { try { b.setPointerCapture(e.pointerId); } catch (x) { /* sans capture */ } down(); });
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
@@ -185,7 +186,7 @@
       } else if (p.t === 'btn') {
         const box = mk('div', 'pb'), b = mk('button', 'push c-' + okColor(p.color));
         b.setAttribute('aria-label', 'Bouton ' + p.name);
-        pushButton(b, nb++);
+        const k = nb++; holdButton(b, (on) => X.set_button(k, on));
         box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
       } else if (p.t === 'lamp') {
         const box = mk('div', 'pb'), l = mk('div', 'lamp c-' + okColor(p.color));

@@ -21,7 +21,7 @@
     });
     return x.scene && x.scen.trim() && x.checks.length && x.solution.trim() && x.task ? x : null;
   }
-  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
+  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
   // Avancement du cours, gardé dans ce navigateur (revérifié à la lecture) : langage choisi, leçons réussies
   const cours = { lang: 'LAD', faites: [] };
   try {
@@ -153,12 +153,16 @@
     }
     send((n) => X.scen_set(0, n), lecon.scene); send((n) => X.scen_set(1, n), x.scen);
     let code = 2; const [, rep] = send((n) => { code = X.scen_run(n); return code; }, loadedSrc);
-    if (code === 2) { lecon.res = null; profVerdict('err', 'Je n\'ai pas pu essayer ce programme dans l\'usine de la leçon.', String(rep).slice(0, 300)); renderProf(); return; }
+    // Une vérification porte sur une variable que le programme n'a pas encore (un bloc de données à créer) : elle est manquée,
+    // avec son explication, au lieu de faire refuser tout l'essai
+    const lost = code === 2 ? /^Scénario, ligne (\d+) : /.exec(String(rep)) : null, miss = lost ? x.checks.find((c) => c.line === +lost[1]) : null;
+    if (code === 2 && !miss) { lecon.res = null; profVerdict('err', 'Je n\'ai pas pu essayer ce programme dans l\'usine de la leçon.', String(rep).slice(0, 300)); renderProf(); return; }
     const res = {};
-    String(rep).split('\n').forEach((l) => { const f = l.split('\t'), m = f.length >= 3 && /^ligne (\d+)$/.exec(f[1]); if (m) res[+m[1]] = { ok: f[0] === 'réussi', text: f[2] }; });
+    if (miss) res[miss.line] = { ok: false, text: String(rep).slice(lost[0].length, 300).split(' n\'est ni ')[0] + ' n\'existe pas dans votre programme' };
+    else String(rep).split('\n').forEach((l) => { const f = l.split('\t'), m = f.length >= 3 && /^ligne (\d+)$/.exec(f[1]); if (m) res[+m[1]] = { ok: f[0] === 'réussi', text: f[2] }; });
     lecon.res = res;
     const total = x.checks.length, nOk = x.checks.filter((c) => res[c.line] && res[c.line].ok).length;
-    const bad = x.checks.find((c) => !(res[c.line] && res[c.line].ok));
+    const bad = miss || x.checks.find((c) => !(res[c.line] && res[c.line].ok));
     const count = nOk + ' vérification' + (nOk > 1 ? 's' : '') + ' sur ' + total + ' réussie' + (nOk > 1 ? 's' : '') + '.';
     if (res[0] && !res[0].ok) profVerdict('err', 'L\'automate s\'est arrêté pendant mon essai.', res[0].text);
     else if (bad) {

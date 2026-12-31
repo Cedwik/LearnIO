@@ -60,14 +60,25 @@ fn lire(n: u32) -> Lecon {
 /// Libellé de la première vérification manquée (None : tout est réussi).
 fn premier_echec(l: &Lecon, prog: &str) -> Option<String> {
     let s = Scenario::parse(&l.essai).unwrap_or_else(|e| panic!("« {} » : essai illisible : {}", l.titre, e));
-    let r = s.run(&l.scene, prog).unwrap_or_else(|e| panic!("« {} » : programme ou scène refusés : {}\n{}", l.titre, e, prog));
+    let r = match s.run(&l.scene, prog) {
+        Ok(r) => r,
+        Err(e) => {
+            // une vérification porte sur une variable que le programme n'a pas (bloc de données à créer) : le prof la
+            // compte comme manquée et donne son explication (voir 26-prof.js)
+            let n = e.strip_prefix("Scénario, ligne ").and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<u32>().ok());
+            match n.and_then(|n| l.labels.iter().find(|(k, _)| *k == n)) {
+                Some((_, t)) => return Some(t.clone()),
+                None => panic!("« {} » : programme ou scène refusés : {}\n{}", l.titre, e, prog),
+            }
+        }
+    };
     for line in r.lines.iter().filter(|x| !x.ok) {
         return Some(l.labels.iter().find(|(k, _)| *k == line.line).map(|(_, t)| t.clone()).unwrap_or_else(|| format!("(ligne {} sans libellé : {})", line.line, line.text)));
     }
     None
 }
 
-const NB: u32 = 11;
+const NB: u32 = 16;
 
 #[test]
 fn chaque_lecon_est_complete() {

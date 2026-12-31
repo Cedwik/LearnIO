@@ -11,6 +11,12 @@
     return e;
   }
   const LCW = 104, LRH = 76, LWY = 40; // largeur d'un élément, hauteur d'une ligne, hauteur du fil dans la ligne
+  // Largeur d'un élément : une case, ou plus si son nom (DB_LIGNE.M.MARCHE) n'y tient pas ; une comparaison garde la place de ses valeurs
+  const atNw = (v, more) => Math.round(String(v || '').length * 7.3 + more);
+  const atLw = (e) => Math.max(LCW, e.k === 'not' ? 0 : e.k === 'cmp' ? atNw(String(e.a || '').length > String(e.b || '').length ? e.a : e.b, 58) : atNw(e.v, 16));
+  // Place ajoutée devant une sortie : nom de bobine large, ou longs paramètres à gauche d'une boîte
+  const atOutPad = (o) => (o.k !== 'box' ? Math.max(0, atNw(o.v, 16) - LCW) : Math.max(0, ...Object.keys(o.p || {}).map((n) => (atIsOutPin(o, n) ? 0 : Math.round(String(o.p[n] || '').length * 6.8) - 52))));
+  const atIsOutPin = (o, n) => (o.f === 'CALL' ? atCallParams(o).some((d) => d.n === n && d.s === 'OUT') : (AT_BOX[o.f] ? AT_BOX[o.f].outs : []).indexOf(n) >= 0);
   // { net } | { net, path } | { net, out } | { net, gate: { l, e } } : porte & du logigramme, faite des éléments 0 à e de la
   // liste de chemin l (gate.pin : porte qui reçoit aussi le courant d'avant un groupe, non modifiable directement)
   // | { net, at: { l, i } } : point d'insertion posé sur un fil, avant l'élément de rang i de la liste de chemin l
@@ -40,7 +46,7 @@
   // ---------- Taille et dessin LAD ----------
   function atLsize(list) {
     let w = 0, h = 1;
-    list.forEach((e) => { if (e.k === 'par') { const s2 = e.br.map(atLsize); w += Math.max(...s2.map((x) => x.w)); h = Math.max(h, s2.reduce((a, x) => a + x.h, 0)); } else { w += 1; } });
+    list.forEach((e) => { if (e.k === 'par') { const s2 = e.br.map(atLsize); w += Math.max(...s2.map((x) => x.w)); h = Math.max(h, s2.reduce((a, x) => a + x.h, 0)); } else { w += atLw(e) / LCW; } });
     return { w, h };
   }
   const AT_BOX_ROWS = (o) => (o.k !== 'box' ? 1 : o.f === 'CALL' ? Math.max(2, Math.ceil((atCallParams(o).length + 2) * 22 / LRH)) : 2);
@@ -86,7 +92,7 @@
           const bw = sizes[bi].w;
           atLdraw(g, b, cx, by, bw, me.concat([bi]), st, live, onPick);
           const bend = live && (atLflowEnd(st, me.concat([bi]), b, s0.pin));
-          if (bw < w) atSv('line', { x1: cx + bw * LCW, y1: by + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
+          if (bw < w - 0.005) atSv('line', { x1: cx + bw * LCW, y1: by + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
           if (bi > 0) atSv('line', { x1: cx + w * LCW, y1: y + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
           by += sizes[bi].h * LRH;
         });
@@ -95,17 +101,18 @@
         hd.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
         cx += w * LCW; return;
       }
+      const x0 = cx, ew = atLw(e); cx += (ew - LCW) / 2; // le symbole reste au milieu de sa case ; les fils vont d'un bord à l'autre
       const ge = atSv('g', { class: 'lad-el' + (sel ? ' sel' : '') + (live && s0.pout ? ' on' : ''), 'data-p': key }, g);
-      atSv('rect', { x: cx + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
+      atSv('rect', { x: x0 + 2, y: y + 2, width: ew - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
       const win = live && s0.pin, wout = live && s0.pout, wy = y + LWY;
-      atSv('line', { x1: cx, y1: wy, x2: cx + 36, y2: wy, class: 'w' + (win ? ' on' : '') }, ge);
-      atSv('line', { x1: cx + 68, y1: wy, x2: cx + LCW, y2: wy, class: 'w' + (wout ? ' on' : '') }, ge);
+      atSv('line', { x1: x0, y1: wy, x2: cx + 36, y2: wy, class: 'w' + (win ? ' on' : '') }, ge);
+      atSv('line', { x1: cx + 68, y1: wy, x2: x0 + ew, y2: wy, class: 'w' + (wout ? ' on' : '') }, ge);
       if (e.k === 'cmp') {
         atSv('rect', { x: cx + 30, y: wy - 16, width: 44, height: 32, rx: 3, class: 'sym' }, ge);
         atSv('text', { x: cx + 52, y: wy + 5, class: 'op mid' }, ge, e.op === '==' ? '=' : e.op);
         atSv('text', { x: cx + LCW / 2, y: y + 13, class: 'opnd mid' + (e.a ? '' : ' miss') }, ge, e.a || '<??.?>');
         atSv('text', { x: cx + LCW / 2, y: wy + 31, class: 'opnd mid' + (e.b ? '' : ' miss') }, ge, e.b || '<??.?>');
-        if (live) { const a = live.val(e.a), b = live.val(e.b); atSv('text', { x: cx + LCW - 4, y: y + 13, class: 'lv end' }, ge, a == null ? '' : String(a)); atSv('text', { x: cx + LCW - 4, y: wy + 31, class: 'lv end' }, ge, b == null ? '' : String(b)); }
+        if (live) { const a = live.val(e.a), b = live.val(e.b); atSv('text', { x: x0 + ew - 4, y: y + 13, class: 'lv end' }, ge, a == null ? '' : String(a)); atSv('text', { x: x0 + ew - 4, y: wy + 31, class: 'lv end' }, ge, b == null ? '' : String(b)); }
         atSv('line', { x1: cx + 36, y1: wy, x2: cx + 30, y2: wy, class: 'w' }, ge); atSv('line', { x1: cx + 74, y1: wy, x2: cx + 68, y2: wy, class: 'w' }, ge);
       } else {
         atSv('line', { x1: cx + 38, y1: wy - 14, x2: cx + 38, y2: wy + 14, class: 'sym' }, ge);
@@ -118,9 +125,9 @@
       }
       atTip(ge, e.k === 'cmp' ? [e.a, e.b] : [e.v]);
       ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
-      cx += LCW;
+      cx = x0 + ew;
     });
-    if (cx < x + W * LCW) atSv('line', { x1: cx, y1: y + LWY, x2: x + W * LCW, y2: y + LWY, class: 'w' + (live && atLflowEndList(st, path, list) ? ' on' : '') }, g);
+    if (cx < x + W * LCW - 0.5) atSv('line', { x1: cx, y1: y + LWY, x2: x + W * LCW, y2: y + LWY, class: 'w' + (live && atLflowEndList(st, path, list) ? ' on' : '') }, g);
     // Points d'insertion (au-dessus des éléments, mais à l'écart de leur symbole et de la poignée d'un groupe parallèle) :
     // au début de la liste, entre deux éléments, et au bout du réseau. Dans l'atelier seulement (pas dans l'onglet Ladder).
     if (atOpen && onPick && list.length) {
@@ -133,7 +140,7 @@
           const zx = e.k === 'par' ? bx - 36 : prevPar ? bx - 6 : bx - 22, zw = e.k === 'par' ? 28 : prevPar ? 28 : 44;
           atInsZone(g, zx, wy - 22, zw, 44, path, i, onPick); if (atInsIs(path, i)) atInsMark(g, zx + zw / 2, wy);
         }
-        bx += (e.k === 'par' ? Math.max(...e.br.map((b2) => atLsize(b2).w)) : 1) * LCW;
+        bx += e.k === 'par' ? Math.max(...e.br.map((b2) => atLsize(b2).w)) * LCW : atLw(e);
       });
       if (root) { const prevPar = list[list.length - 1].k === 'par', zx = prevPar ? bx - 6 : bx - 22, zw = prevPar ? 28 : 44; atInsZone(g, zx, wy - 22, zw, 44, path, list.length, onPick); if (atInsIs(path, list.length)) atInsMark(g, zx + zw / 2, wy); }
     }
@@ -146,9 +153,11 @@
   function atLout(g, o, x, y, rlo, live, onPick, k) {
     const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
+    const pad = atOutPad(o), xl = x; // xl : bord gauche, où le fil arrive
     if (o.k !== 'box') {
-      atSv('rect', { x: x + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
-      atSv('line', { x1: x, y1: wy, x2: x + 36, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
+      x += pad / 2;
+      atSv('rect', { x: xl + 2, y: y + 2, width: LCW + pad - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
+      atSv('line', { x1: xl, y1: wy, x2: x + 36, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
       atSv('path', { d: 'M' + (x + 44) + ' ' + (wy - 13) + ' Q' + (x + 34) + ' ' + wy + ' ' + (x + 44) + ' ' + (wy + 13), class: 'sym' }, ge);
       atSv('path', { d: 'M' + (x + 60) + ' ' + (wy - 13) + ' Q' + (x + 70) + ' ' + wy + ' ' + (x + 60) + ' ' + (wy + 13), class: 'sym' }, ge);
       const t = { coil: '', ncoil: '/', set: 'S', reset: 'R' }[o.k];
@@ -160,9 +169,9 @@
     }
     const spec = AT_BOX[o.f], ins = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s !== 'OUT').map((d) => d.n) : spec.ins;
     const outs = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s === 'OUT').map((d) => d.n) : (spec.q ? ['Q'] : []).concat(spec.outs);
-    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70, bw = 120;
+    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70 + pad, bw = 120;
     atBoxH = bh;
-    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
+    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60 + pad, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
     atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
     atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
     const title = o.f === 'CALL' ? (o.b || '???') : o.f === 'CALC' ? 'CALCULATE' : o.f;
@@ -344,7 +353,8 @@
       });
       if (!nt.o.length) atSv('text', { x: xs + 8, y: LWY + 5, class: 'hintsvg' }, g, '→ ajoutez une bobine ou une boîte');
       rows = Math.max(rows, Math.ceil(oy / LRH));
-      W = xs + 2 * LCW + 180; H = rows * LRH + 8;
+      const outW = (o) => (o.k === 'box' ? 206 + Math.max(0, ...[o.q].concat(Object.keys(o.p || {}).filter((n) => atIsOutPin(o, n)).map((n) => o.p[n])).map((v) => String(v || '').length * 6.8)) : LCW) + atOutPad(o);
+      W = Math.ceil(xs + Math.max(2 * LCW + 180, ...nt.o.map(outW)) + (nt.o.some(atOutPad) ? 12 : 0)); H = rows * LRH + 8;
     } else {
       const root = atFsize(atFnode(nt.s, [], null, { n: 0 }));
       let rlo = false;
@@ -363,7 +373,7 @@
           yb = py + atFout(g, o, xo, py, live, rlo, root.neg ? root : null, pick, j);
           const names = o.k === 'box' ? [o.q].concat(Object.keys(o.p).map((n2) => o.p[n2])) : [o.v];
           const len = Math.max(...names.map((v) => String(v || '').length));
-          right = Math.max(right, o.k === 'box' ? xo + 206 + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
+          right = Math.max(right, o.k === 'box' ? xo + 206 + atOutPad(o) + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
         });
         atSv('line', { x1: xr, y1: oy, x2: nt.o.length ? xo : xs, y2: oy, class: wc }, gw);
         if (atOpen && nt.s.length) { atInsZone(g, xr + 1, oy - 18, xs - xr + 4, 36, [], nt.s.length, pick); if (atInsIs([], nt.s.length)) atInsMark(g, xr + 12, oy); }
@@ -415,7 +425,7 @@
   ];
   // Nom libre : préfixe + numéro, absent des E/S, de la table des variables, des interfaces et des blocs
   function atFreeName(prefix) {
-    const used = new Set(IO.map((d) => d.name).concat(atProj.tags.map((d) => d.n), atProj.blocks.map((b) => b.name)));
+    const used = new Set(IO.map((d) => d.name).concat(atProj.tags.map((d) => d.n), atProj.blocks.map((b) => b.name), atProj.dbs.map((d) => d.name), atProj.types.map((d) => d.name)));
     atProj.blocks.forEach((b) => b.iface.forEach((d) => used.add(d.n)));
     for (let k = 1; k < 999; k++) { const n = prefix + k; if (!used.has(n)) return n; }
     return prefix + 'X';
@@ -682,19 +692,21 @@
     const tags = (ok) => atProj.tags.filter((d) => ok(d.t)).map((d) => d.n);
     const loc = (ok, write) => b.iface.filter((d) => ok(d.t) && !(write && d.s === 'IN')).map((d) => '#' + d.n);
     const insts = atProj.tags.concat(b.iface);
+    const paths = atPaths(atProj), data = (ok) => paths.filter((d) => ok(d[1])).map((d) => d[0]), locP = atLocalPaths(atProj, b), locD = (ok, write) => locP.filter((d) => ok(d[1]) && !(write && d[2].s === 'IN')).map((d) => '#' + d[0]);
+    const inDb = paths.filter((d) => AT_BASE.indexOf(d[1]) >= 4).map((d) => ({ n: d[0], t: d[1] })); // temporisations et compteurs rangés dans un DB
     if (kind === 'br') {
-      add('Entrées', io(true, false)); add('Variables', tags(isB)); add('Bloc', loc(isB, false)); add('Sorties', io(false, false));
-      add('Temporisations, compteurs', insts.filter((d) => AT_BASE.indexOf(d.t) >= 4).map((d) => d.n + '.Q'));
-    } else if (kind === 'bw') { add('Sorties', io(false, false)); add('Variables', tags(isB)); add('Bloc', loc(isB, true)); }
+      add('Entrées', io(true, false)); add('Variables', tags(isB)); add('Blocs de données', data(isB)); add('Bloc', loc(isB, false).concat(locD(isB, false))); add('Sorties', io(false, false));
+      add('Temporisations, compteurs', insts.concat(inDb).filter((d) => AT_BASE.indexOf(d.t) >= 4).map((d) => d.n + '.Q'));
+    } else if (kind === 'bw') { add('Sorties', io(false, false)); add('Variables', tags(isB)); add('Blocs de données', data(isB)); add('Bloc', loc(isB, true).concat(locD(isB, true))); }
     else if (kind === 'nr' || kind === 'count') {
       if (kind === 'count') add('Valeurs', ['1', '2', '3', '5', '10']);
-      add('Entrées', io(true, true)); add('Variables', tags(isN)); add('Bloc', loc(isN, false)); add('Sorties', io(false, true));
-      add('Temporisations, compteurs', insts.filter((d) => ['TON', 'TOF', 'TP'].indexOf(d.t) >= 0).map((d) => d.n + '.ET').concat(insts.filter((d) => d.t === 'CTU' || d.t === 'CTD').map((d) => d.n + '.CV')));
-    } else if (kind === 'nw') { add('Variables', tags(isN)); add('Bloc', loc(isN, true)); add('Sorties', io(false, true)); }
-    else if (kind === 'time') { add('Durées', ['T#500MS', 'T#1S', 'T#2S', 'T#5S', 'T#10S', 'T#30S', 'T#1M']); add('Variables', tags((t) => t === 'TIME')); }
+      add('Entrées', io(true, true)); add('Variables', tags(isN)); add('Blocs de données', data(isN)); add('Bloc', loc(isN, false).concat(locD(isN, false))); add('Sorties', io(false, true));
+      add('Temporisations, compteurs', insts.concat(inDb).filter((d) => ['TON', 'TOF', 'TP'].indexOf(d.t) >= 0).map((d) => d.n + '.ET').concat(insts.concat(inDb).filter((d) => d.t === 'CTU' || d.t === 'CTD').map((d) => d.n + '.CV')));
+    } else if (kind === 'nw') { add('Variables', tags(isN)); add('Blocs de données', data(isN)); add('Bloc', loc(isN, true).concat(locD(isN, true))); add('Sorties', io(false, true)); }
+    else if (kind === 'time') { add('Durées', ['T#500MS', 'T#1S', 'T#2S', 'T#5S', 'T#10S', 'T#30S', 'T#1M']); add('Variables', tags((t) => t === 'TIME').concat(data((t) => t === 'TIME'))); }
     else if (kind && kind.indexOf('inst:') === 0) {
       const t = kind.slice(5);
-      add('Instances ' + t, (b.kind === 'FB' ? b.iface.filter((d) => d.s === 'STAT' && d.t === t).map((d) => d.n) : []).concat(atProj.tags.filter((d) => d.t === t).map((d) => d.n)));
+      add('Instances ' + t, (b.kind === 'FB' ? b.iface.filter((d) => d.s === 'STAT' && d.t === t).map((d) => d.n) : []).concat(atProj.tags.filter((d) => d.t === t).map((d) => d.n), inDb.filter((d) => d.t === t).map((d) => d.n), atProj.dbs.filter((d) => d.of === t).map((d) => d.name)));
     }
     return G;
   }
@@ -737,7 +749,7 @@
     let inp;
     if (opts && opts.choices) { inp = mk('select'); opts.choices.forEach(([v, t]) => { const o2 = mk('option', null, t); o2.value = v; inp.appendChild(o2); }); inp.value = value; inp.addEventListener('change', () => on(inp.value)); }
     else {
-      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 60; inp.spellcheck = false; inp.autocapitalize = 'characters';
+      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 100; inp.spellcheck = false; inp.autocapitalize = 'characters';
       if (!(opts && opts.pick)) inp.setAttribute('list', 'atNames'); // les champs qui ont leur liste de choix n'ont pas besoin de celle du navigateur
       if (opts && opts.ph) inp.placeholder = opts.ph;
       const go = () => { if (atPickHold) return; const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; atPick = null; const c = opts && opts.expr ? atExpr(v) : atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };

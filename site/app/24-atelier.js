@@ -13,13 +13,14 @@
     const b = atProj && atProj.blocks[atCur];
     return {
       io: new Set(IO.map((d) => d.name)),
-      glob: new Set(IO.map((d) => d.name).concat(atProj ? atProj.tags.map((d) => d.n) : [])),
+      glob: new Set(IO.map((d) => d.name).concat(atProj ? atProj.tags.map((d) => d.n).concat(atProj.dbs.map((d) => d.name)) : [])),
+      data: atProj ? atPaths(atProj).map((d) => d[0]).concat(atLocalPaths(atProj, b).map((d) => d[0])) : [], // champs : DB_LIGNE.CONSIGNE, M.VITESSE
       loc: new Set(b ? b.iface.map((d) => d.n) : []),
       blk: new Set(atProj ? atProj.blocks.filter((x) => x.kind !== 'OB').map((x) => x.name) : []),
     };
   }
   function atFillNames() {
-    const n = atKnownNames(), all = [...n.loc].map((x) => '#' + x).concat([...n.glob]);
+    const n = atKnownNames(), all = [...n.loc].map((x) => '#' + x).concat([...n.glob], n.data);
     // Membres utiles : sorties des temporisations, compteurs et instances
     const insts = (atProj.tags.concat(atProj.blocks[atCur] ? atProj.blocks[atCur].iface : [])).filter((d) => AT_BASE.indexOf(d.t) >= 4 || atBlockKind(d.t) === 'FB');
     insts.forEach((d) => { if (['TON', 'TOF', 'TP'].indexOf(d.t) >= 0) all.push(d.n + '.Q', d.n + '.ET'); else if (d.t === 'CTU' || d.t === 'CTD') all.push(d.n + '.Q', d.n + '.CV'); else if (d.t === 'R_TRIG' || d.t === 'F_TRIG') all.push(d.n + '.Q'); else { const fb = atProj.blocks.find((x) => x.name === d.t); if (fb) fb.iface.filter((v) => v.s === 'OUT').forEach((v) => all.push(d.n + '.' + v.n)); } });
@@ -127,6 +128,7 @@
     const rest = String(msg).replace(/^Ligne \d+ : /, '');
     if (!w) return msg;
     if (w.tags) return 'Table des variables API : ' + rest;
+    if (w.data) { const d = atProj[w.data][w.i]; return (w.data === 'dbs' ? 'Bloc de données ' : 'Type ') + (d ? d.name : '') + ' : ' + rest; }
     const b = atProj.blocks[w.block]; if (!b) return msg;
     const nm = atBlockLabel(b, w.block);
     if (w.iface) return nm + ', interface : ' + rest;
@@ -135,6 +137,7 @@
   }
   function atGo(w) {
     if (w.tags) { atView = 'tags'; atRender(true); return; }
+    if (w.data) { atView = w.data; atData = w.i; atRender(true); return; }
     if (w.block == null || !atProj.blocks[w.block]) return;
     atView = 'block'; atCur = w.block; atSel = w.net != null ? { net: w.net } : null; atRender(true);
     const b = atProj.blocks[atCur];
@@ -185,7 +188,7 @@
     atErrPaint();
     if (atScl) atScl.paint(null);
     document.querySelectorAll('#atBody .net').forEach((c, k) => c.classList.toggle('bad', !!(atErr && atErr.where && atErr.where.block === atCur && atErr.where.net === k)));
-    document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && String(atErr.where.block) === t.dataset.b)));
+    document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && (atErr.where.data ? atErr.where.data + ':' + atErr.where.i === t.dataset.d : String(atErr.where.block) === t.dataset.b))));
     return ok;
   }
   function atCompile() {
@@ -236,6 +239,7 @@
     const keep = atProj.blocks[atCur] ? atProj.blocks[atCur].name : '';
     const p = atParse(out2, { trust: true }); atRenameNets(p, pairs);
     atProj = p; const k = p.blocks.findIndex((b) => b.name === (new Map(pairs).get(keep) || keep)); atCur = k >= 0 ? k : 0;
+    hmiNote(pairs);
     pairs.forEach(([a, b2]) => { if (comments[a]) { comments[b2] = comments[a]; delete comments[a]; } }); store.set(K_CMT, JSON.stringify(comments));
     atCommit(); atRender(true); return true;
   }
@@ -263,18 +267,21 @@
     T.appendChild(mk('div', 'at-th', 'Données'));
     const tg = mk('button', 'tb' + (atView === 'tags' ? ' cur' : ''), 'Variables API'); tg.prepend(mk('span', 'ico tag', '▦')); tg.addEventListener('click', () => { atView = 'tags'; atRender(true); }); T.appendChild(tg);
     const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('#tabs [data-tab=watch]'); if (tb) tb.click(); }); T.appendChild(fw2);
+    atDataTree(T);
     if (atErr) atCheck();
+    if ((atView === 'dbs' || atView === 'types') && !atProj[atView][atData]) atView = 'block'; // supprimé, ou annulé
     // Centre
     const H = $('atHead'), I = $('atIface'), P = $('atProps'), B = $('atBody'), R = $('atInstr');
     if (!full && atView === 'block' && b && b.lang !== 'SCL') { atBodyRender(b); atProps(b); return; }
     // Le rendu complet vide puis refait le centre : on reste où l'on était (même vue, même bloc), au lieu de remonter en haut
-    const ed = H.parentNode, same = atShown === atView + '|' + atCur, keepY = ed ? ed.scrollTop : 0;
-    atShown = atView + '|' + atCur;
+    const ed = H.parentNode, same = atShown === atView + '|' + atCur + '|' + atData, keepY = ed ? ed.scrollTop : 0;
+    atShown = atView + '|' + atCur + '|' + atData;
     try {
       H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
       P.hidden = true;
       if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
       if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
+      if (atView === 'dbs' || atView === 'types') { atDataRender(H, B); R.hidden = true; atCheck(); return; }
       if (!b) return;
       atHeadRender(H, b);
       atIfaceRender(I, b);
@@ -296,7 +303,7 @@
     const ll = mk('label', 'atf'); ll.appendChild(mk('span', 'sub', 'Langage')); ll.appendChild(lang); tools.appendChild(ll);
     if (!(b.kind === 'OB' && b.name === 'MAIN')) {
       const nm = mk('input', 'mono'); nm.value = b.name; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom du bloc');
-      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === b.name) return; if (!atOkName(v) || atProj.blocks.some((x) => x.name === v) || IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v)) { atInfo('« ' + v + ' » : nom de bloc invalide ou déjà pris.', 'err'); nm.value = b.name; return; } atRenameAll([[b.name, v]]); });
+      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === b.name) return; if (!atOkName(v) || atDataTaken(v)) { atInfo('« ' + v + ' » : nom de bloc invalide ou déjà pris.', 'err'); nm.value = b.name; return; } atRenameAll([[b.name, v]]); });
       const ln = mk('label', 'atf'); ln.appendChild(mk('span', 'sub', 'Nom')); ln.appendChild(nm); tools.appendChild(ln);
       const del = mk('button', 'danger', 'Supprimer le bloc');
       twoStep(del, 'Supprimer le bloc', 'Confirmer la suppression', () => { atSnap(); atProj.blocks.splice(k, 1); atCur = atProj.blocks.findIndex((x) => x.kind === 'OB'); atCommit(); atInfo('Bloc ' + b.name + ' supprimé (les appels restants sont signalés en erreur).', 'sub'); atRender(true); });
@@ -332,10 +339,7 @@
     if (b.lang === 'SCL') {
       if (!(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, '').trim()) { atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return; }
       // Conversion : une instruction devient un réseau ; refusée (sans rien changer) si une ligne n'a pas d'équivalent en schéma
-      const types = {};
-      IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
-      atProj.tags.forEach((d) => { types[d.n] = d.t; });
-      b.iface.forEach((d) => { types[d.n] = d.t; });
+      const types = atTypesFor(atProj, b);
       const r = atSclToNets(b.body, types, atProj, { lad: v === 'LAD' });
       if (r.bad) {
         if (sel) sel.value = b.lang;
@@ -365,6 +369,7 @@
     det.addEventListener('toggle', () => store.set('learnio.atelier.iface', det.open ? '1' : '0'));
     det.appendChild(mk('summary', null, 'Interface du bloc (' + b.iface.length + ' variable' + (b.iface.length > 1 ? 's' : '') + ')'));
     const tbl = mk('div', 'at-table');
+    if (b.kind === 'FB') { const cols = mk('div', 'at-row tag at-cols'); ['Nom', 'Type', 'Valeur de départ', 'Commentaire', ''].forEach((t) => cols.appendChild(mk('span', 'sub', t))); tbl.appendChild(cols); }
     const fbs = atProj.blocks.filter((x) => x.kind === 'FB' && x !== b).map((x) => x.name);
     allowed.forEach((s) => {
       const sec = AT_SECS.find((x) => x[0] === s);
@@ -386,13 +391,15 @@
           if (s !== 'TEMP' && s !== 'STAT') atInfo('Paramètre renommé : vérifiez les appels de ' + b.name + ' écrits en SCL.', 'sub');
         });
         const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
-        (s === 'STAT' ? AT_BASE.concat(fbs) : AT_SIMPLE).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+        (s === 'STAT' ? AT_BASE.concat(fbs) : AT_SIMPLE).concat(atProj.types.map((x) => x.name)).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
         if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
-        ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; atCommit(); atRender(true); });
+        ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; if (!atLit(d.t, d.v)) d.v = ''; atCommit(); atRender(true); });
         const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire');
         cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); atCommit(); });
         const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); b.iface.splice(b.iface.indexOf(d), 1); atCommit(); atRender(true); });
-        r.append(nm, ty, cm, x); tbl.appendChild(r);
+        // Entrées, sorties et variables statiques d'un FB : une valeur de départ, reprise dans chacune de ses instances
+        if ((b.kind === 'FB' && s !== 'INOUT' && s !== 'TEMP') || d.v) { r.classList.add('tag'); r.append(nm, ty, atStartEd(d), cm, x); } else r.append(nm, ty, cm, x);
+        tbl.appendChild(r);
       });
     });
     det.appendChild(tbl); I.appendChild(det);
@@ -536,7 +543,7 @@
       const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
       nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo(atBadName(v), 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
       const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
-      AT_BASE.concat(fbs).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+      AT_BASE.concat(fbs, atProj.types.map((x) => x.name)).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
       if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
       ty.value = d.t; ty.addEventListener('change', () => {
         atSnap(); const was = d.t; d.t = ty.value;
@@ -564,6 +571,8 @@
       cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); if (d.c) comments[d.n] = d.c; else delete comments[d.n]; store.set(K_CMT, JSON.stringify(comments)); atCommit(); });
       const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); atProj.tags.splice(j, 1); atCommit(); atRender(true); });
       r.classList.add('tag'); r.append(nm, ty, ad, cm, x); tbl.appendChild(r);
+      // Une variable de la table démarre à 0 : la valeur écrite dans le texte est refusée par l'automate, on propose de la retirer
+      if (d.v) { const rv = mk('button', 'mini', 'Retirer la valeur de départ ' + d.v + ' de ' + d.n); rv.addEventListener('click', () => { atSnap(); d.v = ''; atCommit(); atRender(true); atInfo('Pour une valeur de départ, rangez la donnée dans un bloc de données.', 'sub'); }); tbl.appendChild(rv); }
     });
     B.appendChild(tbl);
   }
@@ -580,7 +589,7 @@
     const go = mk('button', 'primary', 'Créer le bloc');
     go.addEventListener('click', () => {
       const v = nm.value.trim().toUpperCase();
-      if (!atOkName(v) || atProj.blocks.some((x) => x.name === v) || IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v)) { atInfo('« ' + (v || '?') + ' » : nom invalide ou déjà pris (lettres, chiffres et _, 24 caractères au plus).', 'err'); return; }
+      if (!atOkName(v) || atDataTaken(v)) { atInfo('« ' + (v || '?') + ' » : nom invalide ou déjà pris (lettres, chiffres et _, 24 caractères au plus).', 'err'); return; }
       atSnap();
       const blk = { kind, name: v, lang, iface: [], body: lang === 'SCL' ? '// ' + (kind === 'FC' ? 'Fonction' : 'Bloc fonctionnel') + ' ' + v + '\n' : '', nets: lang === 'SCL' ? [] : [atNewNet()], cmt: '' };
       const ob = atProj.blocks.findIndex((x) => x.kind === 'OB');
@@ -624,7 +633,7 @@
     };
     const isBool = (op) => { const k = key(op), x = k && V[k]; return !!(x && x.b); };
     const edge = (k) => { const n = b.kind === 'FB' ? (fbPrefix ? fbPrefix + '._F' + k : null) : ('_' + b.name).slice(0, 18) + '_F' + k; const x = n && V[n + '.Q']; return x ? x.v : null; };
-    const cond = (expr) => { const m = /^\s*(NOT\s+)?([#"]?[A-Z_][A-Z0-9_]*"?(?:\.[A-Z_][A-Z0-9_]*)?)\s*$/i.exec(expr); if (!m) return null; const v = val(m[2]); return v == null ? null : (m[1] ? !v : !!v); };
+    const cond = (expr) => { const m = /^\s*(NOT\s+)?([#"]?[A-Z_][A-Z0-9_]*"?(?:\.[A-Z_][A-Z0-9_]*)*)\s*$/i.exec(expr); if (!m) return null; const v = val(m[2]); return v == null ? null : (m[1] ? !v : !!v); };
     return { val, edge, isBool, cond };
   }
   let atMonT = 0, atMonHold = false;
@@ -636,11 +645,14 @@
       atSync(false); atRender(true); atInfo('Le programme a changé en dehors de l\'atelier : il a été relu.', 'sub');
     }
     if (exo && exo.ok && !exo.told) { exo.told = true; atInfo('Exercice réussi : tous les objectifs sont atteints.', 'ok'); }
+    atDataLive(); // valeurs actuelles du bloc de données ouvert
     if (!atMon) { atMonHold = false; atStatus(); return; }
     const b = atProj.blocks[atCur];
     // Le schéma affiché n'est pas celui que l'automate exécute (modifié et pas rechargé) : ses couleurs mentiraient
     if (!atSameCode()) {
-      if (!atMonHold) { atMonHold = true; atInfo('Visualisation en pause : ce bloc est modifié et pas encore chargé, l\'automate exécute toujours l\'ancien programme. « Charger » relance la visualisation.', 'sub'); atRender(true); }
+      if (!atMonHold) { atMonHold = true; atInfo('Visualisation en pause : ce bloc est modifié et pas encore chargé, l\'automate exécute toujours l\'ancien programme. « Charger » relance la visualisation.', 'sub');
+        // En SCL, seules les couleurs s'effacent : redessiner le bloc retirerait le champ sous les doigts, en pleine frappe
+        if (atView === 'block' && b && b.lang === 'SCL' && atScl) atScl.paint(null); else atRender(true); }
       atStatus(); return;
     }
     if (atMonHold) { atMonHold = false; atInfo('Visualisation reprise : le programme affiché est celui de l\'automate.', 'sub'); }

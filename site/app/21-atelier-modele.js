@@ -38,9 +38,9 @@
     text.split('\n').forEach((ln) => {
       const k = ln.indexOf('//'), cmt = k >= 0 ? atTxt(ln.slice(k + 2), 80) : '', code = (k >= 0 ? ln.slice(0, k) : ln).replace(/\(\*[\s\S]*?\*\)/g, ' ');
       code.split(';').forEach((part) => {
-        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)(?:\s+AT\s+(%[IQMiqm][Ww]?[0-9]{1,5}(?:\.[0-7])?))?\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/i.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
+        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)(?:\s+AT\s+(%[IQMiqm][Ww]?[0-9]{1,5}(?:\.[0-7])?))?\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*(?::=\s*([^:=;]{1,40}?)\s*)?$/i.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
         if (!m) return;
-        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[3].toUpperCase(), c: cmt, a: m[2] ? m[2].toUpperCase() : '' }));
+        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[3].toUpperCase(), c: cmt, a: m[2] ? m[2].toUpperCase() : '', v: m[4] ? m[4].toUpperCase() : '' }));
       });
     });
     return res;
@@ -50,11 +50,20 @@
   // opt.trust : ne pas comparer le texte de chaque schéma à ce que ce schéma produit (voir atDrift) ; pour un renommage,
   // où le texte vient d'être renommé et les réseaux pas encore.
   function atParse(text, opt) {
-    const W = atWords(text), proj = { head: '', tags: [], autoTags: [], blocks: [] };
+    const W = atWords(text), proj = { head: '', tags: [], autoTags: [], types: [], dbs: [], blocks: [] };
     const top = []; let cursor = 0, i = 0, ob = null;
     const pushTop = (a, b) => { if (b > a) top.push(text.slice(a, b)); };
     while (i < W.length) {
       const t = W[i];
+      if (atIsDef(W, i, text)) { // type de données ou bloc de données (voir 21-atelier-donnees.js)
+        const endW = t.w === 'TYPE' ? 'END_TYPE' : 'END_DATA_BLOCK';
+        let e = i + 2; while (e < W.length && W[e].w !== endW) e++;
+        if (e >= W.length) break;
+        pushTop(cursor, t.s);
+        const r = atDataParse(W, i, e, text); proj[r.kind].push(r.d);
+        cursor = W[e].e; if (text[cursor] === ';') cursor++;
+        i = e + 1; continue;
+      }
       if (t.w === 'VAR') {
         let j = i + 1; while (j < W.length && W[j].w !== 'END_VAR' && !AT_END[W[j].w]) j++;
         if (j >= W.length || W[j].w !== 'END_VAR') break;
@@ -79,7 +88,7 @@
         hw.forEach((h, k) => {
           const sec = AT_SECS.find((x) => x[1] === h.w); if (!sec) return;
           const endk = hw.slice(k + 1).find((x) => x.w === 'END_VAR'); if (!endk) return;
-          atDecls(head.slice(h.e, endk.s)).forEach((d) => { blk.iface.push({ s: sec[0], n: d.n, t: d.t, c: atAuto(d.c) ? '' : d.c, auto: atAuto(d.c) }); });
+          atDecls(head.slice(h.e, endk.s)).forEach((d) => { blk.iface.push({ s: sec[0], n: d.n, t: d.t, v: d.v, c: atAuto(d.c) ? '' : d.c, auto: atAuto(d.c) }); });
         });
         const autoI = blk.iface.filter((v) => v.auto);
         blk.iface = blk.iface.filter((v) => !v.auto);
@@ -98,7 +107,7 @@
     }
     if (i < W.length) {
       // Texte mal formé (bloc non terminé...) : on le garde tel quel comme corps de Main, le cœur dira où est l'erreur.
-      return { head: '', tags: [], autoTags: [], blocks: [{ kind: 'OB', name: 'MAIN', lang: 'SCL', iface: [], body: text.replace(/\s+$/, ''), nets: [], cmt: '', raw: true }] };
+      return { head: '', tags: [], autoTags: [], types: [], dbs: [], blocks: [{ kind: 'OB', name: 'MAIN', lang: 'SCL', iface: [], body: text.replace(/\s+$/, ''), nets: [], cmt: '', raw: true }] };
     }
     pushTop(cursor, text.length);
     // Début du texte fait seulement de commentaires : l'en-tête du programme
@@ -190,7 +199,7 @@
   }
   // Expression de calcul (boîte CALCULATE) : noms, nombres, + - * / MOD et parenthèses, sans commentaire
   const atExpr = (v) => { const u = atTxt(v, 160).toUpperCase(); return /^[A-Z0-9_#".%+\-*\/() ]{1,160}$/.test(u) && u.indexOf('//') < 0 && u.indexOf('(*') < 0 && u.indexOf('*)') < 0 ? u : ''; };
-  const atOpnd = (v) => { const u = atTxt(v, 60).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) || atDurMs(u) != null ? u : ''; };
+  const atOpnd = (v) => { const u = atTxt(v, 100).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) || atDurMs(u) != null ? u : ''; };
   const AT_CMP = ['==', '<>', '<', '<=', '>', '>='];
   const AT_BOX = {
     TON: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TON' }, TOF: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TOF' }, TP: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TP' },
@@ -342,7 +351,7 @@
   }
   function atBuildIn(proj) {
     const L = [], map = { tags: null, blocks: [] };
-    const decl = (d) => '  ' + d.n + (d.a ? ' AT ' + d.a : '') + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
+    const decl = (d) => '  ' + d.n + (d.a ? ' AT ' + d.a : '') + ' : ' + d.t + (d.v ? ' := ' + d.v : '') + ';' + (d.c ? ' // ' + d.c : '');
     // Mémoires de fronts des réseaux : statiques dans un FB, globales ailleurs (créées automatiquement)
     const autoG = [], bodies = new Map();
     proj.blocks.forEach((b) => {
@@ -355,6 +364,7 @@
       bodies.set(b, { nets, autoS, autoT: (ctx.rlo ? [{ n: '_RLO', t: 'BOOL' }] : []).concat(Array.from({ length: ctx.tmpMax || 0 }, (_, j) => ({ n: '_P' + (j + 1), t: 'BOOL' }))) });
     });
     if (proj.head) proj.head.split('\n').forEach((l) => L.push(l));
+    atDataBuild(proj, L, map);
     if (proj.tags.length || autoG.length) {
       if (L.length) L.push('');
       const l0 = L.length + 1; L.push('VAR');
@@ -398,6 +408,7 @@
   // Où est la ligne n du texte ? → { block (index dans proj.blocks), line (dans le corps), net } ou { tags: true }
   function atWhere(map, n) {
     if (map.tags && n >= map.tags.l0 && n <= map.tags.l1) return { tags: true };
+    const dt = (map.data || []).find((d) => n >= d.l0 && n <= d.l1); if (dt) return { data: dt.kind, i: dt.i, line: n - dt.l0 + 1 };
     for (const info of map.blocks) {
       if (n < info.l0 || n > info.l1) continue;
       const bi = atProj.blocks.findIndex((b) => b.name === info.name);
@@ -446,7 +457,7 @@
       if (/^%[IQM][0-9]/.test(x)) return 'BOOL';
       const u = x.replace(/[#"]/g, ''), parts = u.split('.');
       if (parts.length > 1) { const last = parts[parts.length - 1]; if (/^%X/.test(last) || last === 'Q') return 'BOOL'; if (last === 'ET' || last === 'CV') return 'INT'; }
-      return types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');
+      return types[u] || types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');
     };
     const neg = (list) => {
       // NOT d'une série → OU des négations ; NOT d'un OU → série des négations (De Morgan)
@@ -525,7 +536,7 @@
       const box = intBox(dst); need('o', ';'); return { out: box };
     }
     function callOut() {
-      const nm = opnd(), base = bare(nm), ty = types[base] || '';
+      const nm = opnd(), base = bare(nm), ty = types[nm.replace(/[#"]/g, '')] || types[base] || '';
       need('o', '(');
       const args = {};
       while (!is('o', ')')) {

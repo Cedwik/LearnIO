@@ -17,7 +17,9 @@
 //! à la fin : triées >= 5
 //! ```
 //! Conditions : `NOM op VALEUR` avec op parmi `= <> < > <= >=`, NOM une entrée, une sortie, une variable
-//! interne (BOOL, INT, `T1.Q`, `T1.ET`, `C1.CV`...) ou un compteur de l'usine (`triées`, `perdues`, `palettes`).
+//! interne (BOOL, INT, `T1.Q`, `T1.ET`, `C1.CV`, `DB_LIGNE.MODE`...) ou un compteur de l'usine (`triées`, `perdues`,
+//! `palettes`, et `alarmes` : combien sont dans la liste de l'écran). `appuie` agit aussi sur un bouton de l'écran
+//! opérateur (le nom de sa variable), et `à 5 s : acquitter` acquitte toutes les alarmes.
 
 use crate::world::{World, CYCLE_MS};
 
@@ -48,6 +50,8 @@ enum Act {
     Hold(String, i32),
     Force(String, i32),
     Release(String),
+    /// Acquitter toutes les alarmes de l'écran
+    Ack,
     Check(Vec<Cond>),
 }
 
@@ -268,6 +272,7 @@ impl Scenario {
                             last = last.max(t + d);
                             Act::Press(n, d)
                         }
+                        "acquitter" if a.len() == 1 => Act::Ack,
                         "vérifier" | "verifier" => Act::Check(conds(&a[1..], line)?),
                         "relâcher" | "relacher" => {
                             if a.len() != 2 {
@@ -284,7 +289,7 @@ impl Scenario {
                         }
                         _ => {
                             if a.len() < 3 || a[1] != "=" {
-                                return err(line, "action attendue : appuie, NOM = VALEUR, maintenir, forcer, relâcher ou vérifier");
+                                return err(line, "action attendue : appuie, NOM = VALEUR, maintenir, forcer, relâcher, acquitter ou vérifier");
                             }
                             let (n, v) = (name(a[0], line)?, value(a[2], line)?);
                             let d = if a.len() > 3 {
@@ -333,7 +338,7 @@ impl Scenario {
             };
             for c in cs {
                 if w.value_of(&c.name).is_none() {
-                    return err(*line, &format!("{} n'est ni un signal de la scène, ni une variable du programme, ni triées, perdues ou palettes", c.name));
+                    return err(*line, &format!("{} n'est ni un signal de la scène, ni une variable du programme, ni triées, perdues, palettes ou alarmes", c.name));
                 }
             }
         }
@@ -467,14 +472,22 @@ fn apply(w: &mut World, a: &Act, line: u32, t: i64, rel: &mut Vec<(i64, Act)>) -
     let bad = |m: String| if line > 0 { format!("ligne {} : {}", line, m) } else { m };
     match a {
         Act::Press(n, d) => {
-            let k = w.button_index(n).ok_or_else(|| bad(format!("{} n'est pas un bouton du pupitre", n)))?;
-            w.set_button(k, true);
+            if let Some(k) = w.button_index(n) {
+                w.set_button(k, true);
+            } else {
+                let k = w.hmi_button(n).ok_or_else(|| bad(format!("{} n'est pas un bouton du pupitre ou de l'écran", n)))?;
+                if !w.hmi_set(k, 1) {
+                    return Err(bad(format!("la variable {} de ce bouton n'existe pas dans le programme", n)));
+                }
+            }
             rel.push((t + d.max(&(CYCLE_MS as i64)), Act::Set(n.clone(), 0, -1)));
             Ok(())
         }
         Act::Set(n, v, d) => {
             if let Some(k) = w.button_index(n) {
                 w.set_button(k, *v != 0);
+            } else if let Some(k) = w.hmi_button(n) {
+                w.hmi_set(k, (*v != 0) as i32);
             } else if let Some(k) = w.pot_index(n) {
                 w.set_analog(k, *v);
             } else if let Some(i) = w.io_index(&n.to_ascii_uppercase()) {
@@ -518,6 +531,10 @@ fn apply(w: &mut World, a: &Act, line: u32, t: i64, rel: &mut Vec<(i64, Act)>) -
             } else {
                 w.release_var(n);
             }
+            Ok(())
+        }
+        Act::Ack => {
+            w.hmi_ack(None);
             Ok(())
         }
         Act::Check(_) => Ok(()),

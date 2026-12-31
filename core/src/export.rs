@@ -3,7 +3,7 @@
 //! Le texte produit n'est jamais exécuté ici : c'est un fichier à importer à la main.
 //! Le programme est d'abord compilé, donc seul un programme valide est exporté.
 
-use crate::plc::{compile, is_keyword, outline, Kind, MAX_SRC};
+use crate::plc::{compile, is_keyword, outline, Field, FieldTy, Kind, Lit, MAX_SRC};
 
 /// Adresses façon Siemens, dans l'ordre des entrées/sorties : bits `%I0.0`, `%Q0.0`,
 /// mots `%IW64`, `%QW64` et suivants. Même règle que l'affichage de la table des variables.
@@ -78,7 +78,7 @@ pub fn export_scl(src: &str, io: &[(String, bool, bool)]) -> Result<String, Stri
     let plan = outline(src)?;
     let named = names_for_addresses(src, io, &plan);
     let src = named.as_str();
-    if !plan.blocks.is_empty() {
+    if !plan.blocks.is_empty() || !plan.types.is_empty() || !plan.dbs.is_empty() {
         return export_blocks(src, io, &plan);
     }
     let mut out = String::with_capacity(src.len() * 2 + 2048);
@@ -276,6 +276,10 @@ pub fn rename_idents(src: &str, pairs: &[(String, String)]) -> Result<(String, u
         let mut count = 0usize;
         let mut i = 0usize;
         let mut last = ' ';
+        // Dans un type ou un bloc de données, les noms de champs ne sont pas des variables : seuls le nom du bloc (juste
+        // après TYPE ou DATA_BLOCK) et le nom d'un type (après « : ») se renomment. `zone` : mot de fin de la définition.
+        let mut zone: Option<&str> = None;
+        let mut head = false;
         while i < n {
             let ch = c[i];
             if ch == '/' && i + 1 < n && c[i + 1] == '/' {
@@ -320,7 +324,19 @@ pub fn rename_idents(src: &str, pairs: &[(String, String)]) -> Result<(String, u
                     last = '0';
                     continue;
                 }
-                let member = last == '.' || last == '%';
+                if zone.is_none() && last != '.' && is_data_def(&c, &up, i) {
+                    zone = Some(if up == "TYPE" { "END_TYPE" } else { "END_DATA_BLOCK" });
+                    head = true;
+                    out.extend(&c[s..i]);
+                    last = 'a';
+                    continue;
+                }
+                if zone == Some(up.as_str()) {
+                    zone = None;
+                }
+                let field = zone.is_some() && !head && last != ':';
+                head = false;
+                let member = last == '.' || last == '%' || field;
                 match pairs.iter().find(|(a, _)| *a == up) {
                     Some((_, b)) if !member => {
                         out.push_str(b);
@@ -349,7 +365,41 @@ pub fn rename_idents(src: &str, pairs: &[(String, String)]) -> Result<(String, u
     unreachable!()
 }
 
-/// Type Learn I/O → type TIA, pour une déclaration.
+/// Valeur de départ à la façon TIA, d'après le type écrit.
+fn tia_lit(ty: &str, v: Lit) -> String {
+    match v {
+        Lit::B(b) => if b { "TRUE" } else { "FALSE" }.to_string(),
+        Lit::I(n) if ty == "BOOL" => if n != 0 { "TRUE" } else { "FALSE" }.to_string(),
+        Lit::I(n) if ty == "TIME" => format!("T#{}ms", n),
+        Lit::I(n) => n.to_string(),
+    }
+}
+
+/// Champs d'un type de données ou d'un bloc de données, avec leurs valeurs de départ.
+fn tia_fields(out: &mut String, fields: &[Field], names: &[String], pad: usize) {
+    for f in fields {
+        let sp = " ".repeat(pad);
+        match &f.ty {
+            FieldTy::Struct(inner) => {
+                out.push_str(&format!("{}{} : Struct\n", sp, f.name));
+                tia_fields(out, inner, names, pad + 3);
+                out.push_str(&format!("{}END_STRUCT;\n", sp));
+            }
+            FieldTy::Name(t) => out.push_str(&format!("{}{}\n", sp, tia_decl_init(&f.name, t, names, f.init))),
+        }
+    }
+}
+
+/// Déclaration avec sa valeur de départ éventuelle.
+fn tia_decl_init(name: &str, ty: &str, blocks: &[String], init: Option<Lit>) -> String {
+    let d = tia_decl(name, ty, blocks);
+    match init {
+        Some(v) => format!("{} := {};", d.trim_end_matches(';'), tia_lit(ty, v)),
+        None => d,
+    }
+}
+
+/// Type Learn I/O → type TIA, pour une déclaration. `blocks` : noms des FB et des types de données.
 fn tia_decl(name: &str, ty: &str, blocks: &[String]) -> String {
     let lib = |t: &str| format!("{} {{InstructionName := '{}'; LibVersion := '1.0'}} : {};", name, t, t);
     match ty {
@@ -451,12 +501,56 @@ fn copy_code(c: &[char], i0: usize, i1: usize, map: &dyn Fn(&str) -> String) -> 
     out
 }
 
+/// Vrai si le mot `wd`, qui finit à la position `e`, ouvre un type ou un bloc de données : il est suivi d'un nom.
+/// (« TYPE » reste permis comme nom de variable : même règle que l'analyse du programme.)
+fn is_data_def(c: &[char], wd: &str, e: usize) -> bool {
+    if wd != "TYPE" && wd != "DATA_BLOCK" {
+        return false;
+    }
+    let mut k = e;
+    while k < c.len() && c[k].is_whitespace() {
+        k += 1;
+    }
+    if k < c.len() && c[k] == '"' {
+        return true;
+    }
+    let s = k;
+    while k < c.len() && (c[k].is_ascii_alphanumeric() || c[k] == '_') {
+        k += 1;
+    }
+    k > s && !c[s].is_ascii_digit() && !is_keyword(&c[s..k].iter().collect::<String>().to_ascii_uppercase())
+}
+
+/// Un bloc de données, prêt pour TIA.
+fn write_db(out: &mut String, d: &crate::plc::DbDef, names: &[String]) {
+    out.push_str(&format!("DATA_BLOCK \"{}\"\n{{ S7_Optimized_Access := 'TRUE' }}\nVERSION : 0.1\nNON_RETAIN\n", d.name));
+    match &d.of {
+        Some(t) => out.push_str(&format!("\"{}\"\n", t)),
+        None => {
+            out.push_str("   VAR\n");
+            tia_fields(out, &d.fields, names, 6);
+            out.push_str("   END_VAR\n");
+        }
+    }
+    out.push_str("BEGIN\n");
+    for (path, v, _) in &d.sets {
+        // Le type du champ n'est pas relu ici : TIA accepte un nombre de millisecondes sans unité seulement pour un entier,
+        // la durée est donc écrite avec la sienne quand le champ est déclaré TIME dans ce bloc.
+        let time = d.fields.iter().any(|f| f.name == *path && matches!(&f.ty, FieldTy::Name(t) if t == "TIME"));
+        out.push_str(&format!("   {} := {};\n", path, tia_lit(if time { "TIME" } else { "" }, *v)));
+    }
+    out.push_str("END_DATA_BLOCK\n\n");
+}
+
 /// Export d'un programme en blocs : chaque FC et FB devient un bloc TIA, les mémentos vont dans un DB global
 /// « LearnIO_Donnees », chaque instance globale de FB dans son DB d'instance, et le programme cyclique dans l'OB « Main ».
 fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outline) -> Result<String, String> {
     let c: Vec<char> = src.chars().collect();
     let n = c.len();
-    let bnames: Vec<String> = plan.blocks.iter().map(|b| b.0.clone()).collect();
+    let mut bnames: Vec<String> = plan.blocks.iter().map(|b| b.0.clone()).collect();
+    bnames.extend(plan.types.iter().map(|t| t.0.clone()));
+    bnames.extend(plan.dbs.iter().map(|d| d.name.clone()));
+    let bnames = bnames;
     let fbs: Vec<&String> = plan.blocks.iter().filter(|b| b.1 == "FB").map(|b| &b.0).collect();
     let insts: Vec<&(String, String)> = plan.globals.iter().filter(|g| fbs.contains(&&g.1)).collect();
     let mems: Vec<&(String, String)> = plan.globals.iter().filter(|g| !fbs.contains(&&g.1)).collect();
@@ -486,6 +580,17 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
     out.push_str("//    sur 16 bits) : pour une mise à l'échelle comme A * 16384 / 27648, convertissez d'abord avec INT_TO_DINT(...) ;\n");
     out.push_str("//  - le temps écoulé d'une temporisation (.ET) est de type Time dans TIA, pas un nombre de millisecondes ;\n");
     out.push_str("//  - le programme cyclique est mis dans l'OB \"Main\" (OB1).\n\n");
+
+    // Types de données, puis blocs de données globaux : ce qui suit s'en sert
+    for (name, fields) in &plan.types {
+        out.push_str(&format!("TYPE \"{}\"\nVERSION : 0.1\n   STRUCT\n", name));
+        tia_fields(&mut out, fields, &bnames, 6);
+        out.push_str("   END_STRUCT;\n\nEND_TYPE\n\n");
+    }
+    let is_inst = |d: &crate::plc::DbDef| d.of.as_ref().map_or(false, |t| fbs.contains(&t));
+    for d in plan.dbs.iter().filter(|d| !is_inst(d)) {
+        write_db(&mut out, d, &bnames);
+    }
 
     // Repérage des zones du texte : blocs (en-tête, corps), VAR globales, instructions hors blocs.
     let mut zones: Vec<(usize, usize, Option<usize>)> = Vec::new(); // (début, fin) d'un corps, bloc
@@ -519,12 +624,15 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
         }
         if (ch.is_ascii_alphabetic() || ch == '_') && (i == 0 || !(c[i - 1].is_ascii_alphanumeric() || c[i - 1] == '_' || c[i - 1] == '#')) {
             let (wd, e) = word_at(i);
-            if wd == "VAR" || wd == "FUNCTION" || wd == "FUNCTION_BLOCK" || wd == "ORGANIZATION_BLOCK" {
+            let data = is_data_def(&c, &wd, e);
+            if data || wd == "VAR" || wd == "FUNCTION" || wd == "FUNCTION_BLOCK" || wd == "ORGANIZATION_BLOCK" {
                 if top_start < i {
                     tops.push((top_start, i));
                 }
                 let end_kw = match wd.as_str() {
                     "VAR" => "END_VAR",
+                    "TYPE" => "END_TYPE",
+                    "DATA_BLOCK" => "END_DATA_BLOCK",
                     "FUNCTION" => "END_FUNCTION",
                     "FUNCTION_BLOCK" => "END_FUNCTION_BLOCK",
                     _ => "END_ORGANIZATION_BLOCK",
@@ -556,7 +664,7 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
                             body0 = Some(e2);
                         }
                         if w2 == end_kw {
-                            if wd != "VAR" {
+                            if wd != "VAR" && !data {
                                 zones.push((body0.unwrap_or(e2), k, Some(bi)));
                                 bi += 1;
                             }
@@ -641,13 +749,13 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
         let (head, foot) = if *kind == "FC" { (format!("FUNCTION \"{}\" : Void", name), "END_FUNCTION") } else { (format!("FUNCTION_BLOCK \"{}\"", name), "END_FUNCTION_BLOCK") };
         out.push_str(&format!("{}\n{{ S7_Optimized_Access := 'TRUE' }}\nVERSION : 0.1\n", head));
         for sec in ["VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR", "VAR_TEMP"] {
-            let list: Vec<&(&str, String, String)> = vars.iter().filter(|v| v.0 == sec).collect();
+            let list: Vec<_> = vars.iter().filter(|v| v.0 == sec).collect();
             if list.is_empty() {
                 continue;
             }
             out.push_str(&format!("   {}\n", sec));
             for v in list {
-                out.push_str(&format!("      {}\n", tia_decl(&v.1, &v.2, &bnames)));
+                out.push_str(&format!("      {}\n", tia_decl_init(&v.1, &v.2, &bnames, v.3)));
             }
             out.push_str("   END_VAR\n");
         }
@@ -665,6 +773,9 @@ fn export_blocks(src: &str, io: &[(String, bool, bool)], plan: &crate::plc::Outl
     }
     for g in &insts {
         out.push_str(&format!("DATA_BLOCK \"{}\"\n{{ S7_Optimized_Access := 'TRUE' }}\nVERSION : 0.1\nNON_RETAIN\n\"{}\"\nBEGIN\nEND_DATA_BLOCK\n\n", g.0, g.1));
+    }
+    for d in plan.dbs.iter().filter(|d| is_inst(d)) {
+        write_db(&mut out, d, &bnames);
     }
     out.push_str("ORGANIZATION_BLOCK \"Main\"\n{ S7_Optimized_Access := 'TRUE' }\nVERSION : 0.1\n");
     if !ob_temps.is_empty() {

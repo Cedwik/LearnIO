@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.36.0', BUILD = '27/12/2026 15:13'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.37.0', BUILD = '31/12/2026 02:10'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -25,6 +25,7 @@
     ['citerne', 'Citernes : remplissage, vidange, pompe et régulation de niveau', 'citerne', 'citerne'],
     ['machines', 'Machines : balance, lecteur de code, table tournante, ascenseur, palettiseur', 'machines', 'machines'],
     ['securite', 'Sécurité et étages : arrêt d\'urgence, colonne lumineuse, virages, ascenseur à 3 étages', 'securite', 'securite'],
+    ['modes', 'Modes de marche : auto, manuel, pas à pas, alarmes et écran opérateur', 'modes', 'modes'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -123,6 +124,7 @@
     const sc = n < 2 ? (kept ? kept.scene : '') : (prev.scene || String(store.get(K_SCENE) || '').slice(0, 16000));
     const rec = JSON.stringify({ n, t: now, prog, scene: sc, vu: 0 });
     store.set(K_PROG, '');
+    store.set('learnio.atelier.brouillon.v1', ''); // le brouillon de l'atelier est dans prog : il ne doit pas revenir tout seul
     if (n >= 2) store.set(K_SCENE, '');
     store.set(K_FALL, rec);
     // Sans stockage, rien ne dit au retour que le cœur est tombé : on ne relance pas (ce serait sans fin).

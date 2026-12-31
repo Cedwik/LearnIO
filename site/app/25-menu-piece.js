@@ -151,7 +151,7 @@
   // Noms de variables d'un opérande ou d'une expression (pas les valeurs : 5, TRUE, T#2S)
   function atOpNames(v) {
     const out = [];
-    String(v || '').toUpperCase().replace(/(^|[^A-Z0-9_"#])(?:(?:T|TIME)#[0-9][0-9A-Z._]*|(?:16|2)#[0-9A-F_]+)/g, '$1 ').replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)?/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
+    String(v || '').toUpperCase().replace(/(^|[^A-Z0-9_"#])(?:(?:T|TIME)#[0-9][0-9A-Z._]*|(?:16|2)#[0-9A-F_]+)/g, '$1 ').replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)*/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
     return out;
   }
   function atCtxMenu(x, y, title, ops, b, extra) {
@@ -163,6 +163,7 @@
     const x0 = mk('button', 'mini', '✕'); x0.setAttribute('aria-label', 'Fermer'); x0.addEventListener('click', pmClose); head.appendChild(x0);
     m.appendChild(head);
     const tbl = mk('div', 'pm-sig');
+    const paths = ops.some((o) => o.indexOf('.') > 0) ? atPaths(atProj) : []; // champs de blocs de données et de structures
     if (ops.length) m.appendChild(mk('p', 'sub pm-w', 'Valeurs en direct (automate en marche)'));
     ops.forEach((op, j) => {
       const u = op.replace(/[#"]/g, ''), base = u.split('.')[0], io = IO.findIndex((d) => d.name === (A.byAddr[op] || base));
@@ -170,7 +171,7 @@
       const r = mk('div', 'pm-row' + (j % 2 ? ' alt' : ''));
       r.appendChild(mk('span', 'mono', op));
       const info = io >= 0 ? (IO[io].input ? 'entrée ' : 'sortie ') + (A.byName[IO[io].name] || '') + (KIND_TXT[IO[io].kind] ? ' · ' + KIND_TXT[IO[io].kind] : '')
-        : loc ? 'variable du bloc (' + loc.s + ', ' + loc.t + ')' : tag ? 'variable API ' + tag.t + (tag.a ? ' ' + tag.a : '') + (tag.c ? ' · ' + tag.c : '') : A.byAddr[op] ? A.byAddr[op] : 'variable';
+        : paths.some((q) => q[0] === u) ? ((q) => (atProj.dbs.some((d) => d.name === base) ? 'bloc de données ' : 'champ de structure ') + q[1] + (q[2].c ? ' · ' + q[2].c : ''))(paths.find((q) => q[0] === u)) : loc ? 'variable du bloc (' + loc.s + ', ' + loc.t + ')' : tag ? 'variable API ' + tag.t + (tag.a ? ' ' + tag.a : '') + (tag.c ? ' · ' + tag.c : '') : A.byAddr[op] ? A.byAddr[op] : 'variable';
       r.appendChild(mk('span', 'sub', info));
       const v = mk('span', 'mono ' + (io >= 0 ? 'pm-v' : 'pm-x'));
       if (io >= 0) v.dataset.k = String(io); else v.dataset.op = op;
@@ -184,7 +185,7 @@
     const act = (t, fn) => { const bt = mk('button', null, t); bt.addEventListener('click', fn); acts.appendChild(bt); return bt; };
     extra.forEach(([t, fn, confirm]) => { const bt = act(t, confirm ? () => {} : () => { pmClose(); fn(); }); if (confirm) twoStep(bt, t, confirm, () => { pmClose(); fn(); }); });
     if (ops.length) {
-      act('⌕ Références croisées', () => { pmClose(); atShowRefs(ops.map((o) => o.replace(/[#"]/g, '').split('.')[0])); });
+      act('⌕ Références croisées', () => { pmClose(); atShowRefs(ops.map((o) => { const u = o.replace(/[#"]/g, ''); return paths.some((q) => q[0] === u) ? u : u.split('.')[0]; })); });
       act('⧉ Copier le nom', () => { pmClose(); try { navigator.clipboard.writeText(ops[0]).catch(() => {}); } catch (e) { /* presse-papiers refusé */ } atInfo('« ' + ops[0] + ' » copié.', 'sub'); });
     }
     m.appendChild(acts);

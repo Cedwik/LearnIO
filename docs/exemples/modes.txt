@@ -1,0 +1,93 @@
+// Un poste complet, comme en atelier : modes arrêt, manuel, pas à pas et auto, retour en position initiale,
+// alarmes que l'on acquitte à l'écran puis que l'on réarme au pupitre, taille du lot réglée à l'écran.
+//
+// Départ : le mode est sur Auto, la machine en position initiale : BP_MARCHE lance le lot.
+// Après un arrêt en plein cycle : BP_INIT ramène en position initiale, puis BP_MARCHE.
+// Après un défaut : supprimez la cause, BP_REARM, BP_INIT, BP_MARCHE.
+
+TYPE T_LOT
+STRUCT
+  VOULU : INT := 5; // réglé à l'écran
+  FAIT : INT; // caisses poussées
+END_STRUCT;
+END_TYPE
+
+DATA_BLOCK DB_CMD
+VAR
+  MODE : INT := 3; // 0 arrêt, 1 manuel, 2 pas à pas, 3 auto
+  AVANCE : BOOL; // manuel : convoyeur
+  POUSSE : BOOL; // manuel : vérin
+  PAS : BOOL; // pas à pas : étape suivante
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK DB_POSTE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL; // cycle en route
+  INITIAL : BOOL; // vérin rentré, poste vide, étape 0
+  LOT : T_LOT;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK DB_ALARMES
+VAR
+  URGENCE : BOOL;
+  VERIN : BOOL;
+  ATTENTE : BOOL; // simple avertissement
+  DEFAUT : BOOL; // au moins un défaut
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+  T_VIDE : TON;
+  T_VERIN : TON;
+  T_ATTENTE : TON;
+END_VAR
+
+// ---- Alarmes : une cause met à 1, seul BP_REARM remet à 0
+T_VERIN(IN := V1 AND NOT V1_SORTI, PT := T#4S);
+T_ATTENTE(IN := M1 AND DB_POSTE.ETAPE = 1, PT := T#10S);
+IF BP_REARM AND ARU THEN DB_ALARMES.URGENCE := FALSE; END_IF;
+IF BP_REARM AND ARU THEN DB_ALARMES.VERIN := FALSE; END_IF;
+IF NOT ARU THEN DB_ALARMES.URGENCE := TRUE; END_IF;
+IF T_VERIN.Q THEN DB_ALARMES.VERIN := TRUE; END_IF;
+DB_ALARMES.ATTENTE := T_ATTENTE.Q;
+DB_ALARMES.DEFAUT := DB_ALARMES.URGENCE OR DB_ALARMES.VERIN;
+
+// ---- Marche : en auto et en pas à pas, depuis la position initiale, sans défaut
+DB_POSTE.INITIAL := DB_POSTE.ETAPE = 0 AND V1_RENTRE AND NOT S2;
+IF BP_MARCHE AND DB_POSTE.LOT.FAIT >= DB_POSTE.LOT.VOULU THEN DB_POSTE.LOT.FAIT := 0; END_IF;
+IF BP_MARCHE AND DB_CMD.MODE >= 2 AND DB_POSTE.INITIAL THEN DB_POSTE.MARCHE := TRUE; END_IF;
+IF DB_POSTE.ETAPE = 0 AND DB_POSTE.LOT.FAIT >= DB_POSTE.LOT.VOULU THEN DB_POSTE.MARCHE := FALSE; END_IF;
+IF BP_ARRET OR DB_CMD.MODE < 2 OR DB_ALARMES.DEFAUT THEN DB_POSTE.MARCHE := FALSE; END_IF;
+
+// ---- Étapes : en pas à pas, chaque passage demande aussi un appui
+F_PAS(CLK := DB_CMD.PAS);
+FEU := DB_CMD.MODE = 3 OR F_PAS.Q;
+E := DB_POSTE.ETAPE;
+IF E = 0 AND DB_POSTE.MARCHE AND FEU THEN DB_POSTE.ETAPE := 1; END_IF;
+IF E = 1 AND DB_POSTE.MARCHE AND S2 AND FEU THEN DB_POSTE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_POSTE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_POSTE.LOT.FAIT := DB_POSTE.LOT.FAIT + 1; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_POSTE.ETAPE := 0; END_IF;
+
+// ---- Retour en position initiale : le vérin rentre, puis le convoyeur vide le poste
+IF BP_INIT AND NOT DB_POSTE.MARCHE THEN DB_POSTE.ETAPE := 10; END_IF;
+T_VIDE(IN := E = 10 AND V1_RENTRE AND NOT S2, PT := T#1S);
+IF E = 10 AND T_VIDE.Q THEN DB_POSTE.ETAPE := 0; END_IF;
+
+// ---- Sorties : une seule écriture par sortie, l'auto et le manuel réunis
+M1 := NOT DB_ALARMES.DEFAUT AND V1_RENTRE AND
+  (DB_POSTE.ETAPE = 1 AND DB_POSTE.MARCHE AND NOT S2 OR DB_POSTE.ETAPE = 10 OR DB_CMD.MODE = 1 AND DB_CMD.AVANCE);
+V1 := NOT DB_ALARMES.DEFAUT AND (DB_POSTE.ETAPE = 2 AND DB_POSTE.MARCHE OR DB_CMD.MODE = 1 AND DB_CMD.POUSSE);
+H_INIT := DB_POSTE.INITIAL;
+COL_V := DB_POSTE.MARCHE;
+COL_O := DB_CMD.MODE = 1 OR DB_POSTE.ETAPE = 10 OR DB_ALARMES.ATTENTE;
+COL_R := DB_ALARMES.DEFAUT;

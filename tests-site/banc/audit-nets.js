@@ -148,7 +148,7 @@
         const cx = num(hit, 'x') - 2, y = num(hit, 'y') - 2, wy = y + 40;
         const texts = [...k.querySelectorAll('text')], rs = k.querySelector('rect.sym');
         const opT = texts.find((t) => has(t, 'op')), opn = texts.filter((t) => has(t, 'opnd')).sort((a, b) => num(a, 'y') - num(b, 'y'));
-        const e = { cx, L: [cx, wy], R: [cx + 104, wy], on: has(k, 'on') };
+        const e = { cx, L: [cx, wy], R: [cx + num(hit, 'width') + 4, wy], on: has(k, 'on') };
         if (rs) { e.kind = 'cmp'; e.op = opT ? (opT.textContent === '=' ? '==' : opT.textContent) : '?'; e.a = opn[0] ? opn[0].textContent : ''; e.b = opn[1] ? opn[1].textContent : ''; }
         else {
           const t = opT ? opT.textContent : '';

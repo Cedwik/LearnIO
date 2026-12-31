@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.36.0', BUILD = '27/12/2026 15:13'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.37.0', BUILD = '31/12/2026 02:10'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -25,6 +25,7 @@
     ['citerne', 'Citernes : remplissage, vidange, pompe et régulation de niveau', 'citerne', 'citerne'],
     ['machines', 'Machines : balance, lecteur de code, table tournante, ascenseur, palettiseur', 'machines', 'machines'],
     ['securite', 'Sécurité et étages : arrêt d\'urgence, colonne lumineuse, virages, ascenseur à 3 étages', 'securite', 'securite'],
+    ['modes', 'Modes de marche : auto, manuel, pas à pas, alarmes et écran opérateur', 'modes', 'modes'],
     ['vide', 'Usine vide (à construire)', 'vide', 'vide'],
   ];
 
@@ -123,6 +124,7 @@
     const sc = n < 2 ? (kept ? kept.scene : '') : (prev.scene || String(store.get(K_SCENE) || '').slice(0, 16000));
     const rec = JSON.stringify({ n, t: now, prog, scene: sc, vu: 0 });
     store.set(K_PROG, '');
+    store.set('learnio.atelier.brouillon.v1', ''); // le brouillon de l'atelier est dans prog : il ne doit pas revenir tout seul
     if (n >= 2) store.set(K_SCENE, '');
     store.set(K_FALL, rec);
     // Sans stockage, rien ne dit au retour que le cœur est tombé : on ne relance pas (ce serait sans fin).
@@ -299,10 +301,10 @@
     try { const r = await fetch(path + Q); if (r.ok) files[path] = (await r.text()).slice(0, 16000); } catch (e) { /* indisponible */ }
   }
   await Promise.all([].concat(
-    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
-    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
+    ['tri', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'modes', 'vide'].map((n) => grab('modeles/' + n + '.scene.txt')),
+    ['tri', 'simple', 'compteur', 'metal', 'variateur', 'hauteur', 'citerne', 'machines', 'securite', 'modes', 'vide'].map((n) => grab('exemples/' + n + '.txt')),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => grab('exercices/' + n + '.txt')),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => grab('lecons/' + n + '.txt'))));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => grab('lecons/' + n + '.txt'))));
   const sceneFile = (n) => files['modeles/' + n + '.scene.txt'] || 'learnio-scene 1\ngrid 12 8\n';
   const progFile = (n) => files['exemples/' + n + '.txt'] || '// Écrivez votre programme ici.\n';
 
@@ -312,7 +314,7 @@
   // Les anciennes scènes (format 1, en cases) sont traduites par le cœur à l'ouverture.
   const LEVEL_M = 0.72; // un étage
   const DV = { E: [1, 0], S: [0, 1], O: [-1, 0], N: [0, -1] }; // repère d'une pièce dessinée « vers l'est »
-  let scene = { w: 12, h: 8, parts: [] };
+  let scene = { w: 12, h: 8, parts: [] }; // et hmi : l'écran opérateur (voir 04-ecran-operateur.js)
   let IO = [];           // entrées/sorties données par le cœur
   const DECOS = ['barriere', 'rayonnage', 'armoire', 'cone', 'marquage'];
   const BELTS = new Set(['conv', 'courbe']);
@@ -351,6 +353,7 @@
       else if (p.t === 'aru' || p.t === 'pot' || p.t === 'disp') L.push(p.t + ' ' + p.name);
       else L.push(p.t + ' ' + p.color + ' ' + p.name);
     }
+    L.push(...hmiText(sc.hmi)); // écran opérateur et alarmes
     return L.join('\n') + '\n';
   }
   // Une scène d'un ancien format (1 : cases ; 2 et 3 : caisses toutes de 84 cm ; 4 : cadence comptée une fois la place libre)
@@ -362,13 +365,14 @@
   }
   // Lit un texte au format 5 déjà vérifié par le cœur.
   function fromText(text) {
-    const sc = { w: 12, h: 8, parts: [] };
+    const sc = { w: 12, h: 8, parts: [], hmi: hmiEmpty() };
     const n = (s) => parseInt(s, 10) || 0, f = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : 0; };
     const U = (s) => String(s || '').toUpperCase();
     for (const line of text.split('\n')) {
       const t = line.trim().split(/\s+/);
       if (!t[0] || t[0][0] === '#' || t[0] === 'learnio-scene') continue;
       if (t[0] === 'sol') { sc.w = f(t[1]); sc.h = f(t[2]); continue; }
+      if (t[0] === 'ecran' || t[0] === 'alarme') { hmiLine(sc, t); continue; }
       if (t[0] === 'btn' || t[0] === 'lamp') { sc.parts.push({ t: t[0], color: t[1], name: U(t[2]) }); continue; }
       if (t[0] === 'pot' || t[0] === 'disp' || t[0] === 'aru') { sc.parts.push({ t: t[0], name: U(t[1]) }); continue; }
       const p = { t: t[0], x: f(t[1]), y: f(t[2]), z: f(t[3]), a: wrapDeg(f(t[4])) }, o = t.slice(5);
@@ -494,9 +498,10 @@
     m.textContent = ok ? (announce ? msg : '') : msg;
     m.className = ok ? 'okmsg' : 'err';
     if (ok && started && announce) fallNote = ''; // un programme chargé à la main et accepté : le mot sur la chute du cœur a fait son temps
-    if (ok) { store.set(K_PROG, src.value); store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
+    if (ok) { store.set(K_PROG, src.value); if (started) store.set('learnio.atelier.brouillon.v1', ''); loadedSrc = src.value; if (DET) detPost({ t: 'prog', text: src.value }); else histPush(src.value); }
     if (!ok) X.set_run(0);
     else if (mode === 'sim' && wantRun) X.set_run(1);
+    if (ok && started && announce) atHmiFollow(); // noms changés dans l'atelier : l'écran opérateur suit
     return [ok, msg];
   }
   // Envoie la scène au cœur. Renvoie null si tout va bien, sinon le message d'erreur.
@@ -505,7 +510,7 @@
     if (!ok) return msg;
     X.io_dump();
     IO = out().trim().split('\n').filter(Boolean).map((l) => { const f = l.split('\t'); return { name: f[0], input: f[1] === 'I', kind: f[2], part: parseInt(f[3], 10), int: f[4] === 'W' }; });
-    indexScene(); layout(); buildTables(); buildDesk(); buildSrcPanel(); buildDeskList(); refreshInspector(); endFault('');
+    indexScene(); layout(); buildTables(); buildDesk(); buildHmi(); buildSrcPanel(); buildDeskList(); refreshInspector(); endFault('');
     // Le cœur oublie les objectifs à chaque changement de scène : on les lui redonne, ou l'exercice s'arrête.
     if (exo && !send(X.load_goals, exo.x.conds)[0]) quitExo("La scène a changé et ne correspond plus à l'exercice : il est arrêté.");
     wireKey = '';
@@ -513,6 +518,7 @@
     $('sceneText').value = text; store.set(K_SCENE, text); cartouche();
     $('gridW').value = fnum(scene.w); $('gridH').value = fnum(scene.h);
     const [pok, pmsg] = compile(false);
+    buildHmiEdit(); // après le programme : la liste des variables vient de lui
     if (mode === 'edit') edMsg(pok ? '' : 'Le programme ne correspond plus à la scène. ' + pmsg, !pok);
     return null;
   }
@@ -573,6 +579,7 @@
       const [ok, out2] = renameInProgram(pairs, prog0);
       if (!ok) { setScene(snap.s); src.value = prog0; compile(false); say(out2, true); undoBtns(); return false; }
       src.value = out2; renameSchemas(pairs);
+      if (hmiRename(pairs)) sync(); // l'écran opérateur aussi
     }
     pushUndo(snap);
     const [pok] = compile(false);
@@ -592,7 +599,7 @@
     src.value = out2;
     const [pok, msg] = compile(false);
     if (!pok) { src.value = prog0; compile(false); say(msg, true); return; }
-    renameSchemas([[old, v]]); pushUndo(snap);
+    renameSchemas([[old, v]]); if (hmiRename([[old, v]])) sync(); pushUndo(snap);
     if (mode === 'sim' && wantRun) X.set_run(1);
     say(old + ' renommée en ' + v + ' dans le programme.', false);
   }
@@ -1333,6 +1340,237 @@
     edMsg(id === 'paste' ? 'Touchez où coller. Échap ou « Sélection » pour annuler.' : ''); toolHint();
   }
   const places = () => mode === 'edit' && tool !== 'move' && tool !== 'sel';
+  // ---------- Écran opérateur (IHM) et alarmes ----------
+  // Décrit dans le texte de la scène (lignes « ecran » et « alarme », vérifiées par le cœur, core/src/hmi.rs) et relié
+  // directement aux variables du programme, sans câblage. Le cœur lit et écrit les variables, tient la liste d'alarmes
+  // et son journal ; ici, on ne fait qu'afficher et transmettre.
+  // Dans la scène : scene.hmi = { t: titre, i: [{ k, c, v, l, lo, hi, ch }], a: [{ k: 'defaut' | 'avert', v, l }] }
+  const HMI_MAX = { i: 12, a: 24 };
+  const HMI_KINDS = { voyant: 'Voyant', valeur: 'Valeur', reglage: 'Réglage', bouton: 'Bouton', choix: 'Choix' };
+  const hmiEmpty = () => ({ t: '', i: [], a: [] });
+  const hmiOf = (sc) => sc.hmi || (sc.hmi = hmiEmpty());
+  const hmiAny = (h) => !!h && (h.i.length > 0 || h.a.length > 0);
+  // Texte affiché : une ligne, espaces resserrés. Un « = » ou un « | » seuls serviraient de séparateurs : ils sont retirés.
+  const hmiLbl = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f|]/g, ' ').replace(/(^|\s)=(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  function hmiText(h) {
+    const L = []; if (!h) return L;
+    if (h.t) L.push('ecran titre ' + h.t);
+    h.i.forEach((x) => L.push('ecran ' + x.k + ' ' + (x.k === 'voyant' || x.k === 'bouton' ? x.c + ' ' : '') + x.v + (x.k === 'reglage' ? ' ' + x.lo + ' ' + x.hi : '') + ' ' + x.l + (x.k === 'choix' ? ' = ' + x.ch.join(' | ') : '')));
+    h.a.forEach((x) => L.push('alarme ' + x.k + ' ' + x.v + ' ' + x.l));
+    return L;
+  }
+  // Une ligne déjà vérifiée par le cœur → l'écran. t : les mots de la ligne.
+  function hmiLine(sc, t) {
+    const h = hmiOf(sc), V = (s) => String(s || '').toUpperCase(), rest = (n) => t.slice(n).join(' ');
+    if (t[0] === 'alarme') { h.a.push({ k: t[1] === 'avert' ? 'avert' : 'defaut', v: V(t[2]), l: rest(3) }); return; }
+    if (t[1] === 'titre') { h.t = rest(2); return; }
+    if (t[1] === 'voyant' || t[1] === 'bouton') h.i.push({ k: t[1], c: okColor(t[2]), v: V(t[3]), l: rest(4) });
+    else if (t[1] === 'valeur') h.i.push({ k: 'valeur', v: V(t[2]), l: rest(3) });
+    else if (t[1] === 'reglage') h.i.push({ k: 'reglage', v: V(t[2]), lo: parseInt(t[3], 10) || 0, hi: parseInt(t[4], 10) || 0, l: rest(5) });
+    else if (t[1] === 'choix') { const e = t.indexOf('=', 3); h.i.push({ k: 'choix', v: V(t[2]), l: t.slice(3, e).join(' '), ch: rest(e + 1).split('|').map((x) => x.trim()) }); }
+  }
+
+  // ---------- En simulation : l'écran ----------
+  let hmiRows = [], hmiTab = 'cmd', hmiSeen = '', hmiJrn = '';
+  const hmiTime = (ms) => { const s = Math.floor(ms / 100) / 10, m = Math.floor(s / 60); return m + ':' + (s - m * 60 < 10 ? '0' : '') + (s - m * 60).toFixed(1).replace('.', ','); };
+  function buildHmi() {
+    const box = $('hmi'), h = hmiOf(scene); box.textContent = ''; hmiRows = []; hmiSeen = ''; hmiJrn = '';
+    box.hidden = !hmiAny(h) || DET; if (box.hidden) return;
+    if (hmiTab !== 'cmd' && !h.a.length) hmiTab = 'cmd'; if (hmiTab === 'cmd' && !h.i.length) hmiTab = 'al';
+    const head = mk('div', 'hmi-h'); head.append(mk('b', null, h.t || 'Écran opérateur'), mk('span', 'mono hmi-clk', '0:00,0')); box.appendChild(head);
+    // Bandeau : la dernière alarme à acquitter reste visible quel que soit l'onglet
+    const ban = mk('div', 'hmi-ban'); ban.id = 'hmiBan'; ban.hidden = true; ban.setAttribute('role', 'alert');
+    const ack = mk('button', null, 'Acquitter'); ack.dataset.hmi = 'ack'; ban.append(mk('span', null, ''), ack); box.appendChild(ban);
+    const tabs = [['cmd', 'Commandes', h.i.length], ['al', 'Alarmes', h.a.length], ['jr', 'Journal', h.a.length]].filter((x) => x[2]);
+    if (tabs.length > 1) {
+      const bar = mk('div', 'hmi-tabs'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Pages de l\'écran');
+      tabs.forEach(([k, txt]) => { const b = mk('button', null, txt); b.dataset.tab = k; b.setAttribute('aria-pressed', String(k === hmiTab)); b.addEventListener('click', () => { hmiTab = k; hmiSeen = ''; hmiJrn = ''; hmiPage(); hmiLive(); }); bar.appendChild(b); });
+      box.appendChild(bar);
+    }
+    const cmd = mk('div', 'hmi-p'); cmd.dataset.page = 'cmd';
+    h.i.forEach((x, k) => {
+      const r = mk('div', 'hmi-r k-' + x.k), lab = mk('span', 'hmi-l', x.l); r.appendChild(lab);
+      const o = { x, r };
+      if (x.k === 'voyant') { o.el = mk('span', 'hmi-v c-' + okColor(x.c)); o.el.setAttribute('role', 'img'); r.appendChild(o.el); }
+      else if (x.k === 'valeur') { o.el = mk('span', 'mono hmi-n', '0'); r.appendChild(o.el); }
+      else if (x.k === 'bouton') { lab.remove(); o.el = mk('button', 'hmi-b c-' + okColor(x.c), x.l); holdButton(o.el, (on) => X.hmi_set(k, on)); r.appendChild(o.el); }
+      else if (x.k === 'choix') {
+        o.el = mk('div', 'hmi-ch'); o.el.setAttribute('role', 'group'); o.el.setAttribute('aria-label', x.l);
+        x.ch.forEach((c, j) => { const b = mk('button', null, c); b.addEventListener('click', () => { X.hmi_set(k, j); hmiLive(); }); o.el.appendChild(b); }); r.appendChild(o.el);
+      } else { // réglage : − valeur +, ou la valeur tapée
+        const w = mk('div', 'hmi-set'), dn = mk('button', 'mono', '−'), up = mk('button', 'mono', '+'), inp = mk('input', 'mono');
+        inp.type = 'text'; inp.inputMode = x.lo < 0 ? 'text' : 'numeric'; inp.maxLength = 8; inp.setAttribute('aria-label', x.l + ', de ' + x.lo + ' à ' + x.hi);
+        const st = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000, 10000, 60000].find((s) => (x.hi - x.lo) / s <= 25) || 60000;
+        dn.setAttribute('aria-label', x.l + ' : moins ' + st); up.setAttribute('aria-label', x.l + ' : plus ' + st);
+        const put = (v) => { X.hmi_set(k, Math.max(x.lo, Math.min(x.hi, v))); hmiLive(); };
+        dn.addEventListener('click', () => put((o.v || 0) - st)); up.addEventListener('click', () => put((o.v || 0) + st));
+        inp.addEventListener('change', () => { const v = parseInt(inp.value, 10); if (Number.isFinite(v)) put(v); inp.blur(); hmiLive(); });
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
+        w.append(dn, inp, up); o.el = inp; o.btns = [dn, up]; r.appendChild(w);
+      }
+      o.miss = mk('small', 'hmi-miss', x.v + ' : absente du programme'); o.miss.hidden = true; r.appendChild(o.miss);
+      hmiRows.push(o); cmd.appendChild(r);
+    });
+    const al = mk('div', 'hmi-p'); al.dataset.page = 'al'; al.id = 'hmiAl';
+    const jr = mk('div', 'hmi-p'); jr.dataset.page = 'jr'; jr.id = 'hmiJr';
+    box.append(cmd, al, jr); hmiPage();
+  }
+  function hmiPage() {
+    $('hmi').querySelectorAll('.hmi-p').forEach((p) => { p.hidden = p.dataset.page !== hmiTab; });
+    $('hmi').querySelectorAll('.hmi-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === hmiTab)));
+  }
+  $('hmi').addEventListener('click', (e) => { const b = e.target.closest('button[data-hmi=ack]'); if (!b) return; X.hmi_ack(b.dataset.k == null || b.dataset.k === '' ? -1 : parseInt(b.dataset.k, 10)); hmiLive(); });
+  // 10 fois par seconde : valeurs, bandeau, liste d'alarmes, journal
+  function hmiLive() {
+    const box = $('hmi'); if (box.hidden || DET) return;
+    X.hmi_dump(); const text = out(); if (text === hmiSeen) return; hmiSeen = text;
+    const h = hmiOf(scene), L = text.split('\n').map((l) => l.split('\t')), num = (s) => parseInt(s, 10) || 0;
+    const clk = L.find((f) => f[0] === 'T'), I = L.filter((f) => f[0] === 'I'), A = L.filter((f) => f[0] === 'A'), set = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+    set(box.querySelector('.hmi-clk'), hmiTime(num(clk && clk[1])));
+    hmiRows.forEach((o, k) => {
+      const f = I[k]; if (!f) return; const st = num(f[1]), v = num(f[2]), x = o.x; o.v = v;
+      const dead = st === 0 || (st < 2 && x.k !== 'voyant' && x.k !== 'valeur'); // absente, ou reliée à un signal que l'écran ne peut pas écrire
+      if (o.miss.hidden === dead) { o.miss.hidden = !dead; o.miss.textContent = x.v + (st === 0 ? ' : absente du programme chargé' : ' : l\'écran ne peut pas l\'écrire (prenez une variable du programme)'); }
+      if (x.k === 'voyant') { const on = v !== 0; if (o.el.classList.contains('on') !== on) o.el.classList.toggle('on', on); o.el.setAttribute('aria-label', x.l + (on ? ' : allumé' : ' : éteint')); }
+      else if (x.k === 'valeur') set(o.el, st ? String(v) : '—');
+      else if (x.k === 'bouton') { if (o.el.disabled !== dead) o.el.disabled = dead; }
+      else if (x.k === 'choix') [...o.el.children].forEach((b, j) => { if (b.disabled !== dead) b.disabled = dead; b.setAttribute('aria-pressed', String(!dead && v === j)); });
+      else { if (document.activeElement !== o.el && o.el.value !== String(v)) o.el.value = String(v); [o.el, ...o.btns].forEach((b) => { if (b.disabled !== dead) b.disabled = dead; }); }
+    });
+    // Alarmes dans la liste : présentes, ou disparues mais pas encore acquittées ; la plus récente en haut
+    const list = A.map((f, k) => ({ k, link: num(f[1]), on: num(f[2]) === 1, ack: num(f[3]) === 1, t: num(f[4]), d: h.a[k] })).filter((a) => a.d && (a.on || !a.ack)).sort((a, b) => b.t - a.t || a.k - b.k);
+    const wait = list.filter((a) => !a.ack), ban = $('hmiBan');
+    ban.hidden = !wait.length; if (wait.length) set(ban.firstChild, wait[0].d.l + (wait.length > 1 ? ' (et ' + (wait.length - 1) + ' autre' + (wait.length > 2 ? 's' : '') + ')' : ''));
+    if (wait.length) { const b = ban.lastChild; b.dataset.k = wait.length > 1 ? '' : String(wait[0].k); set(b, wait.length > 1 ? 'Tout acquitter' : 'Acquitter'); }
+    const tb = box.querySelector('.hmi-tabs [data-tab=al]'); if (tb) { set(tb, 'Alarmes' + (list.length ? ' (' + list.length + ')' : '')); tb.classList.toggle('hot', wait.length > 0); }
+    if (hmiTab === 'al') {
+      const al = $('hmiAl'), key = list.map((a) => [a.k, a.on, a.ack, a.t].join()).join(';') + '|' + A.map((f) => f[1]).join('');
+      if (al.dataset.key !== key || !al.childElementCount) {
+        al.dataset.key = key; al.textContent = '';
+        if (!list.length) al.appendChild(mk('p', 'hmi-none', 'Aucune alarme.'));
+        list.forEach((a, j) => {
+          const r = mk('div', 'hmi-a ' + a.d.k + (a.ack ? '' : ' new') + (a.on ? ' on' : '') + (j % 2 ? ' alt' : ''));
+          r.append(mk('span', 'mono hmi-t', hmiTime(a.t)), mk('span', 'hmi-x', a.d.l), mk('small', null, (a.d.k === 'defaut' ? 'Défaut' : 'Avertissement') + ' · ' + (a.on ? 'présent' : 'disparu') + (a.d.k === 'defaut' ? (a.ack ? ', acquitté' : ', à acquitter') : '')));
+          if (!a.ack) { const b = mk('button', null, 'Acquitter'); b.dataset.hmi = 'ack'; b.dataset.k = String(a.k); b.setAttribute('aria-label', 'Acquitter : ' + a.d.l); r.appendChild(b); }
+          al.appendChild(r);
+        });
+        const lost = h.a.filter((d, k) => A[k] && A[k][1] === '0').map((d) => d.v);
+        if (lost.length) al.appendChild(mk('p', 'hmi-miss', 'Sans variable dans le programme chargé : ' + lost.join(', ') + '.'));
+      }
+    } else if (hmiTab === 'jr') {
+      const J = L.filter((f) => f[0] === 'J'), key = J.length + '|' + (J[0] || []).join();
+      if (hmiJrn !== key) {
+        hmiJrn = key; const jr = $('hmiJr'); jr.textContent = '';
+        if (!J.length) jr.appendChild(mk('p', 'hmi-none', 'Rien pour l\'instant : chaque alarme y laissera son apparition, son acquittement et sa disparition.'));
+        J.forEach((f, j) => { const d = h.a[num(f[2])]; if (!d) return; const r = mk('div', 'hmi-j e' + num(f[3]) + (j % 2 ? ' alt' : '')); r.append(mk('span', 'mono hmi-t', hmiTime(num(f[1]))), mk('span', 'hmi-e', { 1: 'apparue', 2: 'disparue', 3: 'acquittée' }[num(f[3])] || ''), mk('span', 'hmi-x', d.l)); jr.appendChild(r); });
+      }
+    }
+  }
+
+  // ---------- En édition : composer l'écran ----------
+  // Variables du programme chargé qui conviennent : w (l'écran l'écrit), type 'b' (vrai/faux), 'n' (nombre) ou '' (les deux)
+  function hmiVars(w, type) {
+    X.vars_dump(); const res = [], add = (n, b) => { if ((!type || (type === 'b') === b) && res.indexOf(n) < 0) res.push(n); };
+    out().split('\n').forEach((l) => { const f = l.split('\t'); if (f.length < 3 || /#|(^|\.)_/.test(f[0])) return; if (f[1] === 'BOOL') add(f[0], true); else if (f[1] === 'INT' || f[1] === 'DINT') add(f[0], false); else if (!w) { add(f[0] + '.Q', true); if (/ET=/.test(f[2])) add(f[0] + '.ET', false); if (/CV=/.test(f[2])) add(f[0] + '.CV', false); } });
+    if (!w) IO.forEach((d) => add(d.name, !d.int));
+    return res;
+  }
+  const hmiNeed = (k) => (k === 'bouton' ? [true, 'b'] : k === 'choix' || k === 'reglage' ? [true, 'n'] : k === 'valeur' ? [false, 'n'] : [false, 'b']);
+  // Crée une variable pour l'écran, dans le bloc de données DB_ECRAN du programme (créé au besoin). Rend son nom, ou ''.
+  function hmiNewVar(k) {
+    const T = hmiNeed(k)[1] === 'b' ? 'BOOL' : 'INT', pre = { voyant: 'VOYANT', valeur: 'VALEUR', reglage: 'REGLAGE', bouton: 'CMD', choix: 'CHOIX', defaut: 'AL', avert: 'AL' }[k];
+    const text = src.value, W = atWords(text); let at = -1, end = -1;
+    for (let i = 0; i < W.length; i++) if (atIsDef(W, i, text) && W[i].w === 'DATA_BLOCK' && W[i + 1].w === 'DB_ECRAN') { at = i; end = W.findIndex((x, j) => j > i && x.w === 'END_VAR'); break; }
+    const used = new Set(at >= 0 && end > at ? W.slice(at, end).map((x) => x.w) : []); let n = 1; while (used.has(pre + n)) n++;
+    const line = '  ' + pre + n + ' : ' + T + ';\n';
+    let next;
+    if (at >= 0) { if (end < at) return ''; next = text.slice(0, W[end].s) + line.replace(/^ {2}/, /\n[ \t]*$/.test(text.slice(0, W[end].s)) ? '  ' : '\n  ') + text.slice(W[end].s); }
+    else { const m = /^(?:[ \t]*(?:\/\/[^\n]*)?\n)*/.exec(text)[0]; next = m + 'DATA_BLOCK DB_ECRAN\nVAR\n' + line + 'END_VAR\nBEGIN\nEND_DATA_BLOCK\n\n' + text.slice(m.length); }
+    const was = src.value; src.value = next; const [ok] = compile(false);
+    if (!ok) { src.value = was; compile(false); return ''; }
+    return 'DB_ECRAN.' + pre + n;
+  }
+  function hmiEditDo(fn) { // une modification de l'écran, programme compris : un seul Annuler pour les deux
+    const snap = snapAll(toText(scene)), depth = undo.length;
+    const ok = edit(() => fn(hmiOf(scene)));
+    if (ok) { if (undo.length > depth) undo.pop(); pushUndo(snap); }
+    return ok;
+  }
+  function hmiAdd(k) {
+    const h = hmiOf(scene), alarm = k === 'defaut' || k === 'avert', list = alarm ? h.a : h.i, max = alarm ? HMI_MAX.a : HMI_MAX.i;
+    if (list.length >= max) { edMsg('Pas plus de ' + max + (alarm ? ' alarmes.' : ' éléments sur l\'écran.'), true); return; }
+    const snap = snapAll(toText(scene)), depth = undo.length, [w, type] = hmiNeed(k), used = new Set(h.i.concat(h.a).map((x) => x.v));
+    // Une variable du programme qui convient et pas encore à l'écran ; sinon on en crée une.
+    // Une commande ou un réglage ne prend qu'une variable que le programme n'écrit pas lui-même : il l'écraserait.
+    const wrote = (n) => new RegExp('(^|[^A-Z0-9_.])"?' + n.replace(/\./g, '"?\\.') + '\\s*:=', 'i').test(src.value);
+    let v = hmiVars(w, type).find((n) => !used.has(n) && (alarm ? /(^|[._])(AL|DEF|FAUTE)/.test(n) : !w || !wrote(n))) || hmiNewVar(k);
+    if (!v) v = hmiVars(w, type)[0];
+    if (!v) { edMsg('Le programme contient une erreur : corrigez-la d\'abord, puis ajoutez cet élément.', true); return; }
+    const n = list.length + 1;
+    const x = alarm ? { k, v, l: 'Alarme ' + n } : { k, c: k === 'bouton' ? 'blanc' : 'vert', v, l: HMI_KINDS[k] + ' ' + n, lo: 0, hi: 100, ch: ['Non', 'Oui'] };
+    if (edit(() => { list.push(x); })) { if (undo.length > depth) undo.pop(); pushUndo(snap); const q = $('hmiList').querySelector('[data-row="' + (alarm ? 'a' : 'i') + (n - 1) + '"] input'); if (q && atFine()) q.focus(); }
+  }
+  function buildHmiEdit() {
+    const box = $('hmiList'); if (!box) return; box.textContent = ''; const h = hmiOf(scene);
+    $('hmiTitle').value = h.t || '';
+    const row = (x, j, list, tag) => {
+      const alarm = tag === 'a', r = mk('div', 'row hmi-er'); r.dataset.row = tag + j;
+      const lab = mk('span', 'hmi-ek', alarm ? 'Alarme' : HMI_KINDS[x.k]);
+      const inp = mk('input'); inp.type = 'text'; inp.maxLength = alarm ? 80 : 30; inp.value = x.l; inp.className = 'hmi-el'; inp.setAttribute('aria-label', alarm ? 'Texte de l\'alarme' : 'Libellé');
+      inp.addEventListener('change', () => { const v = hmiLbl(inp.value, inp.maxLength); if (!v) { inp.value = x.l; return; } hmiEditDo(() => { list[j].l = v; }); });
+      const sel2 = mk('select', 'mono hmi-ev'); sel2.setAttribute('aria-label', 'Variable'); const [w, type] = hmiNeed(x.k), vars = hmiVars(w, type);
+      if (vars.indexOf(x.v) < 0) { const o = mk('option', null, x.v + ' (absente)'); o.value = x.v; sel2.appendChild(o); }
+      vars.forEach((n) => { const o = mk('option', null, n); o.value = n; sel2.appendChild(o); });
+      const nw = mk('option', null, '＋ Nouvelle variable'); nw.value = '+'; sel2.appendChild(nw); sel2.value = x.v;
+      sel2.addEventListener('change', () => { const snap = snapAll(toText(scene)), depth = undo.length, v = sel2.value === '+' ? hmiNewVar(x.k) : sel2.value; if (!v) { edMsg('Le programme contient une erreur : corrigez-la avant de créer une variable.', true); sel2.value = x.v; return; } if (edit(() => { list[j].v = v; })) { if (undo.length > depth) undo.pop(); pushUndo(snap); } });
+      r.append(lab, inp, sel2);
+      if (alarm) { const s = mk('div', 'seg'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', 'Classe'); [['defaut', 'Défaut'], ['avert', 'Avertissement']].forEach(([k, t]) => { const b = mk('button', null, t); b.setAttribute('aria-pressed', String(x.k === k)); b.addEventListener('click', () => { if (x.k !== k) hmiEditDo(() => { list[j].k = k; }); }); s.appendChild(b); }); r.appendChild(s); }
+      if (x.k === 'voyant' || x.k === 'bouton') { const cs = mk('select'); cs.setAttribute('aria-label', 'Couleur'); COLORS.forEach((c) => { const o = mk('option', null, c); o.value = c; cs.appendChild(o); }); cs.value = okColor(x.c); cs.addEventListener('change', () => hmiEditDo(() => { list[j].c = okColor(cs.value); })); r.appendChild(cs); }
+      if (x.k === 'reglage') [['lo', 'Minimum'], ['hi', 'Maximum']].forEach(([key, t]) => { const n = mk('input', 'mono hmi-em'); n.type = 'text'; n.inputMode = 'numeric'; n.maxLength = 8; n.value = String(x[key]); n.setAttribute('aria-label', t); n.title = t; n.addEventListener('change', () => { const v = parseInt(n.value, 10); if (!Number.isFinite(v) || !hmiEditDo(() => { list[j][key] = v; })) n.value = String(x[key]); }); r.appendChild(n); });
+      if (x.k === 'choix') { const c = mk('input', 'hmi-ec'); c.type = 'text'; c.maxLength = 110; c.value = x.ch.join(' | '); c.setAttribute('aria-label', 'Possibilités, séparées par |'); c.title = 'De 2 à 6 possibilités, séparées par |. La première vaut 0.'; c.addEventListener('change', () => { const v = c.value.split('|').map((q) => hmiLbl(q, 16)).filter(Boolean); if (v.length < 2 || v.length > 6) { edMsg('Un choix a de 2 à 6 possibilités, séparées par | (exemple : Arrêt | Auto | Manuel).', true); c.value = x.ch.join(' | '); return; } hmiEditDo(() => { list[j].ch = v; }); }); r.appendChild(c); }
+      if (j) { const up = mk('button', null, '↑'); up.setAttribute('aria-label', 'Monter ' + x.l); up.title = 'Monter'; up.addEventListener('click', () => hmiEditDo(() => { const [q] = list.splice(j, 1); list.splice(j - 1, 0, q); })); r.appendChild(up); }
+      const del = mk('button', 'danger', '✕'); del.title = 'Supprimer'; del.setAttribute('aria-label', 'Supprimer ' + x.l); del.addEventListener('click', () => hmiEditDo(() => { list.splice(j, 1); })); r.appendChild(del);
+      box.appendChild(r);
+    };
+    h.i.forEach((x, j) => row(x, j, h.i, 'i')); h.a.forEach((x, j) => row(x, j, h.a, 'a'));
+    if (!box.childElementCount) box.appendChild(mk('p', 'sub', 'Pas d\'écran pour l\'instant. Ajoutez un élément : s\'il manque une variable, elle est créée dans le programme (bloc de données DB_ECRAN).'));
+  }
+  $('hmiTitle').addEventListener('change', () => { const v = hmiLbl($('hmiTitle').value, 30); hmiEditDo((h) => { h.t = v; }); });
+  document.querySelectorAll('#hmiAdd button').forEach((b) => b.addEventListener('click', () => hmiAdd(b.dataset.k)));
+
+  // ---------- Un nom change : l'écran suit ----------
+  // pairs : [ancien, nouveau], noms simples ou chemins (DB_LIGNE.VIT)
+  const hmiMove = (v, [a, b]) => (v === a ? b : v.indexOf(a + '.') === 0 ? b + v.slice(a.length) : v);
+  function hmiRename(pairs) {
+    const h = hmiOf(scene); let n = 0;
+    h.i.concat(h.a).forEach((x) => { const v = pairs.reduce(hmiMove, x.v); if (v !== x.v) { x.v = v; n++; } });
+    return n;
+  }
+  // Noms changés dans l'atelier : appliqués à l'écran quand le programme est chargé. Ils sont gardés avec le brouillon
+  // (page rechargée entre les deux), et revérifiés à la lecture comme à l'arrivée de la fenêtre détachée.
+  const K_NOMS = 'learnio.atelier.noms.v1', HMI_NAME = /^(?=.{1,100}$)[A-Z_][A-Z0-9_]*(\.[A-Z_][A-Z0-9_]*)*$/;
+  const hmiPairsOk = (a) => (Array.isArray(a) ? a.filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'string' && HMI_NAME.test(n))).slice(-60) : []);
+  let atHmiPairs = [];
+  try { atHmiPairs = hmiPairsOk(JSON.parse(store.get(K_NOMS) || '[]')); } catch (e) { /* illisible : on repart de rien */ }
+  function hmiNote(pairs) { atHmiPairs = hmiPairsOk(atHmiPairs.concat(pairs)); store.set(K_NOMS, atHmiPairs.length ? JSON.stringify(atHmiPairs) : ''); }
+  // Seuls les éléments dont la variable a disparu du programme suivent, vers un nom qui y existe : un renommage annulé
+  // dans l'atelier, ou fait en plusieurs fois, retombe donc juste.
+  function atHmiFollow() {
+    const pairs = atHmiPairs; atHmiPairs = []; store.set(K_NOMS, '');
+    if (!pairs.length) return;
+    if (DET) { detPost({ t: 'noms', p: pairs }); return; } // l'usine est dans la fenêtre principale
+    if (!hmiAny(scene.hmi)) return;
+    const all = new Set(hmiVars(false, '')); let n = 0;
+    scene.hmi.i.concat(scene.hmi.a).forEach((x) => {
+      if (all.has(x.v)) return;
+      const seen = [x.v];
+      for (let k = 0; k < seen.length && seen.length < 200; k++) {
+        if (all.has(seen[k])) { x.v = seen[k]; n++; return; }
+        for (let j = pairs.length - 1; j >= 0; j--) { const v = hmiMove(seen[k], pairs[j]); if (seen.indexOf(v) < 0) seen.push(v); }
+      }
+    });
+    if (n) sync();
+  }
   // ---------- Tables des variables ----------
   let rows = [];
   const KIND_TXT = { bal: 'Balance : poids en grammes', code: 'Lecteur de code : 1 à 3, 0 sans caisse', lbas: 'Ascenseur en bas', lhaut: 'Ascenseur en haut', ta: 'Table tournante en position A', tb: 'Table tournante en position B',
@@ -1431,13 +1669,14 @@
 
   // ---------- Pupitre ----------
   let lamps = [], arus = [];
-  function pushButton(b, i) {
+  // Bouton à impulsion : à 1 tant qu'on le tient (pupitre et écran opérateur). put(1 ou 0) transmet au cœur.
+  function holdButton(b, put) {
     let t0 = 0, timer = 0, held = false;
-    const down = () => { if (held) return; held = true; clearTimeout(timer); t0 = performance.now(); X.set_button(i, 1); b.classList.add('down'); };
+    const down = () => { if (held || b.disabled) return; held = true; clearTimeout(timer); t0 = performance.now(); put(1); b.classList.add('down'); };
     const up = () => {
       if (!held) return; held = false;
       // Un appui très bref reste visible au moins 150 ms, pour que l'automate le voie.
-      timer = setTimeout(() => { X.set_button(i, 0); b.classList.remove('down'); }, Math.max(0, 150 - (performance.now() - t0)));
+      timer = setTimeout(() => { put(0); b.classList.remove('down'); }, Math.max(0, 150 - (performance.now() - t0)));
     };
     b.addEventListener('pointerdown', (e) => { try { b.setPointerCapture(e.pointerId); } catch (x) { /* sans capture */ } down(); });
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
@@ -1520,7 +1759,7 @@
       } else if (p.t === 'btn') {
         const box = mk('div', 'pb'), b = mk('button', 'push c-' + okColor(p.color));
         b.setAttribute('aria-label', 'Bouton ' + p.name);
-        pushButton(b, nb++);
+        const k = nb++; holdButton(b, (on) => X.set_button(k, on));
         box.append(b, mk('span', 'mono', p.name)); $('deskBtns').appendChild(box);
       } else if (p.t === 'lamp') {
         const box = mk('div', 'pb'), l = mk('div', 'lamp c-' + okColor(p.color));
@@ -2483,9 +2722,9 @@
     svg.textContent = '';
     const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
     const wire = (x1, y1, x2, y2, on) => add('line', { x1, y1, x2, y2, stroke: on ? ON : OFF, 'stroke-width': on ? 2.5 : 1.5 });
-    const label = (x, y, t, color, size) => { const s = String(t); const e = add('text', { x, y, 'text-anchor': 'middle', fill: color || TXT, 'font-size': size || 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, s.length > 12 ? s.slice(0, 11) + '…' : s); if (s.length > 12) { const tt = document.createElementNS(NS, 'title'); tt.textContent = s; e.appendChild(tt); } return e; };
+    const label = (x, y, t, color, size, max) => { const s = String(t); const e = add('text', { x, y, 'text-anchor': 'middle', fill: color || TXT, 'font-size': size || 11, 'font-family': 'ui-monospace,Menlo,Consolas,monospace' }, s.length > (max || 12) ? s.slice(0, (max || 12) - 1) + '…' : s); if (s.length > (max || 12)) { const tt = document.createElementNS(NS, 'title'); tt.textContent = s; e.appendChild(tt); } return e; };
     const size = (n) => {
-      if (n.t === 'c') return { w: 1, h: 1 };
+      if (n.t === 'c') return { w: Math.max(1, Math.ceil((n.s.length * 6.8 + 6) / CW)), h: 1 }; // un nom long (DB_LIGNE.M.MARCHE) prend plusieurs cases
       if (n.t === 'x') return { w: Math.max(1, Math.ceil((n.s.length * 6.8 + 30) / CW)), h: 1 };
       if (n.t === 'w') return { w: 0, h: 1 };
       const k = (n.k || []).map(size);
@@ -2496,14 +2735,15 @@
     const draw = (n, x, y, w, pin) => {
       const wy = y + 30;
       if (n.t === 'c') {
-        wire(x, wy, x + 30, wy, pin);
+        const x0 = x; x += (size(n).w - 1) * CW / 2;
+        wire(x0, wy, x + 30, wy, pin);
         const col = n.v ? ON : OFF;
         add('line', { x1: x + 30, y1: wy - 11, x2: x + 30, y2: wy + 11, stroke: col, 'stroke-width': 3 });
         add('line', { x1: x + 56, y1: wy - 11, x2: x + 56, y2: wy + 11, stroke: col, 'stroke-width': 3 });
         if (n.n) add('line', { x1: x + 34, y1: wy + 10, x2: x + 52, y2: wy - 10, stroke: col, 'stroke-width': 2 });
-        label(x + 43, y + 13, n.s);
+        label(x + 43, y + 13, n.s, null, 0, 110);
         const o = pin && !!n.v;
-        wire(x + 56, wy, x + w, wy, o);
+        wire(x + 56, wy, x0 + w, wy, o);
         return o;
       }
       if (n.t === 'x') {
@@ -2528,7 +2768,10 @@
       return any;
     };
     const cols = Math.max(2, rungs.reduce((m, r) => (r.n ? Math.max(m, size(r.n).w) : m), 0));
-    const ox = RX + cols * CW, right = ox + 2 * CW + 8;
+    // Zone des sorties : deux cases, ou plus pour un nom long
+    const isBox = (o) => ['TON', 'TOF', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD'].indexOf(o.t) >= 0;
+    const OW = rungs.reduce((m, r) => (r.o || []).reduce((q, o) => Math.max(q, Math.ceil((isBox(o) ? o.t.length + 1 + o.s.length : o.s.length) * 6.8) + (isBox(o) ? 56 : 48)), m), 2 * CW);
+    const ox = RX + cols * CW, right = ox + OW + 8;
     const lines = loadedSrc.split('\n');
     let y = 8;
     rungs.forEach((r, k) => {
@@ -2549,21 +2792,22 @@
       outs.forEach((o, i) => {
         const oy = y + i * CH, wy = oy + 30;
         if (i > 0) wire(ox, y + 30, ox, wy, p);
-        if (['TON', 'TOF', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD'].indexOf(o.t) >= 0) {
+        if (isBox(o)) {
           wire(ox, wy, ox + 6, wy, p);
-          add('rect', { x: ox + 6, y: oy + 6, width: 2 * CW - 12, height: 40, rx: 4, fill: '#1c2128', stroke: o.q ? ON : OFF, 'stroke-width': o.q ? 2 : 1 });
-          label(ox + CW, oy + 22, o.t + ' ' + o.s);
-          label(ox + CW, oy + 38, o.t === 'TON' || o.t === 'TOF' ? o.et + ' / ' + o.pt + ' ms' : o.t === 'CTU' || o.t === 'CTD' ? 'CV ' + o.cv + ' / PV ' + o.pv + (o.r ? (o.t === 'CTU' ? ' · R ' : ' · LD ') + o.r : '') : o.t === 'F_TRIG' ? 'front descendant' : 'front montant', '#9aa4b2', 10);
-          add('circle', { cx: ox + 2 * CW - 16, cy: oy + 16, r: 5, fill: o.q ? ON : '#333b46' });
+          add('rect', { x: ox + 6, y: oy + 6, width: OW - 12, height: 40, rx: 4, fill: '#1c2128', stroke: o.q ? ON : OFF, 'stroke-width': o.q ? 2 : 1 });
+          label(ox + OW / 2, oy + 22, o.t + ' ' + o.s, null, 0, 110);
+          label(ox + OW / 2, oy + 38, o.t === 'TON' || o.t === 'TOF' ? o.et + ' / ' + o.pt + ' ms' : o.t === 'CTU' || o.t === 'CTD' ? 'CV ' + o.cv + ' / PV ' + o.pv + (o.r ? (o.t === 'CTU' ? ' · R ' : ' · LD ') + o.r : '') : o.t === 'F_TRIG' ? 'front descendant' : 'front montant', '#9aa4b2', 10);
+          add('circle', { cx: ox + OW - 16, cy: oy + 16, r: 5, fill: o.q ? ON : '#333b46' });
         } else {
-          wire(ox, wy, ox + 34, wy, p);
+          const cx = ox + Math.max(0, o.s.length * 3.4 + 4 - 51); // le symbole reste sous son nom
+          wire(ox, wy, cx + 34, wy, p);
           const col = p ? ON : OFF;
-          add('path', { d: 'M' + (ox + 40) + ' ' + (wy - 12) + ' q-9 12 0 24 M' + (ox + 62) + ' ' + (wy - 12) + ' q9 12 0 24', fill: 'none', stroke: col, 'stroke-width': 3 });
-          if (o.t !== '=') label(ox + 51, wy + 4, o.t, col, 12);
-          label(ox + 51, oy + 13, o.s);
-          wire(ox + 68, wy, ox + 2 * CW - 34, wy, p);
-          add('rect', { x: ox + 2 * CW - 32, y: wy - 10, width: 20, height: 20, rx: 4, fill: o.v ? ON : '#232a33' });
-          label(ox + 2 * CW - 22, wy + 4, o.v ? '1' : '0', o.v ? '#0c0f12' : TXT, 12);
+          add('path', { d: 'M' + (cx + 40) + ' ' + (wy - 12) + ' q-9 12 0 24 M' + (cx + 62) + ' ' + (wy - 12) + ' q9 12 0 24', fill: 'none', stroke: col, 'stroke-width': 3 });
+          if (o.t !== '=') label(cx + 51, wy + 4, o.t, col, 12);
+          label(cx + 51, oy + 13, o.s, null, 0, 110);
+          wire(cx + 68, wy, ox + OW - 34, wy, p);
+          add('rect', { x: ox + OW - 32, y: wy - 10, width: 20, height: 20, rx: 4, fill: o.v ? ON : '#232a33' });
+          label(ox + OW - 22, wy + 4, o.v ? '1' : '0', o.v ? '#0c0f12' : TXT, 12);
         }
       });
       y += Math.max(sz.h, outs.length, 1) * CH + 6;
@@ -4363,10 +4607,16 @@
   }
   // ---------- Références croisées : où une variable est lue et écrite ----------
   // Dans le programme texte (ligne par ligne), dans le schéma ladder et dans le GRAFCET.
-  const XR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+  const XR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}(\.[A-Za-z_][A-Za-z0-9_]{0,31}){0,8}$/;
+  // « DB_LIGNE.CONSIGNE » se cherche en entier ; « T1.Q » ou « CONVOYEUR.MARCHE » (membre d'un bloc) par le nom du bloc.
+  function xrBase(n) {
+    const u = n.toUpperCase(), f = u.split('.'); if (f.length < 2) return u;
+    if (!atPaths(atParse(src.value)).some(([p]) => p === u || p.indexOf(u + '.') === 0 || u.indexOf(p + '.') === 0)) return f[0];
+    return /^(Q|ET|CV)$/.test(f[f.length - 1]) && f.length > 2 ? f.slice(0, -1).join('.') : u;
+  }
   function crossRefs(name) {
-    const N = name.toUpperCase(), res = [];
-    const word = new RegExp('(^|[^A-Za-z0-9_])' + N + '(?![A-Za-z0-9_])', 'i');
+    const V = name.toUpperCase(), N = V.replace(/\./g, '\\.'), res = []; // N : le nom écrit pour une expression régulière
+    const word = new RegExp('(^|[^A-Za-z0-9_.])' + N + '(?![A-Za-z0-9_])', 'i');
     // Programme texte : sans les commentaires ni les chaînes
     let inCmt = false;
     src.value.split('\n').forEach((raw, k) => {
@@ -4382,30 +4632,35 @@
       const t = l.trim(), up = t.toUpperCase();
       let how = 'lu';
       if (new RegExp('^' + N + '\\s*:=').test(up) || new RegExp('(THEN|ELSE|DO|;)\\s*' + N + '\\s*:=').test(up)) how = 'écrit';
-      else if (new RegExp('(^|[^A-Z0-9_])' + N + '\\s*\\(').test(up)) how = 'bloc appelé';
+      else if (new RegExp('(^|[^A-Z0-9_.])' + N + '\\s*\\(').test(up)) how = 'bloc appelé';
       else if (new RegExp('^\\s*' + N + '\\s*:').test(up)) how = 'déclaré';
       res.push({ where: 'Programme, ligne ' + (k + 1), how, txt: t.slice(0, 90) });
     });
     // Ladder
     lad.rungs.forEach((g, k) => {
       const reads = [];
-      const scan = (c) => { if (c.cmp) { if (c.cmp.a === N || c.cmp.b === N) reads.push('comparaison'); } else if (c.n === N || (c.n || '').split('.')[0] === N) reads.push(c.neg ? 'contact inversé' : c.e ? 'front' : 'contact'); };
+      const scan = (c) => { if (c.cmp) { if (c.cmp.a === V || c.cmp.b === V) reads.push('comparaison'); } else if (c.n === V || (c.n || '').split('.')[0] === V) reads.push(c.neg ? 'contact inversé' : c.e ? 'front' : 'contact'); };
       g.br.forEach((row) => row.forEach((x) => { if (isGrp(x)) x.par.forEach((pb) => pb.forEach(scan)); else scan(x); }));
       reads.forEach((r) => res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'lu', txt: r }));
-      if (g.coil && g.coil.n === N) res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'écrit', txt: 'bobine ' + (g.coil.t || '( )') });
-      if (g.coil && (g.coil.pv === N || g.coil.r === N)) res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'lu', txt: 'paramètre du bloc ' + g.coil.n });
+      if (g.coil && g.coil.n === V) res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'écrit', txt: 'bobine ' + (g.coil.t || '( )') });
+      if (g.coil && (g.coil.pv === V || g.coil.r === V)) res.push({ where: 'Ladder, réseau ' + (k + 1), how: 'lu', txt: 'paramètre du bloc ' + g.coil.n });
     });
     // GRAFCET
     graf.steps.forEach((s2, i) => {
-      if (s2.acts.indexOf(N) >= 0) res.push({ where: 'GRAFCET, étape ' + i, how: 'écrit', txt: 'action de l\'étape' + (s2.nm ? ' « ' + s2.nm + ' »' : '') });
+      if (s2.acts.indexOf(V) >= 0) res.push({ where: 'GRAFCET, étape ' + i, how: 'écrit', txt: 'action de l\'étape' + (s2.nm ? ' « ' + s2.nm + ' »' : '') });
       s2.tr.forEach((t, j) => { if (word.test(t.c || '')) res.push({ where: 'GRAFCET, étape ' + i + ', transition ' + (j + 1), how: 'lu', txt: t.c }); });
     });
+    // Écran opérateur et alarmes
+    const h = scene.hmi || hmiEmpty(), at = (v) => v === V || v.indexOf(V + '.') === 0;
+    h.i.forEach((x) => { if (at(x.v)) res.push({ where: 'Écran opérateur', how: x.k === 'voyant' || x.k === 'valeur' ? 'lu' : 'écrit', txt: HMI_KINDS[x.k].toLowerCase() + ' « ' + x.l + ' »' }); });
+    h.a.forEach((x) => { if (at(x.v)) res.push({ where: 'Liste d\'alarmes', how: 'lu', txt: x.l }); });
     return res;
   }
   function showRefs(name) {
     const box = $('xrBody'); box.textContent = '';
-    const n = String(name || '').trim().split('.')[0];
-    if (!XR_NAME.test(n)) { $('xrMsg').textContent = 'Nom attendu : lettres, chiffres et _.'; $('xrMsg').className = 'err'; return; }
+    const raw = String(name || '').trim().replace(/[#"]/g, '');
+    if (!XR_NAME.test(raw)) { $('xrMsg').textContent = 'Nom attendu : lettres, chiffres et _ (et un point pour un champ : DB_LIGNE.CONSIGNE).'; $('xrMsg').className = 'err'; return; }
+    const n = xrBase(raw);
     const r = crossRefs(n);
     $('xrMsg').className = 'sub';
     const io = IO.find((d) => d.name === n.toUpperCase());
@@ -4661,6 +4916,7 @@
       if (m.t === 'bye') { detSeen = -1e9; return; }
       if (now - detSeen > 2500) return; // seulement d'une fenêtre détachée qui répond
       if (m.t === 'prog' && okStr(m.text, 64000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
+      else if (m.t === 'noms') { hmiNote(hmiPairsOk(m.p)); atHmiFollow(); } // noms changés dans l'atelier de l'autre fenêtre : l'écran opérateur suit
       else if (m.t === 'reset') { X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1); }
       else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
       else if (m.t === 'btn' && okInt(m.i, 0, 63) && (m.v === 0 || m.v === 1)) { if (mode === 'sim') X.set_button(m.i, m.v); }
@@ -4748,6 +5004,7 @@
       fast = now;
       if (!$('tab-lad').hidden) { if (!$('ladEdit').hidden) ladLive(st); else renderLadder(); }
       grafLive(); // aussi pour le pupitre, même onglet fermé
+      if (mode === 'sim') hmiLive(); // écran opérateur
       if (v3dOn) viewBtns(); // en 3D, la vue bouge sans passer par le site : « Recentrer » suit
       exoLive(); // même onglet fermé : la réussite d'un exercice s'annonce dans la ligne d'état
       if (!$('tab-wire').hidden) wireLive(st);
@@ -4821,6 +5078,279 @@
     }
   }
   requestAnimationFrame(frame);
+  // ---------- Atelier : blocs de données (DB) et types de données (structures) ----------
+  // Dans le texte du programme, comme dans une source TIA :
+  //   TYPE MOTEUR / STRUCT ... END_STRUCT; / END_TYPE          DATA_BLOCK DB_LIGNE / VAR ... END_VAR / BEGIN / END_DATA_BLOCK
+  // Dans le projet : proj.types et proj.dbs = [{ name, f: [{ n, t, v (valeur de départ), c }], of (FB ou type), raw }].
+  // Ce que le tableau ne sait pas montrer (structure écrite sur place, valeurs après BEGIN...) garde son texte (raw), sans perte.
+  const AT_DATA_MAX = 40;
+  // « TYPE » et « DATA_BLOCK » n'ouvrent une définition que suivis d'un nom : ce ne sont pas des mots réservés (même règle que le cœur).
+  function atIsDef(W, i, text) {
+    const t = W[i], nx = W[i + 1];
+    return (t.w === 'TYPE' || t.w === 'DATA_BLOCK') && !!nx && /^[\s"]*$/.test(text.slice(t.e, nx.s)) && !AT_KW.has(nx.w);
+  }
+  // Valeur de départ écrite pour ce type : texte normalisé, '' (aucune) ou null (ne convient pas).
+  function atLit(t, raw) {
+    const v = String(raw == null ? '' : raw).trim().toUpperCase().replace(/\s+/g, '');
+    if (!v) return '';
+    if (t === 'BOOL') return v === 'TRUE' || v === '1' ? 'TRUE' : v === 'FALSE' || v === '0' ? 'FALSE' : null;
+    const num = /^-?[0-9]{1,10}$/.test(v) ? parseInt(v, 10) : /^16#[0-9A-F]{1,8}$/.test(v) ? parseInt(v.slice(3), 16) : /^2#[01]{1,31}$/.test(v) ? parseInt(v.slice(2), 2) : null;
+    if (t === 'INT') return num != null && num >= -32768 && num <= 32767 ? v : null;
+    if (t === 'DINT') return num != null && Math.abs(num) <= 2147483647 ? v : null;
+    if (t === 'TIME') return atDurMs(v) != null || (num != null && num >= 0 && num <= 3600000) ? v : null;
+    return null;
+  }
+  // Champs d'une structure écrite en lignes « a, b : TYPE := valeur; // commentaire ». null : il y a autre chose.
+  function atFieldLines(text) {
+    const f = [];
+    for (const ln of text.replace(/\{[^}]*\}/g, ' ').split('\n')) {
+      const k = ln.indexOf('//'), c = k >= 0 ? atTxt(ln.slice(k + 2), 80) : '', code = (k >= 0 ? ln.slice(0, k) : ln).trim();
+      if (!code) { if (c) return null; continue; }
+      const m = /^([A-Za-z_"][A-Za-z0-9_",\s]*?)\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*(?::=\s*([^;]+?)\s*)?;$/.exec(code);
+      if (!m) return null;
+      const t = m[2].toUpperCase(), v = atLit(t, m[3]);
+      if (t === 'STRUCT' || v == null) return null;
+      for (const nm of m[1].split(',')) {
+        const n = nm.replace(/["\s]/g, '').toUpperCase();
+        if (!/^[A-Z_][A-Z0-9_]*$/.test(n) || AT_KW.has(n)) return null;
+        f.push({ n, t, v, c });
+      }
+    }
+    return f.length ? f : null;
+  }
+  // Champs d'une définition gardée en texte : seulement pour connaître leurs noms et leurs types (listes de choix, conversion en schéma).
+  // Une structure écrite sur place donne un champ { n, t: 'STRUCT', f }.
+  function atRawFields(raw) {
+    const T = raw.replace(/\(\*[\s\S]*?\*\)|\/\/[^\n]*|\{[^}]*\}/g, ' ').toUpperCase().match(/[A-Z_][A-Z0-9_]*|[^\sA-Z_]/g) || [];
+    let i = T.findIndex((x, k) => k > 1 && (x === 'VAR' || x === 'STRUCT'));
+    if (i < 0) return [];
+    const list = (deep) => { // après VAR ou STRUCT, jusqu'à END_VAR ou END_STRUCT
+      const f = [];
+      while (i < T.length && !/^(END_VAR|END_STRUCT|BEGIN|END_TYPE|END_DATA_BLOCK)$/.test(T[i]) && f.length < 1500) {
+        const names = [];
+        while (i < T.length && T[i] !== ':' && T[i] !== ';' && !/^END_/.test(T[i])) { if (/^[A-Z_]/.test(T[i])) names.push(T[i]); i++; }
+        if (T[i] !== ':') { if (T[i] === ';') i++; continue; }
+        i++; while (T[i] === '"') i++;
+        const t = T[i++] || ''; let sub = null;
+        if (t === 'STRUCT') { if (deep > 8) return f; sub = list(deep + 1); if (T[i] === 'END_STRUCT') i++; }
+        while (i < T.length && T[i] !== ';' && !/^END_/.test(T[i])) i++;
+        if (T[i] === ';') i++;
+        names.forEach((n) => f.push(sub ? { n, t, v: '', c: '', f: sub } : { n, t, v: '', c: '' }));
+      }
+      return f;
+    };
+    i++; return list(0);
+  }
+  // Une définition, de son mot-clé à son END_... : { kind: 'types' | 'dbs', d }
+  function atDataParse(W, i, e, text) {
+    const type = W[i].w === 'TYPE', d = { name: W[i + 1].w, f: [], of: '', raw: '' };
+    const all = text.slice(W[i].s, W[e].e), keep = () => { d.raw = all; d.f = atRawFields(all); d.of = ''; return { kind: type ? 'types' : 'dbs', d }; };
+    if (/\(\*/.test(all)) return keep();
+    const inner = W.slice(i + 2, e), find = (w) => inner.find((x) => x.w === w);
+    const beg = find('BEGIN'), tail = beg ? text.slice(beg.e, W[e].s) : '';
+    if (tail.trim()) return keep();
+    const open = type ? find('STRUCT') : find('VAR') || find('STRUCT');
+    const head = text.slice(W[i + 1].e, open ? open.s : beg ? beg.s : W[e].s).replace(/^"/, '').replace(/\{[^}]*\}/g, ' ').replace(/\bVERSION\s*:\s*[0-9.]+/gi, ' ').replace(/\bNON_RETAIN\b/gi, ' ').trim();
+    if (!open) {
+      const m = /^"?([A-Za-z_][A-Za-z0-9_]*)"?\s*;?$/.exec(head);
+      if (type || !m) return keep();
+      d.of = m[1].toUpperCase(); return { kind: 'dbs', d };
+    }
+    const close = [...inner].reverse().find((x) => x.w === (open.w === 'VAR' ? 'END_VAR' : 'END_STRUCT'));
+    if (!close || (head && head !== ':') || !/^\s*;?\s*$/.test(text.slice(close.e, beg ? beg.s : W[e].s))) return keep();
+    const f = atFieldLines(text.slice(open.e, close.s));
+    if (!f) return keep();
+    d.f = f; return { kind: type ? 'types' : 'dbs', d };
+  }
+  // Écrit les types puis les blocs de données ; map : où chacun se trouve dans le texte
+  function atDataBuild(proj, L, map) {
+    const line = (d) => '  ' + d.n + ' : ' + d.t + (d.v ? ' := ' + d.v : '') + ';' + (d.c ? ' // ' + d.c : '');
+    map.data = [];
+    [['types', 'TYPE'], ['dbs', 'DATA_BLOCK']].forEach(([kind, kw]) => proj[kind].forEach((d, i) => {
+      if (L.length) L.push('');
+      const l0 = L.length + 1;
+      if (d.raw) d.raw.split('\n').forEach((l) => L.push(l));
+      else if (d.of) L.push(kw + ' ' + d.name + ' ' + d.of, 'BEGIN', 'END_DATA_BLOCK');
+      else {
+        L.push(kw + ' ' + d.name, kind === 'types' ? 'STRUCT' : 'VAR');
+        d.f.forEach((x) => L.push(line(x)));
+        if (kind === 'types') L.push('END_STRUCT;', 'END_TYPE'); else L.push('END_VAR', 'BEGIN', 'END_DATA_BLOCK');
+      }
+      map.data.push({ kind, i, l0, l1: L.length });
+    }));
+  }
+  // Champs d'un type, à plat : [[« M.VITESSE », 'INT', champ]] ; deep : profondeur déjà descendue.
+  // Des types qui s'emboîtent se multiplient vite (40 champs sur 8 niveaux...) : la visite s'arrête à 1500 champs, comme
+  // le cœur à 1500 variables, et à 6000 pas. Le cœur, lui, refuse un tel programme et le dit.
+  function atFlat(proj, f, pre, deep) {
+    const out3 = []; let steps = 0;
+    const go = (list, p, k) => { for (const d of list) {
+      if (out3.length >= 1500 || ++steps > 6000) return;
+      const n = p + d.n, ty = proj.types.find((x) => x.name === d.t), sub = d.f || (ty && ty.f);
+      if (sub && k < 8) go(sub, n + '.', k + 1); else out3.push([n, d.t, d]);
+    } };
+    go(f, pre, deep); return out3;
+  }
+  // Toutes les données structurées que le programme peut nommer : blocs de données et variables d'un type structuré
+  function atPaths(proj) {
+    const of = (t, pre) => { const ty = proj.types.find((x) => x.name === t); if (ty) return atFlat(proj, ty.f, pre, 1); const fb = proj.blocks.find((b) => b.kind === 'FB' && b.name === t); return fb ? atFlat(proj, fb.iface.filter((v) => v.s === 'OUT' || v.s === 'IN'), pre, 1) : []; };
+    return proj.dbs.reduce((a, d) => a.concat(d.of ? of(d.of, d.name + '.') : atFlat(proj, d.f, d.name + '.', 0)), [])
+      .concat(proj.tags.reduce((a, g) => a.concat(proj.types.some((x) => x.name === g.t) ? of(g.t, g.n + '.') : []), []));
+  }
+  // Champs des paramètres et variables structurés du bloc ouvert : #M.VITESSE
+  const atLocalPaths = (proj, b) => (b ? b.iface : []).reduce((a, v) => { const ty = proj.types.find((x) => x.name === v.t); return ty ? a.concat(atFlat(proj, ty.f, v.n + '.', 1).map((x) => [x[0], x[1], v])) : a; }, []);
+  // Types connus d'un bloc, pour convertir son SCL en schéma : nom complet → type
+  function atTypesFor(proj, b) {
+    const types = {};
+    IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
+    proj.tags.forEach((d) => { types[d.n] = d.t; });
+    proj.dbs.forEach((d) => { if (d.of) types[d.name] = d.of; });
+    atPaths(proj).forEach(([n, t]) => { types[n] = t; });
+    atLocalPaths(proj, b).forEach(([n, t]) => { types[n] = t; });
+    b.iface.forEach((d) => { types[d.n] = d.t; });
+    return types;
+  }
+  // ---------- Renommer un champ : partout où il est écrit ----------
+  // Chaque [chemin, nouveau dernier nom], par exemple ['DB_LIGNE.VIT', 'VITESSE'] ; b : seulement dans ce bloc
+  function atRenamePaths(proj, pairs, only) {
+    const R = pairs.map(([a, nn]) => { const s = a.split('.'), last = s.pop(); return [new RegExp('(^|[^A-Za-z0-9_.])([#"]?' + s[0] + '"?\\.' + s.slice(1).map((x) => x + '\\.').join('') + ')' + last + '(?![A-Za-z0-9_])', 'gi'), nn]; });
+    const rn = (t) => R.reduce((x, [re, nn]) => String(x).replace(re, (m, p1, p2) => p1 + p2 + nn), t);
+    const walk = (list) => list.forEach((e) => { if (e.k === 'par') e.br.forEach(walk); else ['v', 'a', 'b'].forEach((k) => { if (e[k]) e[k] = rn(e[k]); }); });
+    // valeurs de départ écrites après BEGIN dans un bloc de données gardé en texte : chemins depuis le bloc
+    if (!only) proj.dbs.forEach((d) => { const p = pairs.filter(([a]) => d.raw && a.indexOf(d.name + '.') === 0), k = d.raw.search(/\bBEGIN\b/i); if (!p.length || k < 0) return; d.raw = d.raw.slice(0, k) + p.reduce((t, [a, nn]) => { const s = a.split('.').slice(1), last = s.pop(); return s.length ? t.replace(new RegExp('(^|[^A-Za-z0-9_.])(' + s.join('\\.') + '\\.)' + last + '(?![A-Za-z0-9_])', 'gi'), (m, p1, p2) => p1 + p2 + nn) : t; }, d.raw.slice(k)); });
+    proj.blocks.forEach((b) => {
+      if (only && b !== only) return;
+      if (b.lang === 'SCL') b.body = rn(b.body || '');
+      b.nets.forEach((nt) => { walk(nt.s); nt.o.forEach((o) => { ['v', 'i', 'q'].forEach((k) => { if (o[k]) o[k] = rn(o[k]); }); Object.keys(o.p || {}).forEach((k) => { o.p[k] = rn(o.p[k]); }); }); });
+    });
+  }
+  // Où se trouve une structure de ce type ? Chemins globaux, et variables locales de chaque bloc
+  function atWhereType(proj, name) {
+    const glob = []; let steps = 0; // même garde que atFlat
+    const dig = (f, pre, deep) => f.forEach((d) => { if (++steps > 20000) return; const ty = d.f ? d : proj.types.find((x) => x.name === d.t); if (!ty || deep > 8) return; if (!d.f && d.t === name) glob.push(pre + d.n); dig(ty.f, pre + d.n + '.', deep + 1); });
+    proj.dbs.forEach((d) => { if (d.of === name) glob.push(d.name); if (d.of) dig([{ n: d.name, t: d.of }], '', 0); else dig(d.f, d.name + '.', 0); });
+    dig(proj.tags, '', 0);
+    const loc = proj.blocks.map((b) => { const l = [], keep = glob.length; dig(b.iface, '', 0); l.push(...glob.splice(keep)); return [b, l]; });
+    // données d'une instance de FB lues de l'extérieur : INST.X.CHAMP
+    proj.tags.concat(proj.dbs.filter((d) => d.of).map((d) => ({ n: d.name, t: d.of }))).forEach((g) => { const k = loc.find(([b]) => b.kind === 'FB' && b.name === g.t); if (k) k[1].forEach((p) => glob.push(g.n + '.' + p)); });
+    return { glob: [...new Set(glob)], loc };
+  }
+  // L'écran opérateur suit les noms changés ici, au moment du chargement (hmiNote, atHmiFollow)
+  function atDataRename(kind, d, x, v) {
+    const old = x.n; atSnap(); x.n = v;
+    if (kind === 'dbs') { const p = d.name + '.' + old; atRenamePaths(atProj, [[p, v]]); hmiNote([[p, d.name + '.' + v]]); }
+    else {
+      const w = atWhereType(atProj, d.name);
+      if (w.glob.length) { atRenamePaths(atProj, w.glob.map((p) => [p + '.' + old, v])); hmiNote(w.glob.map((p) => [p + '.' + old, p + '.' + v])); }
+      w.loc.forEach(([b, l]) => { if (l.length) atRenamePaths(atProj, l.map((p) => [p + '.' + old, v]), b); });
+    }
+    atCommit(); atRender(true);
+  }
+
+  // ---------- Les vues « bloc de données » et « type de données » ----------
+  let atData = 0; // numéro du DB ou du type ouvert (atView : 'dbs' ou 'types')
+  const atDataTaken = (v, self) => IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v) || atProj.blocks.some((b) => b.name === v) || atProj.types.concat(atProj.dbs).some((d) => d !== self && d.name === v);
+  function atDataTree(T) {
+    const list = (kind, title, ico, addTxt) => {
+      T.appendChild(mk('div', 'at-th', title));
+      atProj[kind].forEach((d, k) => {
+        const it = mk('button', 'tb' + (k % 2 ? ' alt' : '') + (atView === kind && k === atData ? ' cur' : '')); it.dataset.d = kind + ':' + k;
+        it.appendChild(mk('span', 'ico ' + (kind === 'dbs' ? 'db' : 'udt'), ico)); it.appendChild(mk('span', 'nm', d.name + (kind === 'dbs' ? ' [DB' + (k + 1) + ']' : '')));
+        if (d.of || d.raw) it.appendChild(mk('span', 'sub', d.of || 'texte')); else it.title = d.f.map((x) => x.n).join(', ').slice(0, 200);
+        it.addEventListener('click', () => { atView = kind; atData = k; atSel = null; atRender(true); }); T.appendChild(it);
+      });
+      const add = mk('button', 'tb add', addTxt); add.dataset.add = kind;
+      add.addEventListener('click', () => {
+        if (atProj[kind].length >= AT_DATA_MAX) { atInfo('Pas plus de ' + AT_DATA_MAX + ' dans un programme.', 'err'); return; }
+        atSnap(); const pre = kind === 'dbs' ? 'DB_' : 'TYPE_'; let n = 1; while (atDataTaken(pre + n)) n++;
+        atProj[kind].push({ name: pre + n, f: [{ n: 'CHAMP1', t: 'BOOL', v: '', c: '' }], of: '', raw: '' });
+        atView = kind; atData = atProj[kind].length - 1; atCommit(); atRender(true);
+      });
+      T.appendChild(add);
+    };
+    list('dbs', 'Blocs de données', 'DB', '＋ Ajouter un bloc de données');
+    list('types', 'Types de données', '{ }', '＋ Ajouter un type de données');
+  }
+  // Réglage de la valeur de départ d'une donnée x : { t, v } ; un BOOL change d'un toucher, un nombre ou une durée se tape
+  function atStartEd(x) {
+    const simple = AT_SIMPLE.indexOf(x.t) >= 0; let vi;
+    if (x.t === 'BOOL') { const on = atLit('BOOL', x.v) === 'TRUE'; vi = mk('button', 'mono at-bool', on ? 'TRUE' : 'FALSE'); vi.setAttribute('aria-label', 'Valeur de départ de ' + x.n + ' : ' + vi.textContent + ', toucher pour changer'); vi.title = 'Valeur de départ'; vi.addEventListener('click', () => { atSnap(); x.v = on ? '' : 'TRUE'; atCommit(); atRender(true); }); }
+    else {
+      vi = mk('input', 'mono'); vi.value = x.v || ''; vi.maxLength = 20; vi.disabled = !simple && !x.v; vi.placeholder = simple ? (x.t === 'TIME' ? 'T#0MS' : '0') : '—'; vi.title = 'Valeur de départ'; vi.setAttribute('aria-label', 'Valeur de départ de ' + x.n);
+      vi.addEventListener('change', () => { const v = atLit(x.t, vi.value); if (v == null) { atInfo('« ' + vi.value + ' » ne convient pas à un ' + x.t + (x.t === 'TIME' ? ' : écrivez une durée, exemple T#2S.' : x.t === 'INT' ? ' : un nombre de -32768 à 32767 (plus grand : prenez un DINT).' : ' : un nombre entier.'), 'err'); vi.value = x.v || ''; return; } if (v === (x.v || '')) return; atSnap(); x.v = v; atCommit(); atRender(true); });
+    }
+    const dv = mk('label', 'at-dv'); dv.append(mk('span', 'sub', 'Départ'), vi); return dv; // le mot ne s'affiche que sur téléphone, où il n'y a pas d'en-têtes
+  }
+  let atDataCells = []; // cellules « valeur actuelle » : [élément, nom complet]
+  function atDataRender(H, B) {
+    const kind = atView, d = atProj[kind][atData], db = kind === 'dbs'; atDataCells = [];
+    const row = mk('div', 'at-bhead');
+    row.appendChild(mk('h2', null, d.name + (db ? ' [DB' + (atData + 1) + ']' : '')));
+    row.appendChild(mk('span', 'sub', db ? (d.of ? 'Bloc de données de type ' + d.of + '.' : 'Bloc de données : des valeurs rangées ensemble, que tous les blocs lisent et écrivent. On écrit ' + d.name + '.' + (d.f[0] ? d.f[0].n : 'CHAMP') + '.')
+      : 'Type de données : un modèle de structure, que l\'on donne comme type à une variable ou à un champ (un moteur, un vérin...).'));
+    const tools = mk('div', 'row'), nm = mk('input', 'mono'); nm.value = d.name; nm.maxLength = 24; nm.setAttribute('aria-label', db ? 'Nom du bloc de données' : 'Nom du type');
+    nm.disabled = !!d.raw;
+    nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(), old = d.name; if (v === old) return; if (!atOkName(v) || atDataTaken(v, d)) { atInfo('« ' + v + ' » : nom invalide ou déjà pris (lettres, chiffres et _, 24 caractères au plus).', 'err'); nm.value = old; return; } const k = atData, vw = atView; if (!atRenameAll([[old, v]])) { nm.value = old; return; } atView = vw; atData = k; atRender(true); });
+    const ln = mk('label', 'atf'); ln.append(mk('span', 'sub', 'Nom'), nm); tools.appendChild(ln);
+    const del = mk('button', 'danger', 'Supprimer');
+    twoStep(del, 'Supprimer', 'Confirmer la suppression', () => { atSnap(); atProj[kind].splice(atData, 1); atView = 'block'; atCommit(); atInfo(d.name + ' supprimé : les endroits du programme qui s\'en servent sont signalés en erreur.', 'sub'); atRender(true); });
+    tools.appendChild(del); row.appendChild(tools);
+    const eb = mk('div', 'at-errbar'); eb.id = 'atErrBar'; eb.setAttribute('role', 'status'); eb.addEventListener('click', () => { if (atErr && atErr.where) atGo(atErr.where); }); row.appendChild(eb);
+    H.appendChild(row);
+    if (d.raw) {
+      B.appendChild(mk('p', 'sub', 'Cette définition contient une écriture que le tableau ne montre pas (structure écrite sur place, valeurs après BEGIN, commentaire seul...). Elle se modifie ici en texte.'));
+      const ta = mk('textarea', 'mono at-raw'); ta.value = d.raw; ta.rows = Math.min(24, d.raw.split('\n').length + 1); ta.spellcheck = false; ta.setAttribute('aria-label', 'Texte de ' + d.name);
+      ta.addEventListener('change', () => {
+        const W = atWords(ta.value), end = kind === 'types' ? 'END_TYPE' : 'END_DATA_BLOCK', e = W.findIndex((x) => x.w === end);
+        if (!W.length || !atIsDef(W, 0, ta.value) || (W[0].w === 'TYPE') !== (kind === 'types') || e !== W.length - 1) { atInfo('Le texte doit commencer par ' + (kind === 'types' ? 'TYPE' : 'DATA_BLOCK') + ' et finir par ' + end + '.', 'err'); return; }
+        atSnap(); atProj[kind][atData] = atDataParse(W, 0, e, ta.value).d; atCommit(); atRender(true);
+      });
+      B.appendChild(ta); return;
+    }
+    const tbl = mk('div', 'at-table'), hd = mk('div', 'at-sec'); hd.appendChild(mk('strong', null, d.of ? 'Contenu' : 'Champs'));
+    if (!d.of) {
+      const add = mk('button', 'mini', '＋'); add.title = 'Ajouter un champ'; add.setAttribute('aria-label', 'Ajouter un champ');
+      add.addEventListener('click', () => { atSnap(); let k = d.f.length + 1; while (d.f.some((x) => x.n === 'CHAMP' + k)) k++; const last = d.f[d.f.length - 1]; d.f.push({ n: 'CHAMP' + k, t: last ? last.t : 'BOOL', v: '', c: '' }); atCommit(); atRender(true); });
+      hd.appendChild(add);
+    }
+    tbl.appendChild(hd);
+    const cols = mk('div', 'at-row dat at-cols'); ['Nom', 'Type', 'Valeur de départ', db ? 'Valeur actuelle' : '', 'Commentaire', ''].forEach((t) => cols.appendChild(mk('span', 'sub', t))); tbl.appendChild(cols);
+    const now = (path) => { const s = mk('span', 'mono at-now', ''); if (db) atDataCells.push([s, path]); return s; };
+    let z = 0; const zebra = () => (z++ % 2 ? ' alt' : '');
+    let rows = 0;
+    const inner = (list, pre, deep) => list.forEach((x) => { // champs d'une structure : on les lit ici, ils se modifient dans leur type
+      if (++rows > 300) { if (rows === 301) tbl.appendChild(mk('p', 'sub', 'La suite n\'est pas affichée (plus de 300 champs).')); return; }
+      const r = mk('div', 'at-row dat ro' + zebra()), ty = x.f ? x : atProj.types.find((q) => q.name === x.t), n = mk('span', 'mono', x.n); n.style.paddingLeft = (12 * deep) + 'px';
+      r.append(n, mk('span', 'sub', x.t), mk('span', 'mono sub', ty ? '' : x.v || (x.t === 'BOOL' ? 'FALSE' : AT_SIMPLE.indexOf(x.t) >= 0 ? '0' : '')), ty ? mk('span') : now(pre + x.n), mk('span', 'sub', x.c || ''), mk('span')); tbl.appendChild(r);
+      if (ty && deep < 6) inner(ty.f, pre + x.n + '.', deep + 1);
+    });
+    if (d.of) { const ty = atProj.types.find((q) => q.name === d.of), fb = atProj.blocks.find((b) => b.kind === 'FB' && b.name === d.of); inner(ty ? ty.f : fb ? fb.iface.filter((v) => v.s !== 'TEMP' && v.s !== 'INOUT') : [], d.name + '.', 0); }
+    const names = atProj.types.map((x) => x.name).filter((n) => db || n !== d.name);
+    d.f.forEach((x, j) => {
+      const r = mk('div', 'at-row dat' + zebra());
+      const ni = mk('input', 'mono'); ni.value = x.n; ni.maxLength = 24; ni.setAttribute('aria-label', 'Nom du champ');
+      ni.addEventListener('change', () => { const v = ni.value.trim().toUpperCase(); if (v === x.n) return; if (!atOkName(v) || d.f.some((q) => q.n === v)) { atInfo('« ' + v + ' » : nom invalide ou déjà pris dans ' + d.name + '.', 'err'); ni.value = x.n; return; } atDataRename(kind, d, x, v); });
+      const ty = mk('select'); ty.setAttribute('aria-label', 'Type de ' + x.n);
+      AT_BASE.concat(names).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+      if (![...ty.options].some((o) => o.value === x.t)) { const o = mk('option', null, x.t); o.value = x.t; ty.appendChild(o); }
+      ty.value = x.t; ty.addEventListener('change', () => { atSnap(); x.t = ty.value; if (!atLit(x.t, x.v)) x.v = ''; atCommit(); atRender(true); });
+      const vi = atStartEd(x);
+      const cm = mk('input'); cm.value = x.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire de ' + x.n);
+      cm.addEventListener('change', () => { atSnap(); x.c = atTxt(cm.value, 80).replace(/@/g, ''); atCommit(); });
+      const rm = mk('button', 'mini danger', '✕'); rm.title = 'Supprimer ' + x.n; rm.setAttribute('aria-label', 'Supprimer ' + x.n); rm.disabled = d.f.length < 2;
+      rm.addEventListener('click', () => { atSnap(); d.f.splice(j, 1); atCommit(); atRender(true); });
+      const sub = atProj.types.find((q) => q.name === x.t);
+      r.append(ni, ty, vi, sub || !db ? mk('span') : now(d.name + '.' + x.n), cm, rm); tbl.appendChild(r);
+      if (sub) inner(sub.f, d.name + '.' + x.n + '.', 1);
+    });
+    B.appendChild(tbl); atDataLive();
+  }
+  // Valeurs en direct du programme chargé (rien si le DB n'est pas encore chargé)
+  function atDataLive() {
+    if (!atOpen || atView !== 'dbs' || !atDataCells.length) return;
+    const V = watchValues(state());
+    atDataCells.forEach(([el, n]) => { const x = V[n], t = !x ? '—' : x.b ? (x.v ? 'TRUE' : 'FALSE') : String(x.v); if (el.textContent !== t) el.textContent = t; el.classList.toggle('on', !!(x && x.b && x.v)); });
+  }
   // ---------- Atelier de programmation (façon TIA Portal) : le projet ----------
   // Le programme reste UN texte source (comme une « source externe » TIA) : table des variables API (VAR globales),
   // blocs FUNCTION (FC), FUNCTION_BLOCK (FB) et ORGANIZATION_BLOCK (OB, le programme cyclique « Main »).
@@ -4861,9 +5391,9 @@
     text.split('\n').forEach((ln) => {
       const k = ln.indexOf('//'), cmt = k >= 0 ? atTxt(ln.slice(k + 2), 80) : '', code = (k >= 0 ? ln.slice(0, k) : ln).replace(/\(\*[\s\S]*?\*\)/g, ' ');
       code.split(';').forEach((part) => {
-        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)(?:\s+AT\s+(%[IQMiqm][Ww]?[0-9]{1,5}(?:\.[0-7])?))?\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*$/i.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
+        const m = /^\s*([A-Za-z_#"][A-Za-z0-9_",\s#]*?)(?:\s+AT\s+(%[IQMiqm][Ww]?[0-9]{1,5}(?:\.[0-7])?))?\s*:\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*(?::=\s*([^:=;]{1,40}?)\s*)?$/i.exec(part.replace(/\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR|END_VAR)\b/gi, ' '));
         if (!m) return;
-        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[3].toUpperCase(), c: cmt, a: m[2] ? m[2].toUpperCase() : '' }));
+        m[1].split(',').map((x) => x.replace(/["#\s]/g, '').toUpperCase()).filter(Boolean).forEach((nm) => res.push({ n: nm, t: m[3].toUpperCase(), c: cmt, a: m[2] ? m[2].toUpperCase() : '', v: m[4] ? m[4].toUpperCase() : '' }));
       });
     });
     return res;
@@ -4873,11 +5403,20 @@
   // opt.trust : ne pas comparer le texte de chaque schéma à ce que ce schéma produit (voir atDrift) ; pour un renommage,
   // où le texte vient d'être renommé et les réseaux pas encore.
   function atParse(text, opt) {
-    const W = atWords(text), proj = { head: '', tags: [], autoTags: [], blocks: [] };
+    const W = atWords(text), proj = { head: '', tags: [], autoTags: [], types: [], dbs: [], blocks: [] };
     const top = []; let cursor = 0, i = 0, ob = null;
     const pushTop = (a, b) => { if (b > a) top.push(text.slice(a, b)); };
     while (i < W.length) {
       const t = W[i];
+      if (atIsDef(W, i, text)) { // type de données ou bloc de données (voir 21-atelier-donnees.js)
+        const endW = t.w === 'TYPE' ? 'END_TYPE' : 'END_DATA_BLOCK';
+        let e = i + 2; while (e < W.length && W[e].w !== endW) e++;
+        if (e >= W.length) break;
+        pushTop(cursor, t.s);
+        const r = atDataParse(W, i, e, text); proj[r.kind].push(r.d);
+        cursor = W[e].e; if (text[cursor] === ';') cursor++;
+        i = e + 1; continue;
+      }
       if (t.w === 'VAR') {
         let j = i + 1; while (j < W.length && W[j].w !== 'END_VAR' && !AT_END[W[j].w]) j++;
         if (j >= W.length || W[j].w !== 'END_VAR') break;
@@ -4902,7 +5441,7 @@
         hw.forEach((h, k) => {
           const sec = AT_SECS.find((x) => x[1] === h.w); if (!sec) return;
           const endk = hw.slice(k + 1).find((x) => x.w === 'END_VAR'); if (!endk) return;
-          atDecls(head.slice(h.e, endk.s)).forEach((d) => { blk.iface.push({ s: sec[0], n: d.n, t: d.t, c: atAuto(d.c) ? '' : d.c, auto: atAuto(d.c) }); });
+          atDecls(head.slice(h.e, endk.s)).forEach((d) => { blk.iface.push({ s: sec[0], n: d.n, t: d.t, v: d.v, c: atAuto(d.c) ? '' : d.c, auto: atAuto(d.c) }); });
         });
         const autoI = blk.iface.filter((v) => v.auto);
         blk.iface = blk.iface.filter((v) => !v.auto);
@@ -4921,7 +5460,7 @@
     }
     if (i < W.length) {
       // Texte mal formé (bloc non terminé...) : on le garde tel quel comme corps de Main, le cœur dira où est l'erreur.
-      return { head: '', tags: [], autoTags: [], blocks: [{ kind: 'OB', name: 'MAIN', lang: 'SCL', iface: [], body: text.replace(/\s+$/, ''), nets: [], cmt: '', raw: true }] };
+      return { head: '', tags: [], autoTags: [], types: [], dbs: [], blocks: [{ kind: 'OB', name: 'MAIN', lang: 'SCL', iface: [], body: text.replace(/\s+$/, ''), nets: [], cmt: '', raw: true }] };
     }
     pushTop(cursor, text.length);
     // Début du texte fait seulement de commentaires : l'en-tête du programme
@@ -5013,7 +5552,7 @@
   }
   // Expression de calcul (boîte CALCULATE) : noms, nombres, + - * / MOD et parenthèses, sans commentaire
   const atExpr = (v) => { const u = atTxt(v, 160).toUpperCase(); return /^[A-Z0-9_#".%+\-*\/() ]{1,160}$/.test(u) && u.indexOf('//') < 0 && u.indexOf('(*') < 0 && u.indexOf('*)') < 0 ? u : ''; };
-  const atOpnd = (v) => { const u = atTxt(v, 60).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) || atDurMs(u) != null ? u : ''; };
+  const atOpnd = (v) => { const u = atTxt(v, 100).toUpperCase().replace(/\s+/g, ''); return AT_OPND.test(u) || AT_VAL.test(u) || atDurMs(u) != null ? u : ''; };
   const AT_CMP = ['==', '<>', '<', '<=', '>', '>='];
   const AT_BOX = {
     TON: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TON' }, TOF: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TOF' }, TP: { ins: ['PT'], outs: ['ET'], q: true, inst: 'TP' },
@@ -5165,7 +5704,7 @@
   }
   function atBuildIn(proj) {
     const L = [], map = { tags: null, blocks: [] };
-    const decl = (d) => '  ' + d.n + (d.a ? ' AT ' + d.a : '') + ' : ' + d.t + ';' + (d.c ? ' // ' + d.c : '');
+    const decl = (d) => '  ' + d.n + (d.a ? ' AT ' + d.a : '') + ' : ' + d.t + (d.v ? ' := ' + d.v : '') + ';' + (d.c ? ' // ' + d.c : '');
     // Mémoires de fronts des réseaux : statiques dans un FB, globales ailleurs (créées automatiquement)
     const autoG = [], bodies = new Map();
     proj.blocks.forEach((b) => {
@@ -5178,6 +5717,7 @@
       bodies.set(b, { nets, autoS, autoT: (ctx.rlo ? [{ n: '_RLO', t: 'BOOL' }] : []).concat(Array.from({ length: ctx.tmpMax || 0 }, (_, j) => ({ n: '_P' + (j + 1), t: 'BOOL' }))) });
     });
     if (proj.head) proj.head.split('\n').forEach((l) => L.push(l));
+    atDataBuild(proj, L, map);
     if (proj.tags.length || autoG.length) {
       if (L.length) L.push('');
       const l0 = L.length + 1; L.push('VAR');
@@ -5221,6 +5761,7 @@
   // Où est la ligne n du texte ? → { block (index dans proj.blocks), line (dans le corps), net } ou { tags: true }
   function atWhere(map, n) {
     if (map.tags && n >= map.tags.l0 && n <= map.tags.l1) return { tags: true };
+    const dt = (map.data || []).find((d) => n >= d.l0 && n <= d.l1); if (dt) return { data: dt.kind, i: dt.i, line: n - dt.l0 + 1 };
     for (const info of map.blocks) {
       if (n < info.l0 || n > info.l1) continue;
       const bi = atProj.blocks.findIndex((b) => b.name === info.name);
@@ -5269,7 +5810,7 @@
       if (/^%[IQM][0-9]/.test(x)) return 'BOOL';
       const u = x.replace(/[#"]/g, ''), parts = u.split('.');
       if (parts.length > 1) { const last = parts[parts.length - 1]; if (/^%X/.test(last) || last === 'Q') return 'BOOL'; if (last === 'ET' || last === 'CV') return 'INT'; }
-      return types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');
+      return types[u] || types[parts[0]] || (parts.length > 1 ? types[u] || 'BOOL' : 'BOOL');
     };
     const neg = (list) => {
       // NOT d'une série → OU des négations ; NOT d'un OU → série des négations (De Morgan)
@@ -5348,7 +5889,7 @@
       const box = intBox(dst); need('o', ';'); return { out: box };
     }
     function callOut() {
-      const nm = opnd(), base = bare(nm), ty = types[base] || '';
+      const nm = opnd(), base = bare(nm), ty = types[nm.replace(/[#"]/g, '')] || types[base] || '';
       need('o', '(');
       const args = {};
       while (!is('o', ')')) {
@@ -5487,6 +6028,12 @@
     return e;
   }
   const LCW = 104, LRH = 76, LWY = 40; // largeur d'un élément, hauteur d'une ligne, hauteur du fil dans la ligne
+  // Largeur d'un élément : une case, ou plus si son nom (DB_LIGNE.M.MARCHE) n'y tient pas ; une comparaison garde la place de ses valeurs
+  const atNw = (v, more) => Math.round(String(v || '').length * 7.3 + more);
+  const atLw = (e) => Math.max(LCW, e.k === 'not' ? 0 : e.k === 'cmp' ? atNw(String(e.a || '').length > String(e.b || '').length ? e.a : e.b, 58) : atNw(e.v, 16));
+  // Place ajoutée devant une sortie : nom de bobine large, ou longs paramètres à gauche d'une boîte
+  const atOutPad = (o) => (o.k !== 'box' ? Math.max(0, atNw(o.v, 16) - LCW) : Math.max(0, ...Object.keys(o.p || {}).map((n) => (atIsOutPin(o, n) ? 0 : Math.round(String(o.p[n] || '').length * 6.8) - 52))));
+  const atIsOutPin = (o, n) => (o.f === 'CALL' ? atCallParams(o).some((d) => d.n === n && d.s === 'OUT') : (AT_BOX[o.f] ? AT_BOX[o.f].outs : []).indexOf(n) >= 0);
   // { net } | { net, path } | { net, out } | { net, gate: { l, e } } : porte & du logigramme, faite des éléments 0 à e de la
   // liste de chemin l (gate.pin : porte qui reçoit aussi le courant d'avant un groupe, non modifiable directement)
   // | { net, at: { l, i } } : point d'insertion posé sur un fil, avant l'élément de rang i de la liste de chemin l
@@ -5516,7 +6063,7 @@
   // ---------- Taille et dessin LAD ----------
   function atLsize(list) {
     let w = 0, h = 1;
-    list.forEach((e) => { if (e.k === 'par') { const s2 = e.br.map(atLsize); w += Math.max(...s2.map((x) => x.w)); h = Math.max(h, s2.reduce((a, x) => a + x.h, 0)); } else { w += 1; } });
+    list.forEach((e) => { if (e.k === 'par') { const s2 = e.br.map(atLsize); w += Math.max(...s2.map((x) => x.w)); h = Math.max(h, s2.reduce((a, x) => a + x.h, 0)); } else { w += atLw(e) / LCW; } });
     return { w, h };
   }
   const AT_BOX_ROWS = (o) => (o.k !== 'box' ? 1 : o.f === 'CALL' ? Math.max(2, Math.ceil((atCallParams(o).length + 2) * 22 / LRH)) : 2);
@@ -5562,7 +6109,7 @@
           const bw = sizes[bi].w;
           atLdraw(g, b, cx, by, bw, me.concat([bi]), st, live, onPick);
           const bend = live && (atLflowEnd(st, me.concat([bi]), b, s0.pin));
-          if (bw < w) atSv('line', { x1: cx + bw * LCW, y1: by + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
+          if (bw < w - 0.005) atSv('line', { x1: cx + bw * LCW, y1: by + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
           if (bi > 0) atSv('line', { x1: cx + w * LCW, y1: y + LWY, x2: cx + w * LCW, y2: by + LWY, class: 'w' + (bend ? ' on' : '') }, g);
           by += sizes[bi].h * LRH;
         });
@@ -5571,17 +6118,18 @@
         hd.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
         cx += w * LCW; return;
       }
+      const x0 = cx, ew = atLw(e); cx += (ew - LCW) / 2; // le symbole reste au milieu de sa case ; les fils vont d'un bord à l'autre
       const ge = atSv('g', { class: 'lad-el' + (sel ? ' sel' : '') + (live && s0.pout ? ' on' : ''), 'data-p': key }, g);
-      atSv('rect', { x: cx + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
+      atSv('rect', { x: x0 + 2, y: y + 2, width: ew - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
       const win = live && s0.pin, wout = live && s0.pout, wy = y + LWY;
-      atSv('line', { x1: cx, y1: wy, x2: cx + 36, y2: wy, class: 'w' + (win ? ' on' : '') }, ge);
-      atSv('line', { x1: cx + 68, y1: wy, x2: cx + LCW, y2: wy, class: 'w' + (wout ? ' on' : '') }, ge);
+      atSv('line', { x1: x0, y1: wy, x2: cx + 36, y2: wy, class: 'w' + (win ? ' on' : '') }, ge);
+      atSv('line', { x1: cx + 68, y1: wy, x2: x0 + ew, y2: wy, class: 'w' + (wout ? ' on' : '') }, ge);
       if (e.k === 'cmp') {
         atSv('rect', { x: cx + 30, y: wy - 16, width: 44, height: 32, rx: 3, class: 'sym' }, ge);
         atSv('text', { x: cx + 52, y: wy + 5, class: 'op mid' }, ge, e.op === '==' ? '=' : e.op);
         atSv('text', { x: cx + LCW / 2, y: y + 13, class: 'opnd mid' + (e.a ? '' : ' miss') }, ge, e.a || '<??.?>');
         atSv('text', { x: cx + LCW / 2, y: wy + 31, class: 'opnd mid' + (e.b ? '' : ' miss') }, ge, e.b || '<??.?>');
-        if (live) { const a = live.val(e.a), b = live.val(e.b); atSv('text', { x: cx + LCW - 4, y: y + 13, class: 'lv end' }, ge, a == null ? '' : String(a)); atSv('text', { x: cx + LCW - 4, y: wy + 31, class: 'lv end' }, ge, b == null ? '' : String(b)); }
+        if (live) { const a = live.val(e.a), b = live.val(e.b); atSv('text', { x: x0 + ew - 4, y: y + 13, class: 'lv end' }, ge, a == null ? '' : String(a)); atSv('text', { x: x0 + ew - 4, y: wy + 31, class: 'lv end' }, ge, b == null ? '' : String(b)); }
         atSv('line', { x1: cx + 36, y1: wy, x2: cx + 30, y2: wy, class: 'w' }, ge); atSv('line', { x1: cx + 74, y1: wy, x2: cx + 68, y2: wy, class: 'w' }, ge);
       } else {
         atSv('line', { x1: cx + 38, y1: wy - 14, x2: cx + 38, y2: wy + 14, class: 'sym' }, ge);
@@ -5594,9 +6142,9 @@
       }
       atTip(ge, e.k === 'cmp' ? [e.a, e.b] : [e.v]);
       ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ path: me }); });
-      cx += LCW;
+      cx = x0 + ew;
     });
-    if (cx < x + W * LCW) atSv('line', { x1: cx, y1: y + LWY, x2: x + W * LCW, y2: y + LWY, class: 'w' + (live && atLflowEndList(st, path, list) ? ' on' : '') }, g);
+    if (cx < x + W * LCW - 0.5) atSv('line', { x1: cx, y1: y + LWY, x2: x + W * LCW, y2: y + LWY, class: 'w' + (live && atLflowEndList(st, path, list) ? ' on' : '') }, g);
     // Points d'insertion (au-dessus des éléments, mais à l'écart de leur symbole et de la poignée d'un groupe parallèle) :
     // au début de la liste, entre deux éléments, et au bout du réseau. Dans l'atelier seulement (pas dans l'onglet Ladder).
     if (atOpen && onPick && list.length) {
@@ -5609,7 +6157,7 @@
           const zx = e.k === 'par' ? bx - 36 : prevPar ? bx - 6 : bx - 22, zw = e.k === 'par' ? 28 : prevPar ? 28 : 44;
           atInsZone(g, zx, wy - 22, zw, 44, path, i, onPick); if (atInsIs(path, i)) atInsMark(g, zx + zw / 2, wy);
         }
-        bx += (e.k === 'par' ? Math.max(...e.br.map((b2) => atLsize(b2).w)) : 1) * LCW;
+        bx += e.k === 'par' ? Math.max(...e.br.map((b2) => atLsize(b2).w)) * LCW : atLw(e);
       });
       if (root) { const prevPar = list[list.length - 1].k === 'par', zx = prevPar ? bx - 6 : bx - 22, zw = prevPar ? 28 : 44; atInsZone(g, zx, wy - 22, zw, 44, path, list.length, onPick); if (atInsIs(path, list.length)) atInsMark(g, zx + zw / 2, wy); }
     }
@@ -5622,9 +6170,11 @@
   function atLout(g, o, x, y, rlo, live, onPick, k) {
     const sel = atSel && atSel.net === atNetCur && atSel.out === k, ge = atSv('g', { class: 'lad-out' + (sel ? ' sel' : '') + (live && rlo ? ' on' : ''), 'data-o': k }, g), wy = y + LWY;
     ge.addEventListener('click', (ev) => { ev.stopPropagation(); onPick({ out: k }); });
+    const pad = atOutPad(o), xl = x; // xl : bord gauche, où le fil arrive
     if (o.k !== 'box') {
-      atSv('rect', { x: x + 2, y: y + 2, width: LCW - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
-      atSv('line', { x1: x, y1: wy, x2: x + 36, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
+      x += pad / 2;
+      atSv('rect', { x: xl + 2, y: y + 2, width: LCW + pad - 4, height: LRH - 4, rx: 6, class: 'hit' }, ge);
+      atSv('line', { x1: xl, y1: wy, x2: x + 36, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
       atSv('path', { d: 'M' + (x + 44) + ' ' + (wy - 13) + ' Q' + (x + 34) + ' ' + wy + ' ' + (x + 44) + ' ' + (wy + 13), class: 'sym' }, ge);
       atSv('path', { d: 'M' + (x + 60) + ' ' + (wy - 13) + ' Q' + (x + 70) + ' ' + wy + ' ' + (x + 60) + ' ' + (wy + 13), class: 'sym' }, ge);
       const t = { coil: '', ncoil: '/', set: 'S', reset: 'R' }[o.k];
@@ -5636,9 +6186,9 @@
     }
     const spec = AT_BOX[o.f], ins = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s !== 'OUT').map((d) => d.n) : spec.ins;
     const outs = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s === 'OUT').map((d) => d.n) : (spec.q ? ['Q'] : []).concat(spec.outs);
-    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70, bw = 120;
+    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70 + pad, bw = 120;
     atBoxH = bh;
-    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
+    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60 + pad, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
     atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
     atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
     const title = o.f === 'CALL' ? (o.b || '???') : o.f === 'CALC' ? 'CALCULATE' : o.f;
@@ -5820,7 +6370,8 @@
       });
       if (!nt.o.length) atSv('text', { x: xs + 8, y: LWY + 5, class: 'hintsvg' }, g, '→ ajoutez une bobine ou une boîte');
       rows = Math.max(rows, Math.ceil(oy / LRH));
-      W = xs + 2 * LCW + 180; H = rows * LRH + 8;
+      const outW = (o) => (o.k === 'box' ? 206 + Math.max(0, ...[o.q].concat(Object.keys(o.p || {}).filter((n) => atIsOutPin(o, n)).map((n) => o.p[n])).map((v) => String(v || '').length * 6.8)) : LCW) + atOutPad(o);
+      W = Math.ceil(xs + Math.max(2 * LCW + 180, ...nt.o.map(outW)) + (nt.o.some(atOutPad) ? 12 : 0)); H = rows * LRH + 8;
     } else {
       const root = atFsize(atFnode(nt.s, [], null, { n: 0 }));
       let rlo = false;
@@ -5839,7 +6390,7 @@
           yb = py + atFout(g, o, xo, py, live, rlo, root.neg ? root : null, pick, j);
           const names = o.k === 'box' ? [o.q].concat(Object.keys(o.p).map((n2) => o.p[n2])) : [o.v];
           const len = Math.max(...names.map((v) => String(v || '').length));
-          right = Math.max(right, o.k === 'box' ? xo + 206 + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
+          right = Math.max(right, o.k === 'box' ? xo + 206 + atOutPad(o) + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
         });
         atSv('line', { x1: xr, y1: oy, x2: nt.o.length ? xo : xs, y2: oy, class: wc }, gw);
         if (atOpen && nt.s.length) { atInsZone(g, xr + 1, oy - 18, xs - xr + 4, 36, [], nt.s.length, pick); if (atInsIs([], nt.s.length)) atInsMark(g, xr + 12, oy); }
@@ -5891,7 +6442,7 @@
   ];
   // Nom libre : préfixe + numéro, absent des E/S, de la table des variables, des interfaces et des blocs
   function atFreeName(prefix) {
-    const used = new Set(IO.map((d) => d.name).concat(atProj.tags.map((d) => d.n), atProj.blocks.map((b) => b.name)));
+    const used = new Set(IO.map((d) => d.name).concat(atProj.tags.map((d) => d.n), atProj.blocks.map((b) => b.name), atProj.dbs.map((d) => d.name), atProj.types.map((d) => d.name)));
     atProj.blocks.forEach((b) => b.iface.forEach((d) => used.add(d.n)));
     for (let k = 1; k < 999; k++) { const n = prefix + k; if (!used.has(n)) return n; }
     return prefix + 'X';
@@ -6158,19 +6709,21 @@
     const tags = (ok) => atProj.tags.filter((d) => ok(d.t)).map((d) => d.n);
     const loc = (ok, write) => b.iface.filter((d) => ok(d.t) && !(write && d.s === 'IN')).map((d) => '#' + d.n);
     const insts = atProj.tags.concat(b.iface);
+    const paths = atPaths(atProj), data = (ok) => paths.filter((d) => ok(d[1])).map((d) => d[0]), locP = atLocalPaths(atProj, b), locD = (ok, write) => locP.filter((d) => ok(d[1]) && !(write && d[2].s === 'IN')).map((d) => '#' + d[0]);
+    const inDb = paths.filter((d) => AT_BASE.indexOf(d[1]) >= 4).map((d) => ({ n: d[0], t: d[1] })); // temporisations et compteurs rangés dans un DB
     if (kind === 'br') {
-      add('Entrées', io(true, false)); add('Variables', tags(isB)); add('Bloc', loc(isB, false)); add('Sorties', io(false, false));
-      add('Temporisations, compteurs', insts.filter((d) => AT_BASE.indexOf(d.t) >= 4).map((d) => d.n + '.Q'));
-    } else if (kind === 'bw') { add('Sorties', io(false, false)); add('Variables', tags(isB)); add('Bloc', loc(isB, true)); }
+      add('Entrées', io(true, false)); add('Variables', tags(isB)); add('Blocs de données', data(isB)); add('Bloc', loc(isB, false).concat(locD(isB, false))); add('Sorties', io(false, false));
+      add('Temporisations, compteurs', insts.concat(inDb).filter((d) => AT_BASE.indexOf(d.t) >= 4).map((d) => d.n + '.Q'));
+    } else if (kind === 'bw') { add('Sorties', io(false, false)); add('Variables', tags(isB)); add('Blocs de données', data(isB)); add('Bloc', loc(isB, true).concat(locD(isB, true))); }
     else if (kind === 'nr' || kind === 'count') {
       if (kind === 'count') add('Valeurs', ['1', '2', '3', '5', '10']);
-      add('Entrées', io(true, true)); add('Variables', tags(isN)); add('Bloc', loc(isN, false)); add('Sorties', io(false, true));
-      add('Temporisations, compteurs', insts.filter((d) => ['TON', 'TOF', 'TP'].indexOf(d.t) >= 0).map((d) => d.n + '.ET').concat(insts.filter((d) => d.t === 'CTU' || d.t === 'CTD').map((d) => d.n + '.CV')));
-    } else if (kind === 'nw') { add('Variables', tags(isN)); add('Bloc', loc(isN, true)); add('Sorties', io(false, true)); }
-    else if (kind === 'time') { add('Durées', ['T#500MS', 'T#1S', 'T#2S', 'T#5S', 'T#10S', 'T#30S', 'T#1M']); add('Variables', tags((t) => t === 'TIME')); }
+      add('Entrées', io(true, true)); add('Variables', tags(isN)); add('Blocs de données', data(isN)); add('Bloc', loc(isN, false).concat(locD(isN, false))); add('Sorties', io(false, true));
+      add('Temporisations, compteurs', insts.concat(inDb).filter((d) => ['TON', 'TOF', 'TP'].indexOf(d.t) >= 0).map((d) => d.n + '.ET').concat(insts.concat(inDb).filter((d) => d.t === 'CTU' || d.t === 'CTD').map((d) => d.n + '.CV')));
+    } else if (kind === 'nw') { add('Variables', tags(isN)); add('Blocs de données', data(isN)); add('Bloc', loc(isN, true).concat(locD(isN, true))); add('Sorties', io(false, true)); }
+    else if (kind === 'time') { add('Durées', ['T#500MS', 'T#1S', 'T#2S', 'T#5S', 'T#10S', 'T#30S', 'T#1M']); add('Variables', tags((t) => t === 'TIME').concat(data((t) => t === 'TIME'))); }
     else if (kind && kind.indexOf('inst:') === 0) {
       const t = kind.slice(5);
-      add('Instances ' + t, (b.kind === 'FB' ? b.iface.filter((d) => d.s === 'STAT' && d.t === t).map((d) => d.n) : []).concat(atProj.tags.filter((d) => d.t === t).map((d) => d.n)));
+      add('Instances ' + t, (b.kind === 'FB' ? b.iface.filter((d) => d.s === 'STAT' && d.t === t).map((d) => d.n) : []).concat(atProj.tags.filter((d) => d.t === t).map((d) => d.n), inDb.filter((d) => d.t === t).map((d) => d.n), atProj.dbs.filter((d) => d.of === t).map((d) => d.name)));
     }
     return G;
   }
@@ -6213,7 +6766,7 @@
     let inp;
     if (opts && opts.choices) { inp = mk('select'); opts.choices.forEach(([v, t]) => { const o2 = mk('option', null, t); o2.value = v; inp.appendChild(o2); }); inp.value = value; inp.addEventListener('change', () => on(inp.value)); }
     else {
-      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 60; inp.spellcheck = false; inp.autocapitalize = 'characters';
+      inp = mk('input', 'mono'); inp.type = 'text'; inp.value = value || ''; inp.maxLength = 100; inp.spellcheck = false; inp.autocapitalize = 'characters';
       if (!(opts && opts.pick)) inp.setAttribute('list', 'atNames'); // les champs qui ont leur liste de choix n'ont pas besoin de celle du navigateur
       if (opts && opts.ph) inp.placeholder = opts.ph;
       const go = () => { if (atPickHold) return; const v = inp.value.trim().toUpperCase(); if (v === (value || '')) return; atPick = null; const c = opts && opts.expr ? atExpr(v) : atOpnd(v); if (v && !c) { atInfo('« ' + v + ' » n\'est pas un opérande valide : un nom (S1, MARCHE, T1.Q, #local, "GLOBAL") ou une valeur (5, TRUE, T#2S).', 'err'); inp.value = value || ''; return; } on(c); };
@@ -6322,7 +6875,7 @@
       // Visualisation : valeurs des variables écrites sur cette ligne
       if (live) {
         const vals = [];
-        const re = /([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*:=/g; let m;
+        const re = /([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*:=/g; let m;
         while ((m = re.exec(ln.replace(/\/\/.*$/, ''))) && vals.length < 3) { const v = live.val(m[1].toUpperCase()); if (v != null) vals.push(m[1].replace(/[#"]/g, '').toUpperCase() + ' = ' + (live.isBool(m[1].toUpperCase()) ? (v ? 'TRUE' : 'FALSE') : v)); }
         const cm = /^\s*(IF|ELSIF)\s+(.*)\s+THEN/i.exec(ln);
         if (cm) { const t = live.cond(cm[2]); if (t != null) vals.unshift(t ? 'vrai' : 'faux'); }
@@ -6335,7 +6888,7 @@
 
   // Complétion : noms connus à partir du début de mot tapé
   function sclWordAt(ta) {
-    const p = ta.selectionStart, t = ta.value.slice(0, p), m = /([#"]?[A-Za-z_][A-Za-z0-9_]*)$/.exec(t);
+    const p = ta.selectionStart, t = ta.value.slice(0, p), m = /([#"]?[A-Za-z_][A-Za-z0-9_]*(?:"?\.[A-Za-z0-9_]*)*)$/.exec(t);
     return m ? { w: m[1], s: p - m[1].length, e: p } : null;
   }
   let sclPop = { list: [], k: 0, at: null };
@@ -6344,7 +6897,7 @@
     if (!at || (!force && at.w.replace(/[#"]/g, '').length < 1)) { pop.hidden = true; return; }
     const pref = at.w.replace(/[#"]/g, '').toUpperCase(), names = atKnownNames(), seen = new Set(), list = [];
     const add = (n, kind) => { if (n.indexOf(pref) === 0 && n !== pref && !seen.has(n)) { seen.add(n); list.push([n, kind]); } };
-    names.loc.forEach((n) => add(n, 'local')); names.glob.forEach((n) => add(n, names.io.has(n) ? 'E/S' : 'global')); names.blk.forEach((n) => add(n, 'bloc'));
+    names.loc.forEach((n) => add(n, 'local')); names.glob.forEach((n) => add(n, names.io.has(n) ? 'E/S' : 'global')); names.blk.forEach((n) => add(n, 'bloc')); names.data.forEach((n) => add(n, 'donnée'));
     SCL_SNIP.forEach(([n]) => add(n, 'mot-clé')); ['THEN', 'END_IF', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'XOR', 'MOD'].forEach((n) => add(n, 'mot-clé'));
     if (!list.length) { pop.hidden = true; return; }
     sclPop = { list: list.slice(0, 12), k: 0, at };
@@ -6355,12 +6908,14 @@
       it.addEventListener('mousedown', (ev) => { ev.preventDefault(); sclPop.k = j; sclAccept(ta, pop); });
       pop.appendChild(it);
     });
-    // Position : sous le curseur (police à chasse fixe)
-    const lines = ta.value.slice(0, at.e).split('\n'), row = lines.length - 1, col = lines[row].length;
+    sclPlace(ta, pop); pop.hidden = false; sclPop.t = performance.now();
+  }
+  // Position de la liste : sous le curseur (police à chasse fixe)
+  function sclPlace(ta, pop) {
+    const lines = ta.value.slice(0, sclPop.at.e).split('\n'), row = lines.length - 1, col = lines[row].length;
     const cw = sclCharW(ta), lh = 20;
     pop.style.left = Math.min(ta.clientWidth - 220, Math.max(0, 8 + col * cw - ta.scrollLeft)) + 'px';
     pop.style.top = (8 + (row + 1) * lh - ta.scrollTop) + 'px';
-    pop.hidden = false;
   }
   let sclCW = 0;
   function sclCharW(ta) { if (sclCW) return sclCW; const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(ta).font; sclCW = c.measureText('MMMMMMMMMM').width / 10 || 8; return sclCW; }
@@ -6390,7 +6945,9 @@
       clearTimeout(t0);
       t0 = setTimeout(() => { if (b.body !== ta.value) { atSnap(true); b.body = ta.value; atCommit(); } }, 300);
     });
-    ta.addEventListener('scroll', () => { pre.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)'; gut.scrollTop = ta.scrollTop; pop.hidden = true; });
+    ta.addEventListener('scroll', () => { pre.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)'; gut.scrollTop = ta.scrollTop;
+      // Une ligne longue défile pendant la frappe (téléphone) : la liste suit. Un défilement voulu la ferme.
+      if (!pop.hidden) { if (performance.now() - (sclPop.t || 0) < 400) sclPlace(ta, pop); else pop.hidden = true; } });
     ta.addEventListener('blur', () => { setTimeout(() => { pop.hidden = true; }, 150); if (b.body !== ta.value) { atSnap(true); b.body = ta.value; atCommit(); } });
     ta.addEventListener('keydown', (ev) => {
       if (!pop.hidden) {
@@ -6426,13 +6983,14 @@
     const b = atProj && atProj.blocks[atCur];
     return {
       io: new Set(IO.map((d) => d.name)),
-      glob: new Set(IO.map((d) => d.name).concat(atProj ? atProj.tags.map((d) => d.n) : [])),
+      glob: new Set(IO.map((d) => d.name).concat(atProj ? atProj.tags.map((d) => d.n).concat(atProj.dbs.map((d) => d.name)) : [])),
+      data: atProj ? atPaths(atProj).map((d) => d[0]).concat(atLocalPaths(atProj, b).map((d) => d[0])) : [], // champs : DB_LIGNE.CONSIGNE, M.VITESSE
       loc: new Set(b ? b.iface.map((d) => d.n) : []),
       blk: new Set(atProj ? atProj.blocks.filter((x) => x.kind !== 'OB').map((x) => x.name) : []),
     };
   }
   function atFillNames() {
-    const n = atKnownNames(), all = [...n.loc].map((x) => '#' + x).concat([...n.glob]);
+    const n = atKnownNames(), all = [...n.loc].map((x) => '#' + x).concat([...n.glob], n.data);
     // Membres utiles : sorties des temporisations, compteurs et instances
     const insts = (atProj.tags.concat(atProj.blocks[atCur] ? atProj.blocks[atCur].iface : [])).filter((d) => AT_BASE.indexOf(d.t) >= 4 || atBlockKind(d.t) === 'FB');
     insts.forEach((d) => { if (['TON', 'TOF', 'TP'].indexOf(d.t) >= 0) all.push(d.n + '.Q', d.n + '.ET'); else if (d.t === 'CTU' || d.t === 'CTD') all.push(d.n + '.Q', d.n + '.CV'); else if (d.t === 'R_TRIG' || d.t === 'F_TRIG') all.push(d.n + '.Q'); else { const fb = atProj.blocks.find((x) => x.name === d.t); if (fb) fb.iface.filter((v) => v.s === 'OUT').forEach((v) => all.push(d.n + '.' + v.n)); } });
@@ -6540,6 +7098,7 @@
     const rest = String(msg).replace(/^Ligne \d+ : /, '');
     if (!w) return msg;
     if (w.tags) return 'Table des variables API : ' + rest;
+    if (w.data) { const d = atProj[w.data][w.i]; return (w.data === 'dbs' ? 'Bloc de données ' : 'Type ') + (d ? d.name : '') + ' : ' + rest; }
     const b = atProj.blocks[w.block]; if (!b) return msg;
     const nm = atBlockLabel(b, w.block);
     if (w.iface) return nm + ', interface : ' + rest;
@@ -6548,6 +7107,7 @@
   }
   function atGo(w) {
     if (w.tags) { atView = 'tags'; atRender(true); return; }
+    if (w.data) { atView = w.data; atData = w.i; atRender(true); return; }
     if (w.block == null || !atProj.blocks[w.block]) return;
     atView = 'block'; atCur = w.block; atSel = w.net != null ? { net: w.net } : null; atRender(true);
     const b = atProj.blocks[atCur];
@@ -6598,7 +7158,7 @@
     atErrPaint();
     if (atScl) atScl.paint(null);
     document.querySelectorAll('#atBody .net').forEach((c, k) => c.classList.toggle('bad', !!(atErr && atErr.where && atErr.where.block === atCur && atErr.where.net === k)));
-    document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && String(atErr.where.block) === t.dataset.b)));
+    document.querySelectorAll('#atTree .tb').forEach((t) => t.classList.toggle('bad', !!(atErr && atErr.where && (atErr.where.data ? atErr.where.data + ':' + atErr.where.i === t.dataset.d : String(atErr.where.block) === t.dataset.b))));
     return ok;
   }
   function atCompile() {
@@ -6649,6 +7209,7 @@
     const keep = atProj.blocks[atCur] ? atProj.blocks[atCur].name : '';
     const p = atParse(out2, { trust: true }); atRenameNets(p, pairs);
     atProj = p; const k = p.blocks.findIndex((b) => b.name === (new Map(pairs).get(keep) || keep)); atCur = k >= 0 ? k : 0;
+    hmiNote(pairs);
     pairs.forEach(([a, b2]) => { if (comments[a]) { comments[b2] = comments[a]; delete comments[a]; } }); store.set(K_CMT, JSON.stringify(comments));
     atCommit(); atRender(true); return true;
   }
@@ -6676,18 +7237,21 @@
     T.appendChild(mk('div', 'at-th', 'Données'));
     const tg = mk('button', 'tb' + (atView === 'tags' ? ' cur' : ''), 'Variables API'); tg.prepend(mk('span', 'ico tag', '▦')); tg.addEventListener('click', () => { atView = 'tags'; atRender(true); }); T.appendChild(tg);
     const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('#tabs [data-tab=watch]'); if (tb) tb.click(); }); T.appendChild(fw2);
+    atDataTree(T);
     if (atErr) atCheck();
+    if ((atView === 'dbs' || atView === 'types') && !atProj[atView][atData]) atView = 'block'; // supprimé, ou annulé
     // Centre
     const H = $('atHead'), I = $('atIface'), P = $('atProps'), B = $('atBody'), R = $('atInstr');
     if (!full && atView === 'block' && b && b.lang !== 'SCL') { atBodyRender(b); atProps(b); return; }
     // Le rendu complet vide puis refait le centre : on reste où l'on était (même vue, même bloc), au lieu de remonter en haut
-    const ed = H.parentNode, same = atShown === atView + '|' + atCur, keepY = ed ? ed.scrollTop : 0;
-    atShown = atView + '|' + atCur;
+    const ed = H.parentNode, same = atShown === atView + '|' + atCur + '|' + atData, keepY = ed ? ed.scrollTop : 0;
+    atShown = atView + '|' + atCur + '|' + atData;
     try {
       H.textContent = ''; I.textContent = ''; P.textContent = ''; B.textContent = ''; R.textContent = ''; atScl = null;
       P.hidden = true;
       if (atView === 'tags') { atTagsRender(H, B); R.hidden = true; return; }
       if (atView === 'new') { atNewBlockRender(H, B); R.hidden = true; return; }
+      if (atView === 'dbs' || atView === 'types') { atDataRender(H, B); R.hidden = true; atCheck(); return; }
       if (!b) return;
       atHeadRender(H, b);
       atIfaceRender(I, b);
@@ -6709,7 +7273,7 @@
     const ll = mk('label', 'atf'); ll.appendChild(mk('span', 'sub', 'Langage')); ll.appendChild(lang); tools.appendChild(ll);
     if (!(b.kind === 'OB' && b.name === 'MAIN')) {
       const nm = mk('input', 'mono'); nm.value = b.name; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom du bloc');
-      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === b.name) return; if (!atOkName(v) || atProj.blocks.some((x) => x.name === v) || IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v)) { atInfo('« ' + v + ' » : nom de bloc invalide ou déjà pris.', 'err'); nm.value = b.name; return; } atRenameAll([[b.name, v]]); });
+      nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === b.name) return; if (!atOkName(v) || atDataTaken(v)) { atInfo('« ' + v + ' » : nom de bloc invalide ou déjà pris.', 'err'); nm.value = b.name; return; } atRenameAll([[b.name, v]]); });
       const ln = mk('label', 'atf'); ln.appendChild(mk('span', 'sub', 'Nom')); ln.appendChild(nm); tools.appendChild(ln);
       const del = mk('button', 'danger', 'Supprimer le bloc');
       twoStep(del, 'Supprimer le bloc', 'Confirmer la suppression', () => { atSnap(); atProj.blocks.splice(k, 1); atCur = atProj.blocks.findIndex((x) => x.kind === 'OB'); atCommit(); atInfo('Bloc ' + b.name + ' supprimé (les appels restants sont signalés en erreur).', 'sub'); atRender(true); });
@@ -6745,10 +7309,7 @@
     if (b.lang === 'SCL') {
       if (!(b.body || '').replace(/\/\/.*$/gm, '').replace(/\(\*[\s\S]*?\*\)/g, '').trim()) { atSnap(); b.lang = v; b.nets = [atNewNet()]; b.body = ''; atCommit(); atRender(true); return; }
       // Conversion : une instruction devient un réseau ; refusée (sans rien changer) si une ligne n'a pas d'équivalent en schéma
-      const types = {};
-      IO.forEach((d) => { types[d.name] = d.int ? 'INT' : 'BOOL'; });
-      atProj.tags.forEach((d) => { types[d.n] = d.t; });
-      b.iface.forEach((d) => { types[d.n] = d.t; });
+      const types = atTypesFor(atProj, b);
       const r = atSclToNets(b.body, types, atProj, { lad: v === 'LAD' });
       if (r.bad) {
         if (sel) sel.value = b.lang;
@@ -6778,6 +7339,7 @@
     det.addEventListener('toggle', () => store.set('learnio.atelier.iface', det.open ? '1' : '0'));
     det.appendChild(mk('summary', null, 'Interface du bloc (' + b.iface.length + ' variable' + (b.iface.length > 1 ? 's' : '') + ')'));
     const tbl = mk('div', 'at-table');
+    if (b.kind === 'FB') { const cols = mk('div', 'at-row tag at-cols'); ['Nom', 'Type', 'Valeur de départ', 'Commentaire', ''].forEach((t) => cols.appendChild(mk('span', 'sub', t))); tbl.appendChild(cols); }
     const fbs = atProj.blocks.filter((x) => x.kind === 'FB' && x !== b).map((x) => x.name);
     allowed.forEach((s) => {
       const sec = AT_SECS.find((x) => x[0] === s);
@@ -6799,13 +7361,15 @@
           if (s !== 'TEMP' && s !== 'STAT') atInfo('Paramètre renommé : vérifiez les appels de ' + b.name + ' écrits en SCL.', 'sub');
         });
         const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
-        (s === 'STAT' ? AT_BASE.concat(fbs) : AT_SIMPLE).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+        (s === 'STAT' ? AT_BASE.concat(fbs) : AT_SIMPLE).concat(atProj.types.map((x) => x.name)).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
         if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
-        ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; atCommit(); atRender(true); });
+        ty.value = d.t; ty.addEventListener('change', () => { atSnap(); d.t = ty.value; if (!atLit(d.t, d.v)) d.v = ''; atCommit(); atRender(true); });
         const cm = mk('input'); cm.value = d.c || ''; cm.maxLength = 80; cm.placeholder = 'Commentaire'; cm.setAttribute('aria-label', 'Commentaire');
         cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); atCommit(); });
         const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); b.iface.splice(b.iface.indexOf(d), 1); atCommit(); atRender(true); });
-        r.append(nm, ty, cm, x); tbl.appendChild(r);
+        // Entrées, sorties et variables statiques d'un FB : une valeur de départ, reprise dans chacune de ses instances
+        if ((b.kind === 'FB' && s !== 'INOUT' && s !== 'TEMP') || d.v) { r.classList.add('tag'); r.append(nm, ty, atStartEd(d), cm, x); } else r.append(nm, ty, cm, x);
+        tbl.appendChild(r);
       });
     });
     det.appendChild(tbl); I.appendChild(det);
@@ -6949,7 +7513,7 @@
       const nm = mk('input', 'mono'); nm.value = d.n; nm.maxLength = 24; nm.setAttribute('aria-label', 'Nom');
       nm.addEventListener('change', () => { const v = nm.value.trim().toUpperCase(); if (v === d.n) return; if (!atOkName(v)) { atInfo(atBadName(v), 'err'); nm.value = d.n; return; } if (!atRenameAll([[d.n, v]])) nm.value = d.n; });
       const ty = mk('select'); ty.setAttribute('aria-label', 'Type');
-      AT_BASE.concat(fbs).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
+      AT_BASE.concat(fbs, atProj.types.map((x) => x.name)).forEach((t) => { const o = mk('option', null, t); o.value = t; ty.appendChild(o); });
       if (![...ty.options].some((o) => o.value === d.t)) { const o = mk('option', null, d.t); o.value = d.t; ty.appendChild(o); }
       ty.value = d.t; ty.addEventListener('change', () => {
         atSnap(); const was = d.t; d.t = ty.value;
@@ -6977,6 +7541,8 @@
       cm.addEventListener('change', () => { atSnap(); d.c = atTxt(cm.value, 80).replace(/@/g, ''); if (d.c) comments[d.n] = d.c; else delete comments[d.n]; store.set(K_CMT, JSON.stringify(comments)); atCommit(); });
       const x = mk('button', 'mini danger', '✕'); x.title = 'Supprimer ' + d.n; x.addEventListener('click', () => { atSnap(); atProj.tags.splice(j, 1); atCommit(); atRender(true); });
       r.classList.add('tag'); r.append(nm, ty, ad, cm, x); tbl.appendChild(r);
+      // Une variable de la table démarre à 0 : la valeur écrite dans le texte est refusée par l'automate, on propose de la retirer
+      if (d.v) { const rv = mk('button', 'mini', 'Retirer la valeur de départ ' + d.v + ' de ' + d.n); rv.addEventListener('click', () => { atSnap(); d.v = ''; atCommit(); atRender(true); atInfo('Pour une valeur de départ, rangez la donnée dans un bloc de données.', 'sub'); }); tbl.appendChild(rv); }
     });
     B.appendChild(tbl);
   }
@@ -6993,7 +7559,7 @@
     const go = mk('button', 'primary', 'Créer le bloc');
     go.addEventListener('click', () => {
       const v = nm.value.trim().toUpperCase();
-      if (!atOkName(v) || atProj.blocks.some((x) => x.name === v) || IO.some((d) => d.name === v) || atProj.tags.some((d) => d.n === v)) { atInfo('« ' + (v || '?') + ' » : nom invalide ou déjà pris (lettres, chiffres et _, 24 caractères au plus).', 'err'); return; }
+      if (!atOkName(v) || atDataTaken(v)) { atInfo('« ' + (v || '?') + ' » : nom invalide ou déjà pris (lettres, chiffres et _, 24 caractères au plus).', 'err'); return; }
       atSnap();
       const blk = { kind, name: v, lang, iface: [], body: lang === 'SCL' ? '// ' + (kind === 'FC' ? 'Fonction' : 'Bloc fonctionnel') + ' ' + v + '\n' : '', nets: lang === 'SCL' ? [] : [atNewNet()], cmt: '' };
       const ob = atProj.blocks.findIndex((x) => x.kind === 'OB');
@@ -7037,7 +7603,7 @@
     };
     const isBool = (op) => { const k = key(op), x = k && V[k]; return !!(x && x.b); };
     const edge = (k) => { const n = b.kind === 'FB' ? (fbPrefix ? fbPrefix + '._F' + k : null) : ('_' + b.name).slice(0, 18) + '_F' + k; const x = n && V[n + '.Q']; return x ? x.v : null; };
-    const cond = (expr) => { const m = /^\s*(NOT\s+)?([#"]?[A-Z_][A-Z0-9_]*"?(?:\.[A-Z_][A-Z0-9_]*)?)\s*$/i.exec(expr); if (!m) return null; const v = val(m[2]); return v == null ? null : (m[1] ? !v : !!v); };
+    const cond = (expr) => { const m = /^\s*(NOT\s+)?([#"]?[A-Z_][A-Z0-9_]*"?(?:\.[A-Z_][A-Z0-9_]*)*)\s*$/i.exec(expr); if (!m) return null; const v = val(m[2]); return v == null ? null : (m[1] ? !v : !!v); };
     return { val, edge, isBool, cond };
   }
   let atMonT = 0, atMonHold = false;
@@ -7049,11 +7615,14 @@
       atSync(false); atRender(true); atInfo('Le programme a changé en dehors de l\'atelier : il a été relu.', 'sub');
     }
     if (exo && exo.ok && !exo.told) { exo.told = true; atInfo('Exercice réussi : tous les objectifs sont atteints.', 'ok'); }
+    atDataLive(); // valeurs actuelles du bloc de données ouvert
     if (!atMon) { atMonHold = false; atStatus(); return; }
     const b = atProj.blocks[atCur];
     // Le schéma affiché n'est pas celui que l'automate exécute (modifié et pas rechargé) : ses couleurs mentiraient
     if (!atSameCode()) {
-      if (!atMonHold) { atMonHold = true; atInfo('Visualisation en pause : ce bloc est modifié et pas encore chargé, l\'automate exécute toujours l\'ancien programme. « Charger » relance la visualisation.', 'sub'); atRender(true); }
+      if (!atMonHold) { atMonHold = true; atInfo('Visualisation en pause : ce bloc est modifié et pas encore chargé, l\'automate exécute toujours l\'ancien programme. « Charger » relance la visualisation.', 'sub');
+        // En SCL, seules les couleurs s'effacent : redessiner le bloc retirerait le champ sous les doigts, en pleine frappe
+        if (atView === 'block' && b && b.lang === 'SCL' && atScl) atScl.paint(null); else atRender(true); }
       atStatus(); return;
     }
     if (atMonHold) { atMonHold = false; atInfo('Visualisation reprise : le programme affiché est celui de l\'automate.', 'sub'); }
@@ -7313,7 +7882,7 @@
   // Noms de variables d'un opérande ou d'une expression (pas les valeurs : 5, TRUE, T#2S)
   function atOpNames(v) {
     const out = [];
-    String(v || '').toUpperCase().replace(/(^|[^A-Z0-9_"#])(?:(?:T|TIME)#[0-9][0-9A-Z._]*|(?:16|2)#[0-9A-F_]+)/g, '$1 ').replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)?/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
+    String(v || '').toUpperCase().replace(/(^|[^A-Z0-9_"#])(?:(?:T|TIME)#[0-9][0-9A-Z._]*|(?:16|2)#[0-9A-F_]+)/g, '$1 ').replace(/%[IQM]W?\d+(\.\d)?|[#"]?[A-Z_][A-Z0-9_]*"?(\.[A-Z_][A-Z0-9_]*)*/g, (w) => { if (!/^(TRUE|FALSE|MOD|AND|OR|XOR|NOT|IF|THEN|ELSIF|ELSE|END_IF|CASE|OF|END_CASE|VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|END_VAR|BOOL|INT|DINT|TIME|FUNCTION|FUNCTION_BLOCK|ORGANIZATION_BLOCK|END_FUNCTION|END_FUNCTION_BLOCK|END_ORGANIZATION_BLOCK|BEGIN|AT|T#.*)$/.test(w) && out.indexOf(w) < 0) out.push(w); return w; });
     return out;
   }
   function atCtxMenu(x, y, title, ops, b, extra) {
@@ -7325,6 +7894,7 @@
     const x0 = mk('button', 'mini', '✕'); x0.setAttribute('aria-label', 'Fermer'); x0.addEventListener('click', pmClose); head.appendChild(x0);
     m.appendChild(head);
     const tbl = mk('div', 'pm-sig');
+    const paths = ops.some((o) => o.indexOf('.') > 0) ? atPaths(atProj) : []; // champs de blocs de données et de structures
     if (ops.length) m.appendChild(mk('p', 'sub pm-w', 'Valeurs en direct (automate en marche)'));
     ops.forEach((op, j) => {
       const u = op.replace(/[#"]/g, ''), base = u.split('.')[0], io = IO.findIndex((d) => d.name === (A.byAddr[op] || base));
@@ -7332,7 +7902,7 @@
       const r = mk('div', 'pm-row' + (j % 2 ? ' alt' : ''));
       r.appendChild(mk('span', 'mono', op));
       const info = io >= 0 ? (IO[io].input ? 'entrée ' : 'sortie ') + (A.byName[IO[io].name] || '') + (KIND_TXT[IO[io].kind] ? ' · ' + KIND_TXT[IO[io].kind] : '')
-        : loc ? 'variable du bloc (' + loc.s + ', ' + loc.t + ')' : tag ? 'variable API ' + tag.t + (tag.a ? ' ' + tag.a : '') + (tag.c ? ' · ' + tag.c : '') : A.byAddr[op] ? A.byAddr[op] : 'variable';
+        : paths.some((q) => q[0] === u) ? ((q) => (atProj.dbs.some((d) => d.name === base) ? 'bloc de données ' : 'champ de structure ') + q[1] + (q[2].c ? ' · ' + q[2].c : ''))(paths.find((q) => q[0] === u)) : loc ? 'variable du bloc (' + loc.s + ', ' + loc.t + ')' : tag ? 'variable API ' + tag.t + (tag.a ? ' ' + tag.a : '') + (tag.c ? ' · ' + tag.c : '') : A.byAddr[op] ? A.byAddr[op] : 'variable';
       r.appendChild(mk('span', 'sub', info));
       const v = mk('span', 'mono ' + (io >= 0 ? 'pm-v' : 'pm-x'));
       if (io >= 0) v.dataset.k = String(io); else v.dataset.op = op;
@@ -7346,7 +7916,7 @@
     const act = (t, fn) => { const bt = mk('button', null, t); bt.addEventListener('click', fn); acts.appendChild(bt); return bt; };
     extra.forEach(([t, fn, confirm]) => { const bt = act(t, confirm ? () => {} : () => { pmClose(); fn(); }); if (confirm) twoStep(bt, t, confirm, () => { pmClose(); fn(); }); });
     if (ops.length) {
-      act('⌕ Références croisées', () => { pmClose(); atShowRefs(ops.map((o) => o.replace(/[#"]/g, '').split('.')[0])); });
+      act('⌕ Références croisées', () => { pmClose(); atShowRefs(ops.map((o) => { const u = o.replace(/[#"]/g, ''); return paths.some((q) => q[0] === u) ? u : u.split('.')[0]; })); });
       act('⧉ Copier le nom', () => { pmClose(); try { navigator.clipboard.writeText(ops[0]).catch(() => {}); } catch (e) { /* presse-papiers refusé */ } atInfo('« ' + ops[0] + ' » copié.', 'sub'); });
     }
     m.appendChild(acts);
@@ -7443,7 +8013,7 @@
     });
     return x.scene && x.scen.trim() && x.checks.length && x.solution.trim() && x.task ? x : null;
   }
-  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
+  const LECONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => parseLecon(files['lecons/' + n + '.txt'], n)).filter(Boolean);
   // Avancement du cours, gardé dans ce navigateur (revérifié à la lecture) : langage choisi, leçons réussies
   const cours = { lang: 'LAD', faites: [] };
   try {
@@ -7575,12 +8145,16 @@
     }
     send((n) => X.scen_set(0, n), lecon.scene); send((n) => X.scen_set(1, n), x.scen);
     let code = 2; const [, rep] = send((n) => { code = X.scen_run(n); return code; }, loadedSrc);
-    if (code === 2) { lecon.res = null; profVerdict('err', 'Je n\'ai pas pu essayer ce programme dans l\'usine de la leçon.', String(rep).slice(0, 300)); renderProf(); return; }
+    // Une vérification porte sur une variable que le programme n'a pas encore (un bloc de données à créer) : elle est manquée,
+    // avec son explication, au lieu de faire refuser tout l'essai
+    const lost = code === 2 ? /^Scénario, ligne (\d+) : /.exec(String(rep)) : null, miss = lost ? x.checks.find((c) => c.line === +lost[1]) : null;
+    if (code === 2 && !miss) { lecon.res = null; profVerdict('err', 'Je n\'ai pas pu essayer ce programme dans l\'usine de la leçon.', String(rep).slice(0, 300)); renderProf(); return; }
     const res = {};
-    String(rep).split('\n').forEach((l) => { const f = l.split('\t'), m = f.length >= 3 && /^ligne (\d+)$/.exec(f[1]); if (m) res[+m[1]] = { ok: f[0] === 'réussi', text: f[2] }; });
+    if (miss) res[miss.line] = { ok: false, text: String(rep).slice(lost[0].length, 300).split(' n\'est ni ')[0] + ' n\'existe pas dans votre programme' };
+    else String(rep).split('\n').forEach((l) => { const f = l.split('\t'), m = f.length >= 3 && /^ligne (\d+)$/.exec(f[1]); if (m) res[+m[1]] = { ok: f[0] === 'réussi', text: f[2] }; });
     lecon.res = res;
     const total = x.checks.length, nOk = x.checks.filter((c) => res[c.line] && res[c.line].ok).length;
-    const bad = x.checks.find((c) => !(res[c.line] && res[c.line].ok));
+    const bad = miss || x.checks.find((c) => !(res[c.line] && res[c.line].ok));
     const count = nOk + ' vérification' + (nOk > 1 ? 's' : '') + ' sur ' + total + ' réussie' + (nOk > 1 ? 's' : '') + '.';
     if (res[0] && !res[0].ok) profVerdict('err', 'L\'automate s\'est arrêté pendant mon essai.', res[0].text);
     else if (bad) {

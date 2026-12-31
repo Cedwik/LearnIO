@@ -1,0 +1,196 @@
+titre: 13. L'alarme : prévenir l'opérateur
+--- notion
+Une machine qui s'arrête sans rien dire fait perdre du temps. La liste d'alarmes de l'écran dit ce qui ne va pas, en clair, et garde l'heure dans son journal.
+Un défaut vit en trois temps : il apparaît, l'opérateur l'acquitte, il disparaît.
+Le piège : confondre acquitter et réarmer.
+Acquitter : bouton de l'écran. « J'ai vu. » Rien ne change dans la machine ni dans le programme.
+Réarmer : bouton du pupitre. « C'est réparé. » Le programme efface la mémoire du défaut, si la cause a disparu.
+Dans le programme, l'alarme est une mémoire dans un bloc de données. Une cause la met à 1, seul le réarmement la remet à 0 :
+    T_S1.Q             DB_ALARMES.BOURRAGE
+  ────┤ ├──────────────────(S)────
+    BP_REARM    S1     DB_ALARMES.BOURRAGE
+  ────┤ ├──────┤/├─────────(R)────
+--- a-faire
+Une caisse coincée devant S1 ne prévient personne. Si S1 reste couvert plus de 3 s pendant que M1 tourne, mettez DB_ALARMES.BOURRAGE à 1 et arrêtez la marche. BP_REARM l'efface, seulement si S1 est libre. Il faut ensuite un nouvel appui sur BP_MARCHE. L'écran est déjà relié à DB_ALARMES.BOURRAGE.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+sens 4 3 opt S1
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_REARM
+ecran titre Ligne d'emballage
+ecran voyant vert M1 Convoyeur en marche
+alarme defaut DB_ALARMES.BOURRAGE Bourrage devant S1 : dégager, puis réarmer
+--- depart
+// Leçon 13 : le bloc DB_ALARMES est prêt, il reste à le remplir.
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- essai
+durée 18 s
+à 0,2 s : forcer S1 = 0
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 1,5 s : vérifier M1 = 1 | BP_MARCHE lance toujours M1 | M1 ne démarre plus avec BP_MARCHE. Sans alarme, un appui sur BP_MARCHE doit suffire.
+à 2 s : forcer S1 = 1
+à 3,5 s : forcer S1 = 0
+à 4 s : vérifier alarmes = 0 | Une caisse qui passe ne déclenche rien | L'alarme est apparue alors que la caisse n'est restée que 1,5 s devant S1. Passez S1 par une temporisation TON de 3 s.
+à 5 s : forcer S1 = 1
+à 8,5 s : vérifier alarmes = 1 | S1 couvert plus de 3 s : l'alarme apparaît | L'alarme n'apparaît pas à l'écran. Il faut une temporisation TON de 3 s sur S1 et M1, et sa sortie Q qui met DB_ALARMES.BOURRAGE à 1 (bobine S).
+à 8,6 s : vérifier M1 = 0 | Bourrage : M1 s'arrête | M1 continue de pousser sur la caisse coincée. L'alarme doit remettre MARCHE à 0.
+à 9 s : acquitter
+à 9,5 s : appuie BP_REARM pendant 0,3 s
+à 10 s : vérifier DB_ALARMES.BOURRAGE = 1 | On ne réarme pas tant que la caisse est là | Le défaut s'efface alors que la caisse est toujours devant S1. Mettez le contact S1 inversé en série avec BP_REARM.
+à 10,5 s : forcer S1 = 0
+à 11,5 s : vérifier DB_ALARMES.BOURRAGE = 1 | Caisse dégagée : l'alarme attend le réarmement | L'alarme s'est effacée toute seule quand S1 s'est libéré. C'est une mémoire : mise à 1 par la temporisation (bobine S), effacée seulement par BP_REARM (bobine R).
+à 12 s : appuie BP_MARCHE pendant 0,3 s
+à 12,8 s : vérifier M1 = 0 | Sans réarmement, BP_MARCHE est refusé | M1 démarre alors que le défaut n'est pas réarmé. BP_MARCHE ne doit être accepté que si DB_ALARMES.BOURRAGE est à 0.
+à 13 s : appuie BP_REARM pendant 0,3 s
+à 14 s : vérifier alarmes = 0 | BP_REARM efface l'alarme | L'alarme reste dans la liste après BP_REARM. S1 libre, BP_REARM doit remettre DB_ALARMES.BOURRAGE à 0.
+à 14,1 s : vérifier M1 = 0 | Réarmer ne relance pas M1 | M1 est reparti dès le réarmement : la marche était restée en mémoire. L'alarme doit remettre MARCHE à 0, pas seulement couper M1.
+à 15 s : appuie BP_MARCHE pendant 0,3 s
+à 16 s : vérifier M1 = 1 | Un nouvel appui sur BP_MARCHE relance M1 | M1 ne redémarre pas après le réarmement. Vérifiez que BP_REARM efface bien DB_ALARMES.BOURRAGE.
+--- indice
+Quatre idées : une temporisation TON sur S1 et M1, une mise à 1 de l'alarme par cette temporisation, une remise à 0 par BP_REARM avec S1 libre, et l'alarme dans le réseau d'arrêt.
+--- indice
+Déclarez T_S1 : TON. T_S1 compte quand S1 et M1 sont à 1, durée T#3S. T_S1.Q met DB_ALARMES.BOURRAGE à 1 (S). BP_REARM et S1 inversé le remettent à 0 (R). Ajoutez DB_ALARMES.BOURRAGE inversé devant la mise en marche, et DB_ALARMES.BOURRAGE en parallèle de BP_ARRET.
+--- piege | Une caisse qui passe ne déclenche rien
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+IF S1 AND M1 THEN DB_ALARMES.BOURRAGE := TRUE; END_IF;
+IF BP_REARM AND NOT S1 THEN DB_ALARMES.BOURRAGE := FALSE; END_IF;
+IF BP_MARCHE AND NOT DB_ALARMES.BOURRAGE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_ALARMES.BOURRAGE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- piege | S1 couvert plus de 3 s : l'alarme apparaît
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+T_S1(IN := S1 AND M1, PT := T#3S);
+IF BP_REARM AND NOT S1 THEN DB_ALARMES.BOURRAGE := FALSE; END_IF;
+IF BP_MARCHE AND NOT DB_ALARMES.BOURRAGE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_ALARMES.BOURRAGE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- piege | Bourrage : M1 s'arrête
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+T_S1(IN := S1 AND M1, PT := T#3S);
+IF T_S1.Q THEN DB_ALARMES.BOURRAGE := TRUE; END_IF;
+IF BP_REARM AND NOT S1 THEN DB_ALARMES.BOURRAGE := FALSE; END_IF;
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- piege | On ne réarme pas tant que la caisse est là
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+T_S1(IN := S1 AND M1, PT := T#3S);
+IF T_S1.Q THEN DB_ALARMES.BOURRAGE := TRUE; END_IF;
+IF BP_REARM THEN DB_ALARMES.BOURRAGE := FALSE; END_IF;
+IF BP_MARCHE AND NOT DB_ALARMES.BOURRAGE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_ALARMES.BOURRAGE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- piege | Caisse dégagée : l'alarme attend le réarmement
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+T_S1(IN := S1, PT := T#3S);
+DB_ALARMES.BOURRAGE := T_S1.Q;
+IF BP_MARCHE AND NOT DB_ALARMES.BOURRAGE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_ALARMES.BOURRAGE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- piege | Réarmer ne relance pas M1
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+T_S1(IN := S1 AND M1, PT := T#3S);
+IF T_S1.Q THEN DB_ALARMES.BOURRAGE := TRUE; END_IF;
+IF BP_REARM AND NOT S1 THEN DB_ALARMES.BOURRAGE := FALSE; END_IF;
+IF BP_MARCHE AND NOT DB_ALARMES.BOURRAGE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND NOT DB_ALARMES.BOURRAGE;
+--- solution
+DATA_BLOCK DB_ALARMES
+VAR
+  BOURRAGE : BOOL; // capteur S1 couvert trop longtemps
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  T_S1 : TON;
+END_VAR
+T_S1(IN := S1 AND M1, PT := T#3S);
+IF T_S1.Q THEN DB_ALARMES.BOURRAGE := TRUE; END_IF;
+IF BP_REARM AND NOT S1 THEN DB_ALARMES.BOURRAGE := FALSE; END_IF;
+IF BP_MARCHE AND NOT DB_ALARMES.BOURRAGE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_ALARMES.BOURRAGE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;

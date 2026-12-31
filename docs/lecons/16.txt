@@ -1,0 +1,277 @@
+titre: 16. Le pas à pas : une étape par appui
+--- notion
+Pour mettre au point une machine, on veut voir chaque mouvement séparément. En pas à pas, le cycle s'arrête à la fin de chaque étape et attend un appui sur « Pas suivant ».
+L'idée tient en une variable, le feu vert :
+  FEU := MODE = 0 OR F_PAS.Q;
+En auto (MODE = 0), il est toujours à 1. En pas à pas, il ne vaut 1 que pendant un tour, à l'instant de l'appui : c'est un front montant. On l'ajoute en série dans chaque transition :
+  IF E = 1 AND S2 AND FEU THEN ETAPE := 2; END_IF;
+Deux pièges. Sans front, un doigt qui traîne fait défiler plusieurs étapes. Et l'appui ne remplace jamais la condition : si le capteur ne dit pas oui, on reste, même en appuyant.
+--- a-faire
+Ajoutez le mode pas à pas au cycle. L'écran choisit DB_CYCLE.MODE (0 auto, 1 pas à pas) et donne le bouton « Pas suivant » (DB_CYCLE.PAS). En auto, rien ne change. En pas à pas, chacune des quatre transitions attend sa condition et un nouvel appui sur « Pas suivant ».
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 4000
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+bin 7 3
+push 5 2 S V1
+bin 5 4
+sens 5 3 opt S2
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+ecran titre Poste de poussée
+ecran choix DB_CYCLE.MODE Mode = Auto | Pas à pas
+ecran bouton jaune DB_CYCLE.PAS Pas suivant
+ecran valeur DB_CYCLE.ETAPE Étape en cours
+ecran voyant vert V1_SORTI Vérin sorti
+ecran voyant blanc V1_RENTRE Vérin rentré
+--- depart
+// Leçon 16 : le cycle automatique est écrit, il manque le pas à pas.
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- essai
+durée 24 s
+à 0,2 s : forcer S2 = 0
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 1,2 s : vérifier M1 = 1 | Auto : BP_MARCHE lance le cycle | En auto, le cycle ne démarre plus. Le feu vert doit être à 1 en permanence quand DB_CYCLE.MODE = 0.
+à 2 s : forcer S2 = 1
+à 2,3 s : vérifier V1 = 1 | Auto : la caisse arrive, V1 sort tout seul | En auto, V1 ne sort pas à l'arrivée de la caisse. Le feu vert doit être à 1 en permanence quand DB_CYCLE.MODE = 0.
+à 2,4 s : forcer S2 = 0
+à 7 s : vérifier DB_CYCLE.ETAPE = 1 | Auto : le cycle recommence tout seul | En auto, le cycle ne revient pas à l'étape 1. Les quatre transitions doivent passer toutes seules quand DB_CYCLE.MODE = 0.
+à 7,5 s : DB_CYCLE.MODE = 1
+à 8 s : forcer S2 = 1
+à 9 s : vérifier DB_CYCLE.ETAPE = 1 | Pas à pas : la caisse est là, le cycle attend | Le cycle est passé à l'étape 2 sans appui. Ajoutez le feu vert en série dans la transition de l'étape 1 vers la 2.
+à 9,5 s : appuie DB_CYCLE.PAS pendant 3 s
+à 9,8 s : vérifier V1 = 1 | « Pas suivant » : V1 sort | L'appui sur « Pas suivant » ne fait pas avancer. En pas à pas, le feu vert vaut 1 à l'instant de l'appui : front montant de DB_CYCLE.PAS.
+à 12,3 s : vérifier DB_CYCLE.ETAPE = 2 | Un appui, une seule étape, même en gardant le doigt | Le cycle a continué au-delà de l'étape 2. Soit le feu vert suit le bouton au lieu de son front montant, soit il manque dans la transition de l'étape 2 vers la 3.
+à 13 s : appuie DB_CYCLE.PAS pendant 0,3 s
+à 13,3 s : vérifier DB_CYCLE.ETAPE = 3 | Appui suivant : le vérin rentre | Vérin sorti, l'appui ne fait pas passer à l'étape 3. La transition demande V1_SORTI et le feu vert.
+à 15,5 s : vérifier DB_CYCLE.ETAPE = 3 | Vérin rentré, le cycle attend encore | Le cycle est revenu à l'étape 0 sans appui. Ajoutez le feu vert dans la transition de l'étape 3 vers la 0.
+à 16 s : appuie DB_CYCLE.PAS pendant 0,3 s
+à 16,5 s : vérifier DB_CYCLE.ETAPE = 0 | Fin de cycle : la machine attend à l'étape 0 | Un seul appui devait mener à l'étape 0 et s'y arrêter. Vérifiez les transitions de 3 vers 0 et de 0 vers 1 : chacune demande son propre appui.
+à 17 s : forcer S2 = 0
+à 17,5 s : appuie DB_CYCLE.PAS pendant 0,3 s
+à 18 s : vérifier M1 = 1 | Nouvel appui : le convoyeur avance | L'appui ne relance pas le convoyeur. La transition de l'étape 0 vers la 1 demande la marche et le feu vert.
+à 18,5 s : appuie DB_CYCLE.PAS pendant 0,3 s
+à 19 s : vérifier DB_CYCLE.ETAPE = 1 | Sans caisse, l'appui ne fait pas sauter l'étape | L'appui a fait passer à l'étape 2 sans caisse devant S2 : le vérin pousse dans le vide. Le feu vert s'ajoute à la condition, il ne la remplace pas.
+à 20 s : DB_CYCLE.MODE = 0
+à 20,5 s : forcer S2 = 1
+à 21 s : vérifier V1 = 1 | Retour en auto : le cycle continue tout seul | De retour en auto, le cycle n'avance plus. Le feu vert doit redevenir permanent quand DB_CYCLE.MODE = 0.
+--- indice
+Déclarez deux variables : F_PAS : R_TRIG (le front montant de « Pas suivant ») et FEU : BOOL (le feu vert). Un réseau calcule FEU, puis FEU s'ajoute en série dans les quatre transitions.
+--- indice
+F_PAS prend DB_CYCLE.PAS. FEU vaut 1 si DB_CYCLE.MODE = 0, ou si F_PAS.Q est à 1. Placez ces réseaux avant les transitions, puis ajoutez un contact FEU dans chacune : 0 vers 1, 1 vers 2, 2 vers 3, 3 vers 0.
+--- piege | Auto : BP_MARCHE lance le cycle
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := F_PAS.Q;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE AND FEU THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND FEU THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- piege | Pas à pas : la caisse est là, le cycle attend
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := DB_CYCLE.MODE = 0 OR F_PAS.Q;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE AND FEU THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- piege | Un appui, une seule étape, même en gardant le doigt
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := DB_CYCLE.MODE = 0 OR DB_CYCLE.PAS;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE AND FEU THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND FEU THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- piege | Vérin rentré, le cycle attend encore
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := DB_CYCLE.MODE = 0 OR F_PAS.Q;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE AND FEU THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND FEU THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- piege | Fin de cycle : la machine attend à l'étape 0
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := DB_CYCLE.MODE = 0 OR F_PAS.Q;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND FEU THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- piege | Sans caisse, l'appui ne fait pas sauter l'étape
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := DB_CYCLE.MODE = 0 OR F_PAS.Q;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE AND FEU THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND (S2 AND DB_CYCLE.MODE = 0 OR F_PAS.Q) THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- solution
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer
+  MARCHE : BOOL;
+  MODE : INT; // 0 auto, 1 pas à pas
+  PAS : BOOL; // bouton « Pas suivant » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  FEU : BOOL; // feu vert pour passer à l'étape suivante
+  F_PAS : R_TRIG;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+F_PAS(CLK := DB_CYCLE.PAS);
+FEU := DB_CYCLE.MODE = 0 OR F_PAS.Q;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE AND FEU THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND FEU THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI AND FEU THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE AND FEU THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE AND NOT S2;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;

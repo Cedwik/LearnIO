@@ -47,6 +47,18 @@ def grafcet_ouvert(t): grafcet(t); t.tap("#grafTr0_0 input.cond"); t.tap(".gr-pi
 def menu_element(t):
     atelier("LAD")(t); t.ev("(()=>{const g=document.querySelector('#atBody .net .lad-el'); const b=g.getBoundingClientRect(); g.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:b.left+20,clientY:b.top+20}));})()"); t.pg.wait_for_timeout(400)
 
+def modes(t):  # l'usine « Modes de marche » : écran opérateur, alarmes, blocs de données
+    t.ev("(()=>{const m=document.getElementById('model'); m.value='modes'; const l=document.getElementById('loadModel'); l.click(); l.click();})()"); t.pg.wait_for_timeout(700)
+def ecran_alarme(page):
+    def f(t):
+        modes(t); t.ev("(()=>{const b=[...document.querySelectorAll('#desk button')].find(b=>/ARU/.test((b.getAttribute('aria-label')||'')+b.parentNode.textContent)); b.click();})()"); t.pg.wait_for_timeout(400)
+        t.tap(".hmi-tabs [data-tab=%s]"%page)
+    return f
+def ecran_edition(t): modes(t); t.tap("#mEdit"); t.tap("#v2d")
+def atelier_donnees(sel):
+    def f(t): modes(t); t.tap("#atOpen2",wait=900); t.ev("(s)=>document.querySelector('#atTree [data-d=\""+sel+"\"]').click()",""); t.pg.wait_for_timeout(400)
+    return f
+
 CONTEXTES=[
  ("Accueil (simulation, plan 2D)", lambda t: None),
  ("Vue 3D (simulation)", lambda t: t.trois_d()),
@@ -85,8 +97,14 @@ CONTEXTES=[
  ("Atelier, nouveau bloc", atelier_nouveau),
  ("Atelier, interface du bloc", atelier_iface),
  ("Atelier, menu d'un élément", menu_element),
+ ("Écran opérateur, commandes", modes),
+ ("Écran opérateur, alarmes", ecran_alarme("al")),
+ ("Écran opérateur, journal", ecran_alarme("jr")),
+ ("Édition, écran opérateur", ecran_edition),
+ ("Atelier, bloc de données", atelier_donnees("dbs:1")),
+ ("Atelier, type de données", atelier_donnees("types:0")),
 ]
-SAUTER=lambda c: (c["tag"]=="A") or ("push" in c.get("cls","")) # liens vers l'extérieur ; boutons-poussoirs (essayés à part, tenus)
+SAUTER=lambda c: (c["tag"]=="A") or ("push" in c.get("cls","")) or ("hmi-b" in c.get("cls","")) # liens vers l'extérieur ; boutons-poussoirs (essayés à part, tenus)
 sig=lambda c: c["k"]+"|"+c["txt"]
 t=Tel(); vus=set(); morts=[]; actuels=[]; caches=[]; petits=[]; total=0; defauts_ctx=[]
 def prepare(setup):

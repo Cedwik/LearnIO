@@ -1,0 +1,192 @@
+titre: 14. Automatique et manuel
+--- notion
+Presque toutes les machines ont un choix de mode.
+Arrêt : rien ne bouge.
+Manuel : l'opérateur commande chaque mouvement à la main, tant qu'il tient le bouton. Utile pour dégager une caisse ou régler.
+Auto : le cycle tourne tout seul après un appui sur Marche.
+Trois règles :
+1. Changer de mode ne démarre jamais rien. Et quitter l'auto arrête le cycle.
+2. Un bouton manuel n'agit qu'en manuel ; Marche n'agit qu'en auto.
+3. Une sortie s'écrit à un seul endroit. Deux bobines M1, une pour l'auto et une pour le manuel, et seule la dernière compte. On réunit les deux demandes en parallèle devant une bobine unique :
+    MARCHE                          M1
+  ────┤ ├─────────────┬────────────( )────
+    MODE = 1  AVANCE  │
+  ────┤ ├──────┤ ├────┘
+--- a-faire
+L'écran propose trois modes (DB_MODE.MODE : 0 arrêt, 1 manuel, 2 auto) et un bouton « Avance M1 » (DB_MODE.AVANCE), mais le programme les ignore. En auto, BP_MARCHE et BP_ARRET commandent la marche. En manuel, M1 tourne tant qu'on tient « Avance M1 ». H_AUTO s'allume en auto. Changer de mode ne doit rien démarrer.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+lamp vert H_AUTO
+ecran titre Convoyeur M1
+ecran choix DB_MODE.MODE Mode = Arrêt | Manuel | Auto
+ecran bouton blanc DB_MODE.AVANCE Avance M1
+ecran voyant vert M1 M1 tourne
+--- depart
+// Leçon 14 : le programme ne connaît pas encore les modes.
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+--- essai
+durée 16 s
+à 0,5 s : appuie BP_MARCHE pendant 0,3 s
+à 1,2 s : vérifier M1 = 0 | Arrêt : BP_MARCHE ne fait rien | M1 démarre alors que le mode est sur Arrêt. BP_MARCHE ne doit agir que si DB_MODE.MODE = 2.
+à 1,5 s : DB_MODE.MODE = 1
+à 2 s : appuie DB_MODE.AVANCE pendant 1 s
+à 2,5 s : vérifier M1 = 1 | Manuel : M1 tourne tant qu'on tient « Avance M1 » | En manuel, le bouton « Avance M1 » ne fait rien. Ajoutez une branche devant la bobine M1 : MODE = 1 et DB_MODE.AVANCE.
+à 3,5 s : vérifier M1 = 0 | Manuel : on lâche, M1 s'arrête | M1 continue après avoir lâché « Avance M1 ». En manuel, pas de mémoire : le bouton commande directement la bobine.
+à 4 s : appuie BP_MARCHE pendant 0,3 s
+à 4,8 s : vérifier M1 = 0 | Manuel : BP_MARCHE ne lance pas le cycle | En manuel, BP_MARCHE a lancé M1. Il ne doit agir qu'en auto (DB_MODE.MODE = 2).
+à 5 s : DB_MODE.MODE = 2
+à 5,5 s : vérifier H_AUTO = 1 | Auto : H_AUTO s'allume | H_AUTO reste éteint en auto. Ajoutez un réseau : comparaison DB_MODE.MODE = 2, bobine H_AUTO.
+à 5,6 s : vérifier M1 = 0 | Passer en auto ne démarre rien | M1 est parti dès le passage en auto : un ancien appui sur BP_MARCHE était resté en mémoire. MARCHE doit rester à 0 tant que le mode n'est pas auto.
+à 6 s : appuie DB_MODE.AVANCE pendant 1 s
+à 6,5 s : vérifier M1 = 0 | Auto : « Avance M1 » est sans effet | Le bouton manuel agit aussi en auto. Mettez la comparaison DB_MODE.MODE = 1 en série avec DB_MODE.AVANCE.
+à 8 s : appuie BP_MARCHE pendant 0,3 s
+à 8,8 s : vérifier M1 = 1 | Auto : BP_MARCHE lance le cycle | En auto, BP_MARCHE ne lance pas M1. Si vous avez deux bobines M1, seule la dernière compte : réunissez l'auto et le manuel en parallèle devant une seule bobine.
+à 9,5 s : DB_MODE.MODE = 1
+à 10 s : vérifier M1 = 0 | Quitter l'auto arrête M1 | M1 continue de tourner après être passé en manuel. Un mode différent de 2 doit remettre MARCHE à 0.
+à 10,5 s : DB_MODE.MODE = 2
+à 11,2 s : vérifier M1 = 0 | Revenir en auto ne relance pas M1 | M1 est reparti tout seul au retour en auto : la marche était restée en mémoire. Un mode différent de 2 doit remettre MARCHE à 0, pas seulement couper M1.
+à 12 s : appuie BP_MARCHE pendant 0,3 s
+à 12,8 s : vérifier M1 = 1 | Il faut un nouvel appui sur BP_MARCHE | Un nouvel appui sur BP_MARCHE ne relance pas M1. Vérifiez ce qui remet MARCHE à 0.
+à 13 s : appuie BP_ARRET pendant 0,3 s
+à 13,8 s : vérifier M1 = 0 | BP_ARRET arrête toujours M1 | BP_ARRET n'arrête plus M1. Gardez-le dans le réseau de mise à 0.
+--- indice
+Trois changements : BP_MARCHE seulement si MODE = 2, MARCHE remise à 0 par BP_ARRET ou si MODE n'est pas 2, et une branche manuelle en parallèle devant la bobine M1.
+--- indice
+Réseau 1 : BP_MARCHE en série avec la comparaison DB_MODE.MODE = 2, bobine S sur MARCHE. Réseau 2 : BP_ARRET en parallèle avec DB_MODE.MODE <> 2, bobine R sur MARCHE. Réseau 3 : MARCHE en parallèle avec (MODE = 1 et AVANCE), bobine M1. Réseau 4 : MODE = 2, bobine H_AUTO.
+--- piege | Arrêt : BP_MARCHE ne fait rien
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE OR DB_MODE.MODE = 1 AND DB_MODE.AVANCE;
+H_AUTO := DB_MODE.MODE = 2;
+--- piege | Manuel : on lâche, M1 s'arrête
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE AND DB_MODE.MODE = 2 THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_MODE.MODE <> 2 THEN MARCHE := FALSE; END_IF;
+IF DB_MODE.MODE = 1 AND DB_MODE.AVANCE OR MARCHE THEN M1 := TRUE; END_IF;
+IF DB_MODE.MODE = 0 OR BP_ARRET THEN M1 := FALSE; END_IF;
+H_AUTO := DB_MODE.MODE = 2;
+--- piege | Passer en auto ne démarre rien
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND DB_MODE.MODE = 2 OR DB_MODE.MODE = 1 AND DB_MODE.AVANCE;
+H_AUTO := DB_MODE.MODE = 2;
+--- piege | Auto : « Avance M1 » est sans effet
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE AND DB_MODE.MODE = 2 THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_MODE.MODE <> 2 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE OR DB_MODE.AVANCE AND DB_MODE.MODE > 0;
+H_AUTO := DB_MODE.MODE = 2;
+--- piege | Auto : BP_MARCHE lance le cycle
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE AND DB_MODE.MODE = 2 THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_MODE.MODE <> 2 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+M1 := DB_MODE.MODE = 1 AND DB_MODE.AVANCE;
+H_AUTO := DB_MODE.MODE = 2;
+--- piege | Revenir en auto ne relance pas M1
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE AND DB_MODE.MODE = 2 THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE AND DB_MODE.MODE = 2 OR DB_MODE.MODE = 1 AND DB_MODE.AVANCE;
+H_AUTO := DB_MODE.MODE = 2;
+--- solution
+DATA_BLOCK DB_MODE
+VAR
+  MODE : INT; // 0 arrêt, 1 manuel, 2 auto
+  AVANCE : BOOL; // bouton « Avance M1 » de l'écran
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+END_VAR
+IF BP_MARCHE AND DB_MODE.MODE = 2 THEN MARCHE := TRUE; END_IF;
+IF BP_ARRET OR DB_MODE.MODE <> 2 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE OR DB_MODE.MODE = 1 AND DB_MODE.AVANCE;
+H_AUTO := DB_MODE.MODE = 2;

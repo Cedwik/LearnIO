@@ -190,7 +190,7 @@ fn messages_clairs_pour_ce_que_le_langage_n_a_pas() {
 #[test]
 fn les_modeles_livres_ne_debordent_pas_d_un_int() {
     let tri = include_str!("../../docs/modeles/tri.scene.txt");
-    let cas: [(&str, &str, &str); 9] = [
+    let cas: [(&str, &str, &str); 10] = [
         ("tri", tri, include_str!("../../docs/exemples/tri.txt")),
         ("simple", tri, include_str!("../../docs/exemples/simple.txt")),
         ("compteur", tri, include_str!("../../docs/exemples/compteur.txt")),
@@ -200,6 +200,7 @@ fn les_modeles_livres_ne_debordent_pas_d_un_int() {
         ("citerne", include_str!("../../docs/modeles/citerne.scene.txt"), include_str!("../../docs/exemples/citerne.txt")),
         ("machines", include_str!("../../docs/modeles/machines.scene.txt"), include_str!("../../docs/exemples/machines.txt")),
         ("securite", include_str!("../../docs/modeles/securite.scene.txt"), include_str!("../../docs/exemples/securite.txt")),
+        ("modes", include_str!("../../docs/modeles/modes.scene.txt"), include_str!("../../docs/exemples/modes.txt")),
     ];
     let trace = |scene: &str, prog: &str| -> Vec<String> {
         let mut w = World::new();

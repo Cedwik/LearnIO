@@ -1,0 +1,210 @@
+titre: 12. Le bloc de données : ranger les réglages
+--- notion
+Un nombre écrit en dur dans un programme oblige à modifier le programme pour changer un réglage. On le range plutôt dans un bloc de données (DB) : un tableau de valeurs que tous les blocs lisent et écrivent.
+  DB_LIGNE
+    CONSIGNE   INT   départ 3
+    COMPTE     INT   départ 0
+Chaque champ a un nom, un type et une valeur de départ, reprise à chaque remise à zéro. Dans le programme, on écrit le nom du bloc, un point, le nom du champ :
+  IF DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE THEN ...
+L'intérêt : l'opérateur change CONSIGNE depuis son écran, et le programme suit sans qu'on y touche.
+--- a-faire
+La ligne s'arrête après 3 caisses, mais ce 3 est écrit en dur. Dans l'atelier, ajoutez un bloc de données DB_LIGNE avec deux champs INT : CONSIGNE (valeur de départ 3) et COMPTE. Puis utilisez-les à la place de COMPTE et de 3. L'écran opérateur est déjà relié à ces deux noms.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 2500
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+bin 6 3
+sens 4 3 opt S1
+btn vert BP_MARCHE
+lamp vert H_FINI
+ecran titre Lot de caisses
+ecran reglage DB_LIGNE.CONSIGNE 1 20 Caisses voulues
+ecran valeur DB_LIGNE.COMPTE Caisses passées
+--- depart
+// Leçon 12 : le 3 est écrit en dur. À ranger dans un bloc de données DB_LIGNE.
+VAR
+  MARCHE : BOOL;
+  COMPTE : INT;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+IF F_BP.Q THEN COMPTE := 0; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN COMPTE := COMPTE + 1; END_IF;
+IF COMPTE >= 3 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := COMPTE >= 3;
+--- essai
+durée 16 s
+à 0,2 s : forcer S1 = 0
+à 0,3 s : vérifier DB_LIGNE.CONSIGNE = 3 | DB_LIGNE.CONSIGNE existe et vaut 3 au départ | Le programme n'a pas de DB_LIGNE.CONSIGNE à 3. Dans l'atelier, à gauche : « ＋ Ajouter un bloc de données », nommez-le DB_LIGNE, puis un champ CONSIGNE de type INT avec 3 en valeur de départ.
+à 0,4 s : vérifier DB_LIGNE.COMPTE = 0 | DB_LIGNE.COMPTE existe et part de 0 | Le bloc DB_LIGNE n'a pas de champ COMPTE à 0. Ajoutez-le avec le bouton ＋ du tableau : COMPTE, de type INT, sans valeur de départ.
+à 1 s : appuie BP_MARCHE pendant 0,3 s
+à 1,5 s : vérifier M1 = 1 | BP_MARCHE lance la ligne | M1 ne démarre plus avec BP_MARCHE. Gardez le réseau de marche tel qu'il est : seuls COMPTE et 3 changent.
+à 2 s : forcer S1 = 1
+à 2,3 s : forcer S1 = 0
+à 3 s : forcer S1 = 1
+à 3,3 s : forcer S1 = 0
+à 3,6 s : vérifier DB_LIGNE.COMPTE = 2 | Chaque caisse ajoute 1 à DB_LIGNE.COMPTE | Deux caisses sont passées et DB_LIGNE.COMPTE ne vaut pas 2. Le programme compte peut-être encore dans l'ancienne variable COMPTE : remplacez-la par DB_LIGNE.COMPTE partout.
+à 4 s : forcer S1 = 1
+à 4,3 s : forcer S1 = 0
+à 4,8 s : vérifier M1 = 0 et H_FINI = 1 | À 3 caisses, la ligne s'arrête et H_FINI s'allume | Trois caisses sont passées et la ligne ne s'est pas arrêtée, ou H_FINI est éteint. Comparez DB_LIGNE.COMPTE à DB_LIGNE.CONSIGNE dans les deux réseaux.
+à 6 s : DB_LIGNE.CONSIGNE = 5
+à 6,5 s : vérifier H_FINI = 0 | L'opérateur demande 5 caisses : H_FINI s'éteint | L'opérateur a mis 5 à l'écran et H_FINI reste allumé : le voyant compare encore à un 3 écrit en dur. Mettez DB_LIGNE.CONSIGNE à la place.
+à 7 s : appuie BP_MARCHE pendant 0,3 s
+à 7,5 s : vérifier DB_LIGNE.COMPTE = 0 | Un nouveau lot repart de zéro | DB_LIGNE.COMPTE garde l'ancien compte. BP_MARCHE doit le remettre à 0.
+à 8 s : forcer S1 = 1
+à 8,3 s : forcer S1 = 0
+à 9 s : forcer S1 = 1
+à 9,3 s : forcer S1 = 0
+à 10 s : forcer S1 = 1
+à 10,3 s : forcer S1 = 0
+à 11 s : forcer S1 = 1
+à 11,3 s : forcer S1 = 0
+à 11,8 s : vérifier M1 = 1 | Quatre caisses sur 5 : la ligne tourne encore | La ligne s'est arrêtée trop tôt : l'arrêt compare encore à un 3 écrit en dur. Mettez DB_LIGNE.CONSIGNE à la place.
+à 12 s : forcer S1 = 1
+à 12,3 s : forcer S1 = 0
+à 13 s : vérifier M1 = 0 | À 5 caisses, elle s'arrête | Cinq caisses sont passées et la ligne tourne toujours. L'arrêt doit comparer DB_LIGNE.COMPTE à DB_LIGNE.CONSIGNE.
+--- indice
+Dans l'atelier, colonne de gauche, section « Blocs de données » : ＋ Ajouter un bloc de données. Changez son nom en DB_LIGNE, le premier champ en CONSIGNE, puis ajoutez COMPTE avec le bouton ＋.
+--- indice
+Partout où le programme écrit COMPTE, mettez DB_LIGNE.COMPTE. Partout où il écrit 3, mettez DB_LIGNE.CONSIGNE. La liste de choix de l'atelier propose ces noms. L'ancienne variable COMPTE ne sert plus : vous pouvez la supprimer.
+--- piege | DB_LIGNE.CONSIGNE existe et vaut 3 au départ
+DATA_BLOCK DB_LIGNE
+VAR
+  CONSIGNE : INT; // caisses voulues
+  COMPTE : INT; // caisses passées
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+IF F_BP.Q THEN DB_LIGNE.COMPTE := 0; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN DB_LIGNE.COMPTE := DB_LIGNE.COMPTE + 1; END_IF;
+IF DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE;
+--- piege | Chaque caisse ajoute 1 à DB_LIGNE.COMPTE
+DATA_BLOCK DB_LIGNE
+VAR
+  CONSIGNE : INT := 3; // caisses voulues
+  COMPTE : INT; // caisses passées
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  COMPTE : INT;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+IF F_BP.Q THEN COMPTE := 0; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN COMPTE := COMPTE + 1; END_IF;
+IF COMPTE >= DB_LIGNE.CONSIGNE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := COMPTE >= DB_LIGNE.CONSIGNE;
+--- piege | L'opérateur demande 5 caisses : H_FINI s'éteint
+DATA_BLOCK DB_LIGNE
+VAR
+  CONSIGNE : INT := 3; // caisses voulues
+  COMPTE : INT; // caisses passées
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+IF F_BP.Q THEN DB_LIGNE.COMPTE := 0; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN DB_LIGNE.COMPTE := DB_LIGNE.COMPTE + 1; END_IF;
+IF DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := DB_LIGNE.COMPTE >= 3;
+--- piege | Un nouveau lot repart de zéro
+DATA_BLOCK DB_LIGNE
+VAR
+  CONSIGNE : INT := 3; // caisses voulues
+  COMPTE : INT; // caisses passées
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN DB_LIGNE.COMPTE := DB_LIGNE.COMPTE + 1; END_IF;
+IF DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE;
+--- piege | Quatre caisses sur 5 : la ligne tourne encore
+DATA_BLOCK DB_LIGNE
+VAR
+  CONSIGNE : INT := 3; // caisses voulues
+  COMPTE : INT; // caisses passées
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+IF F_BP.Q THEN DB_LIGNE.COMPTE := 0; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN DB_LIGNE.COMPTE := DB_LIGNE.COMPTE + 1; END_IF;
+IF DB_LIGNE.COMPTE >= 3 THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE;
+--- solution
+DATA_BLOCK DB_LIGNE
+VAR
+  CONSIGNE : INT := 3; // caisses voulues
+  COMPTE : INT; // caisses passées
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  MARCHE : BOOL;
+  F_BP : R_TRIG;
+  F_S1 : R_TRIG;
+END_VAR
+F_BP(CLK := BP_MARCHE);
+IF F_BP.Q THEN MARCHE := TRUE; END_IF;
+IF F_BP.Q THEN DB_LIGNE.COMPTE := 0; END_IF;
+F_S1(CLK := S1);
+IF F_S1.Q THEN DB_LIGNE.COMPTE := DB_LIGNE.COMPTE + 1; END_IF;
+IF DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE THEN MARCHE := FALSE; END_IF;
+M1 := MARCHE;
+H_FINI := DB_LIGNE.COMPTE >= DB_LIGNE.CONSIGNE;

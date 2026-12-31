@@ -29,7 +29,7 @@
       // Visualisation : valeurs des variables écrites sur cette ligne
       if (live) {
         const vals = [];
-        const re = /([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*:=/g; let m;
+        const re = /([#"]?[A-Za-z_][A-Za-z0-9_]*"?(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*:=/g; let m;
         while ((m = re.exec(ln.replace(/\/\/.*$/, ''))) && vals.length < 3) { const v = live.val(m[1].toUpperCase()); if (v != null) vals.push(m[1].replace(/[#"]/g, '').toUpperCase() + ' = ' + (live.isBool(m[1].toUpperCase()) ? (v ? 'TRUE' : 'FALSE') : v)); }
         const cm = /^\s*(IF|ELSIF)\s+(.*)\s+THEN/i.exec(ln);
         if (cm) { const t = live.cond(cm[2]); if (t != null) vals.unshift(t ? 'vrai' : 'faux'); }
@@ -42,7 +42,7 @@
 
   // Complétion : noms connus à partir du début de mot tapé
   function sclWordAt(ta) {
-    const p = ta.selectionStart, t = ta.value.slice(0, p), m = /([#"]?[A-Za-z_][A-Za-z0-9_]*)$/.exec(t);
+    const p = ta.selectionStart, t = ta.value.slice(0, p), m = /([#"]?[A-Za-z_][A-Za-z0-9_]*(?:"?\.[A-Za-z0-9_]*)*)$/.exec(t);
     return m ? { w: m[1], s: p - m[1].length, e: p } : null;
   }
   let sclPop = { list: [], k: 0, at: null };
@@ -51,7 +51,7 @@
     if (!at || (!force && at.w.replace(/[#"]/g, '').length < 1)) { pop.hidden = true; return; }
     const pref = at.w.replace(/[#"]/g, '').toUpperCase(), names = atKnownNames(), seen = new Set(), list = [];
     const add = (n, kind) => { if (n.indexOf(pref) === 0 && n !== pref && !seen.has(n)) { seen.add(n); list.push([n, kind]); } };
-    names.loc.forEach((n) => add(n, 'local')); names.glob.forEach((n) => add(n, names.io.has(n) ? 'E/S' : 'global')); names.blk.forEach((n) => add(n, 'bloc'));
+    names.loc.forEach((n) => add(n, 'local')); names.glob.forEach((n) => add(n, names.io.has(n) ? 'E/S' : 'global')); names.blk.forEach((n) => add(n, 'bloc')); names.data.forEach((n) => add(n, 'donnée'));
     SCL_SNIP.forEach(([n]) => add(n, 'mot-clé')); ['THEN', 'END_IF', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'XOR', 'MOD'].forEach((n) => add(n, 'mot-clé'));
     if (!list.length) { pop.hidden = true; return; }
     sclPop = { list: list.slice(0, 12), k: 0, at };
@@ -62,12 +62,14 @@
       it.addEventListener('mousedown', (ev) => { ev.preventDefault(); sclPop.k = j; sclAccept(ta, pop); });
       pop.appendChild(it);
     });
-    // Position : sous le curseur (police à chasse fixe)
-    const lines = ta.value.slice(0, at.e).split('\n'), row = lines.length - 1, col = lines[row].length;
+    sclPlace(ta, pop); pop.hidden = false; sclPop.t = performance.now();
+  }
+  // Position de la liste : sous le curseur (police à chasse fixe)
+  function sclPlace(ta, pop) {
+    const lines = ta.value.slice(0, sclPop.at.e).split('\n'), row = lines.length - 1, col = lines[row].length;
     const cw = sclCharW(ta), lh = 20;
     pop.style.left = Math.min(ta.clientWidth - 220, Math.max(0, 8 + col * cw - ta.scrollLeft)) + 'px';
     pop.style.top = (8 + (row + 1) * lh - ta.scrollTop) + 'px';
-    pop.hidden = false;
   }
   let sclCW = 0;
   function sclCharW(ta) { if (sclCW) return sclCW; const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(ta).font; sclCW = c.measureText('MMMMMMMMMM').width / 10 || 8; return sclCW; }
@@ -97,7 +99,9 @@
       clearTimeout(t0);
       t0 = setTimeout(() => { if (b.body !== ta.value) { atSnap(true); b.body = ta.value; atCommit(); } }, 300);
     });
-    ta.addEventListener('scroll', () => { pre.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)'; gut.scrollTop = ta.scrollTop; pop.hidden = true; });
+    ta.addEventListener('scroll', () => { pre.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)'; gut.scrollTop = ta.scrollTop;
+      // Une ligne longue défile pendant la frappe (téléphone) : la liste suit. Un défilement voulu la ferme.
+      if (!pop.hidden) { if (performance.now() - (sclPop.t || 0) < 400) sclPlace(ta, pop); else pop.hidden = true; } });
     ta.addEventListener('blur', () => { setTimeout(() => { pop.hidden = true; }, 150); if (b.body !== ta.value) { atSnap(true); b.body = ta.value; atCommit(); } });
     ta.addEventListener('keydown', (ev) => {
       if (!pop.hidden) {

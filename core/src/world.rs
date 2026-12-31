@@ -1,5 +1,6 @@
 //! L'ensemble : l'automate simulé branché sur la scène.
 
+use crate::hmi::{AlarmList, Event, ItemKind};
 use crate::plc::{compile, is_int, Kind, Program, Slot};
 use crate::scene::{BoxState, Layout, Mat, Sim, ANALOG_MAX, MAX_BINS, MAX_BOXES, MAX_IO, MAX_PUSH, MAX_TANKS, SPEED_100, TANK_CAP, TANK_HIGH, TANK_LOW};
 use std::collections::VecDeque;
@@ -206,6 +207,22 @@ pub struct World {
     pub n_int: usize,
     /// Variables internes maintenues par la table de forçage : (indice, valeur), écrites au début de chaque cycle.
     holds: Vec<(usize, i32)>,
+    /// Écran opérateur : variable reliée à chaque élément et à chaque alarme (None : absente du programme)
+    hmi_items: Vec<Option<Link>>,
+    hmi_alarms: Vec<Option<Link>>,
+    pub alarms: AlarmList,
+    /// Boutons de l'écran enfoncés : (élément, un cycle est passé, relâché)
+    hmi_down: Vec<(usize, bool, bool)>,
+}
+
+/// Lien entre l'écran et la mémoire de l'automate.
+#[derive(Clone, Copy, Debug)]
+struct Link {
+    i: usize,
+    /// Un nombre (sinon vrai ou faux)
+    int: bool,
+    /// L'écran peut y écrire : une mémoire du programme, pas une entrée, une sortie ou une temporisation
+    write: bool,
 }
 
 impl World {
@@ -238,6 +255,10 @@ impl World {
             hist_int: VecDeque::with_capacity(HIST_LEN * n_int.max(1)),
             n_int,
             holds: Vec::new(),
+            hmi_items: Vec::new(),
+            hmi_alarms: Vec::new(),
+            alarms: AlarmList::new(lay.hmi.alarms.len()),
+            hmi_down: Vec::new(),
             sim,
             lay,
             prog: None,
@@ -254,6 +275,7 @@ impl World {
         let lay = Layout::parse(src)?;
         let msg = format!("Scène chargée : {} entrée(s), {} sortie(s).", lay.n_inputs, lay.io.len() - lay.n_inputs);
         *self = World::with_layout(lay);
+        self.hmi_link();
         self.write_state();
         Ok(msg)
     }
@@ -286,9 +308,10 @@ impl World {
                 more
             ));
         }
-        self.mem = vec![Slot::default(); p.vars.len()];
+        self.mem = p.fresh();
         self.prog = Some(p);
         self.holds.clear();
+        self.hmi_link();
         self.error = None;
         Ok(msg)
     }
@@ -307,8 +330,9 @@ impl World {
 
     /// Remise à zéro : mémoire de l'automate, forçages et scène. Les pannes cachées restent.
     pub fn reset(&mut self) {
-        for m in self.mem.iter_mut() {
-            *m = Slot::default();
+        match &self.prog {
+            Some(p) => self.mem = p.fresh(), // valeurs de départ comprises
+            None => self.mem.iter_mut().for_each(|m| *m = Slot::default()),
         }
         self.sim = Sim::new(&self.lay);
         for f in self.forces.iter_mut() {
@@ -327,6 +351,8 @@ impl World {
         self.acc_ms = 0.0;
         self.hist.clear();
         self.hist_int.clear();
+        self.alarms = AlarmList::new(self.lay.hmi.alarms.len());
+        self.hmi_down.clear();
         self.tainted = false;
         for d in self.goal_done.iter_mut() {
             *d = false;
@@ -855,6 +881,130 @@ impl World {
         }
         self.sim.step(&self.lay, CYCLE_MS as f32 / 1000.0, &self.motors, &self.push, &self.stops);
         self.sim.step_tanks(&self.lay, CYCLE_MS as f32 / 1000.0, &self.tank_cmd);
+        self.hmi_tick();
+    }
+
+    // ---------- Écran opérateur ----------
+
+    /// Relie l'écran aux variables du programme chargé, et repart d'une liste d'alarmes vide.
+    fn hmi_link(&mut self) {
+        let link = |name: &str| -> Option<Link> {
+            if let Some(i) = self.io_index(name) {
+                return Some(Link { i, int: self.lay.io[i].int, write: false });
+            }
+            let p = self.prog.as_ref()?;
+            let (i, member) = locate(p, name)?;
+            match (p.vars[i].kind, member) {
+                (Kind::MemBool, None) => Some(Link { i, int: false, write: true }),
+                (Kind::MemInt | Kind::MemDint, None) => Some(Link { i, int: true, write: true }),
+                (Kind::Ton | Kind::Tof | Kind::Tp | Kind::Rtrig | Kind::Ftrig | Kind::Ctu | Kind::Ctd, Some("Q")) => Some(Link { i, int: false, write: false }),
+                (Kind::Ton | Kind::Tof | Kind::Tp, Some("ET")) | (Kind::Ctu | Kind::Ctd, Some("CV")) => Some(Link { i, int: true, write: false }),
+                _ => None,
+            }
+        };
+        let items = self.lay.hmi.items.iter().map(|x| link(&x.var)).collect();
+        let alarms = self.lay.hmi.alarms.iter().map(|x| link(&x.var)).collect();
+        self.hmi_items = items;
+        self.hmi_alarms = alarms;
+        self.alarms = AlarmList::new(self.lay.hmi.alarms.len());
+        self.hmi_down.clear();
+    }
+
+    fn link_value(&self, l: Link) -> i32 {
+        self.mem.get(l.i).map_or(0, |m| if l.int { m.i } else { m.b as i32 })
+    }
+
+    /// Fin de cycle : les boutons relâchés retombent (jamais avant qu'un cycle entier les ait vus), puis les alarmes.
+    fn hmi_tick(&mut self) {
+        self.alarms.clock = self.alarms.clock.saturating_add(CYCLE_MS as u32);
+        for k in 0..self.hmi_down.len() {
+            self.hmi_down[k].1 = true;
+        }
+        let done: Vec<usize> = self.hmi_down.iter().filter(|d| d.2).map(|d| d.0).collect();
+        self.hmi_down.retain(|d| !d.2);
+        for k in done {
+            if let Some(Some(l)) = self.hmi_items.get(k).copied() {
+                self.poke(l.i, 0);
+            }
+        }
+        for k in 0..self.hmi_alarms.len() {
+            if let Some(l) = self.hmi_alarms[k] {
+                let on = self.link_value(l) != 0;
+                self.alarms.update(k, on, self.lay.hmi.alarms[k].fault);
+            }
+        }
+    }
+
+    /// L'opérateur agit sur l'élément n° `k`. Faux si rien n'a été écrit.
+    pub fn hmi_set(&mut self, k: usize, v: i32) -> bool {
+        let l = match self.hmi_items.get(k).copied().flatten() {
+            Some(l) if l.write => l,
+            _ => return false,
+        };
+        match self.lay.hmi.items[k].kind {
+            ItemKind::Button if v != 0 => {
+                self.hmi_down.retain(|d| d.0 != k);
+                self.hmi_down.push((k, false, false));
+                self.poke(l.i, 1);
+            }
+            ItemKind::Button => match self.hmi_down.iter().position(|d| d.0 == k) {
+                // un appui très bref : l'automate doit le voir pendant un cycle au moins
+                Some(j) if !self.hmi_down[j].1 => self.hmi_down[j].2 = true,
+                Some(j) => {
+                    self.hmi_down.remove(j);
+                    self.poke(l.i, 0);
+                }
+                None => return false,
+            },
+            ItemKind::Set { lo, hi } => {
+                let v = v.clamp(lo, hi);
+                // une variable INT ne prend pas plus de 16 bits
+                let int = self.prog.as_ref().map_or(false, |p| p.vars[l.i].kind == Kind::MemInt);
+                self.poke(l.i, if int { v.clamp(-32768, 32767) } else { v });
+            }
+            ItemKind::Choice(n) if v >= 0 && (v as usize) < n => self.poke(l.i, v),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn hmi_ack(&mut self, k: Option<usize>) {
+        match k {
+            Some(k) => self.alarms.ack(k),
+            None => (0..self.lay.hmi.alarms.len()).for_each(|k| self.alarms.ack(k)),
+        }
+    }
+
+    /// Numéro du bouton de l'écran relié à cette variable.
+    pub fn hmi_button(&self, name: &str) -> Option<usize> {
+        let up = name.to_ascii_uppercase();
+        self.lay.hmi.items.iter().position(|x| x.kind == ItemKind::Button && x.var == up)
+    }
+
+    /// État de l'écran, une ligne par élément, séparée par des tabulations :
+    /// `T temps`, `I état valeur` (0 : variable absente, 1 : lecture, 2 : lecture et écriture), `A reliée présente acquittée
+    /// apparition disparition`, puis le journal du plus récent au plus ancien : `J temps alarme événement`.
+    pub fn hmi_dump(&self) -> String {
+        let mut out = format!("T\t{}\n", self.alarms.clock);
+        for l in &self.hmi_items {
+            match l {
+                Some(l) => out.push_str(&format!("I\t{}\t{}\n", 1 + l.write as u8, self.link_value(*l))),
+                None => out.push_str("I\t0\t0\n"),
+            }
+        }
+        for (k, a) in self.alarms.st.iter().enumerate() {
+            let linked = self.hmi_alarms.get(k).map_or(false, |l| l.is_some());
+            out.push_str(&format!("A\t{}\t{}\t{}\t{}\t{}\n", linked as u8, a.active as u8, a.acked as u8, a.t_on, a.t_off));
+        }
+        for (t, k, e) in self.alarms.journal.iter().rev() {
+            let e = match e {
+                Event::On => 1,
+                Event::Off => 2,
+                Event::Ack => 3,
+            };
+            out.push_str(&format!("J\t{}\t{}\t{}\n", t, k, e));
+        }
+        out
     }
 
     /// Avance la simulation de `dt_ms` millisecondes de temps réel.
@@ -1048,7 +1198,11 @@ impl World {
             return Some(if self.lay.io[i].int { m.i } else { m.b as i32 });
         }
         let p = self.prog.as_ref()?;
-        let (i, member) = locate(p, &up)?;
+        let (i, member) = match locate(p, &up) {
+            Some(x) => x,
+            None if up == "ALARMES" => return Some(self.alarms.count() as i32), // alarmes dans la liste de l'écran
+            None => return None,
+        };
         let m = self.mem.get(i)?;
         match (p.vars[i].kind, member) {
             (Kind::MemBool, None) => Some(m.b as i32),

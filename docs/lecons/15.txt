@@ -1,0 +1,228 @@
+titre: 15. Le retour en position initiale
+--- notion
+Un arrêt tombe rarement au bon moment : le vérin est à mi-course, une caisse est restée devant lui. Relancer le cycle là où il était, c'est pousser dans le vide ou coincer une caisse.
+La position initiale, c'est la photo de la machine prête à partir : tous les vérins rentrés, le poste vide, l'étape à 0. On l'affiche avec un voyant :
+  H_INIT := ETAPE = 0 AND V1_RENTRE AND NOT S2;
+Marche n'est accepté que dans cette position. Pour y revenir, un bouton lance une étape à part (ici 10), dans le bon ordre : d'abord rentrer le vérin, ensuite évacuer la caisse. Quand le poste est vide depuis une seconde, retour à l'étape 0, et la machine attend.
+À savoir : ce programme recopie l'étape dans E au début de chaque tour. On teste E, on écrit ETAPE : ainsi on ne franchit jamais deux étapes dans le même tour.
+--- a-faire
+Le cycle marche, mais après un arrêt en plein milieu il repart n'importe comment. Ajoutez l'étape 10. Machine arrêtée, BP_INIT y envoie : V1 rentre, puis M1 tourne jusqu'à ce que S2 soit libre pendant 1 s, et l'étape revient à 0. H_INIT s'allume en position initiale. BP_MARCHE n'est accepté que si H_INIT est allumé.
+--- scene
+learnio-scene 1
+grid 12 8
+src 0 3 E carton cadence 4000
+conv 1 3 E M1
+conv 2 3 E
+conv 3 3 E
+conv 4 3 E
+conv 5 3 E
+conv 6 3 E
+bin 7 3
+push 5 2 S V1
+bin 5 4
+sens 5 3 opt S2
+btn vert BP_MARCHE
+btn rouge BP_ARRET
+btn bleu BP_INIT
+lamp vert H_INIT
+ecran titre Poste de poussée
+ecran valeur DB_CYCLE.ETAPE Étape en cours
+--- depart
+// Leçon 15 : le cycle est écrit, il manque le retour en position initiale (étape 10).
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+--- essai
+durée 18 s
+à 0,2 s : forcer S2 = 0
+à 0,5 s : vérifier H_INIT = 1 | Au départ, H_INIT est allumé | H_INIT reste éteint alors que la machine est prête. Il s'allume quand ETAPE = 0, V1_RENTRE à 1 et S2 à 0.
+à 1 s : appuie BP_MARCHE pendant 0,3 s
+à 2 s : vérifier M1 = 1 | En position initiale, BP_MARCHE lance le cycle | Le cycle ne démarre plus. BP_MARCHE doit être accepté quand H_INIT est allumé.
+à 4 s : forcer S2 = 1
+à 4,2 s : vérifier V1 = 1 | La caisse arrive, V1 la pousse | V1 ne sort plus quand la caisse arrive devant S2. Gardez les étapes 0 à 3 telles qu'elles sont.
+à 4,3 s : appuie BP_ARRET pendant 0,3 s
+à 5 s : vérifier V1 = 0 et M1 = 0 | BP_ARRET arrête tout | Un mouvement continue après BP_ARRET. Gardez la marche en série devant V1 et devant M1.
+à 5,1 s : vérifier H_INIT = 0 | Arrêt en plein cycle : H_INIT est éteint | H_INIT est allumé alors qu'une caisse est restée devant S2. Il faut les trois conditions : ETAPE = 0, V1_RENTRE et S2 libre.
+à 5,5 s : appuie BP_MARCHE pendant 0,3 s
+à 6,2 s : vérifier DB_CYCLE.MARCHE = 0 | Hors position initiale, BP_MARCHE est refusé | Le cycle est reparti au milieu, avec la caisse au mauvais endroit. Mettez H_INIT en série avec BP_MARCHE.
+à 7 s : appuie BP_INIT pendant 0,3 s
+à 8 s : vérifier M1 = 1 | BP_INIT évacue la caisse | M1 ne tourne pas pendant le retour. BP_INIT doit envoyer à l'étape 10, et la bobine M1 doit avoir une seconde branche : ETAPE = 10 et V1_RENTRE.
+à 9 s : forcer S2 = 0
+à 11 s : vérifier M1 = 0 et DB_CYCLE.ETAPE = 0 | Poste vide depuis 1 s : retour à l'étape 0 | L'étape 10 ne se termine pas. Une temporisation TON de 1 s compte quand E = 10, V1_RENTRE à 1 et S2 à 0 ; sa sortie Q ramène ETAPE à 0.
+à 11,1 s : vérifier H_INIT = 1 | Le retour fini, H_INIT se rallume et la machine attend | H_INIT ne se rallume pas après le retour. Vérifiez que ETAPE revient bien à 0 et que rien ne relance le cycle.
+à 12 s : appuie BP_MARCHE pendant 0,3 s
+à 12,8 s : vérifier M1 = 1 | BP_MARCHE relance un cycle propre | Le cycle ne repart pas après le retour en position initiale. BP_MARCHE doit être accepté quand H_INIT est allumé.
+à 13,5 s : appuie BP_INIT pendant 0,3 s
+à 14 s : forcer S2 = 1
+à 14,4 s : vérifier V1 = 1 | Machine en marche, BP_INIT est sans effet | BP_INIT a interrompu un cycle en marche. Il ne doit agir que machine arrêtée : mettez MARCHE inversé en série.
+--- indice
+Quatre ajouts : BP_INIT (machine arrêtée) écrit 10 dans ETAPE ; une temporisation TON de 1 s surveille le poste vide ; sa sortie ramène ETAPE à 0 ; M1 tourne aussi à l'étape 10, vérin rentré.
+--- indice
+Déclarez T_VIDE : TON. Elle compte quand E = 10, V1_RENTRE et S2 inversé. Si E = 10 et T_VIDE.Q, ETAPE prend 0. BP_INIT et MARCHE inversé : ETAPE prend 10. Bobine M1 : (ETAPE = 1 et MARCHE) en parallèle avec (ETAPE = 10 et V1_RENTRE). Bobine H_INIT : ETAPE = 0, V1_RENTRE, S2 inversé.
+--- piege | Arrêt en plein cycle : H_INIT est éteint
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  T_VIDE : TON;
+END_VAR
+IF BP_MARCHE AND H_INIT THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+T_VIDE(IN := E = 10 AND V1_RENTRE AND NOT S2, PT := T#1S);
+IF E = 10 AND T_VIDE.Q THEN DB_CYCLE.ETAPE := 0; END_IF;
+IF BP_INIT AND NOT DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 10; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE OR DB_CYCLE.ETAPE = 10 AND V1_RENTRE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+H_INIT := V1_RENTRE AND NOT DB_CYCLE.MARCHE;
+--- piege | Hors position initiale, BP_MARCHE est refusé
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  T_VIDE : TON;
+END_VAR
+IF BP_MARCHE THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+T_VIDE(IN := E = 10 AND V1_RENTRE AND NOT S2, PT := T#1S);
+IF E = 10 AND T_VIDE.Q THEN DB_CYCLE.ETAPE := 0; END_IF;
+IF BP_INIT AND NOT DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 10; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE OR DB_CYCLE.ETAPE = 10 AND V1_RENTRE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+H_INIT := DB_CYCLE.ETAPE = 0 AND V1_RENTRE AND NOT S2;
+--- piege | BP_INIT évacue la caisse
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+END_VAR
+IF BP_MARCHE AND H_INIT THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+IF BP_INIT AND NOT DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 0; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+H_INIT := DB_CYCLE.ETAPE = 0 AND V1_RENTRE AND NOT S2;
+--- piege | Poste vide depuis 1 s : retour à l'étape 0
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+END_VAR
+IF BP_MARCHE AND H_INIT THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+IF BP_INIT AND NOT DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 10; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE OR DB_CYCLE.ETAPE = 10 AND V1_RENTRE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+H_INIT := DB_CYCLE.ETAPE = 0 AND V1_RENTRE AND NOT S2;
+--- piege | Machine en marche, BP_INIT est sans effet
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  T_VIDE : TON;
+END_VAR
+IF BP_MARCHE AND H_INIT THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+T_VIDE(IN := E = 10 AND V1_RENTRE AND NOT S2, PT := T#1S);
+IF E = 10 AND T_VIDE.Q THEN DB_CYCLE.ETAPE := 0; END_IF;
+IF BP_INIT THEN DB_CYCLE.ETAPE := 10; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE OR DB_CYCLE.ETAPE = 10 AND V1_RENTRE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+H_INIT := DB_CYCLE.ETAPE = 0 AND V1_RENTRE AND NOT S2;
+--- solution
+DATA_BLOCK DB_CYCLE
+VAR
+  ETAPE : INT; // 0 attente, 1 avancer, 2 pousser, 3 rentrer, 10 retour
+  MARCHE : BOOL;
+END_VAR
+BEGIN
+END_DATA_BLOCK
+
+VAR
+  E : INT; // l'étape lue au début du tour
+  T_VIDE : TON;
+END_VAR
+IF BP_MARCHE AND H_INIT THEN DB_CYCLE.MARCHE := TRUE; END_IF;
+IF BP_ARRET THEN DB_CYCLE.MARCHE := FALSE; END_IF;
+E := DB_CYCLE.ETAPE;
+IF E = 0 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 1; END_IF;
+IF E = 1 AND S2 AND DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 2; END_IF;
+IF E = 2 AND V1_SORTI THEN DB_CYCLE.ETAPE := 3; END_IF;
+IF E = 3 AND V1_RENTRE THEN DB_CYCLE.ETAPE := 0; END_IF;
+T_VIDE(IN := E = 10 AND V1_RENTRE AND NOT S2, PT := T#1S);
+IF E = 10 AND T_VIDE.Q THEN DB_CYCLE.ETAPE := 0; END_IF;
+IF BP_INIT AND NOT DB_CYCLE.MARCHE THEN DB_CYCLE.ETAPE := 10; END_IF;
+M1 := DB_CYCLE.ETAPE = 1 AND DB_CYCLE.MARCHE OR DB_CYCLE.ETAPE = 10 AND V1_RENTRE;
+V1 := DB_CYCLE.ETAPE = 2 AND DB_CYCLE.MARCHE;
+H_INIT := DB_CYCLE.ETAPE = 0 AND V1_RENTRE AND NOT S2;

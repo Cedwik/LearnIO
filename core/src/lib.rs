@@ -5,6 +5,7 @@
 //! que dans le tampon d'entrée, et toute donnée reçue est vérifiée ici.
 
 pub mod export;
+pub mod hmi;
 pub mod motion;
 pub mod plc;
 pub mod scenario;
@@ -424,6 +425,31 @@ pub extern "C" fn goals_dump() -> usize {
     let h = host();
     h.out = h.world.goals_dump();
     h.out.len()
+}
+
+/// Écrit dans le tampon de sortie l'état de l'écran opérateur : éléments, alarmes et journal.
+#[no_mangle]
+pub extern "C" fn hmi_dump() -> usize {
+    let h = host();
+    h.out = h.world.hmi_dump();
+    h.out.len()
+}
+
+/// Commande de l'écran opérateur : élément n° `i` (bouton : 1 enfoncé, 0 relâché ; choix : numéro ; réglage : valeur).
+/// Renvoie 0 si la variable a été écrite.
+#[no_mangle]
+pub extern "C" fn hmi_set(i: i32, value: i32) -> i32 {
+    if i >= 0 && host().world.hmi_set(i as usize, value) {
+        0
+    } else {
+        1
+    }
+}
+
+/// Acquitte l'alarme n° `i` (toutes si `i` est négatif).
+#[no_mangle]
+pub extern "C" fn hmi_ack(i: i32) {
+    host().world.hmi_ack(if i < 0 { None } else { Some(i as usize) });
 }
 
 /// Exporte en source SCL pour TIA Portal le programme écrit dans le tampon d'entrée.

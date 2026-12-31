@@ -2,22 +2,24 @@
 // faire planter le cœur (dans le navigateur, un plantage arrête toute la page).
 use learnio_core::world::World;
 
-const SCENES: [&str; 7] = [
+const SCENES: [&str; 8] = [
     include_str!("../../docs/modeles/tri.scene.txt"),
     include_str!("../../docs/modeles/metal.scene.txt"),
     include_str!("../../docs/modeles/variateur.scene.txt"),
     include_str!("../../docs/modeles/hauteur.scene.txt"),
     include_str!("../../docs/modeles/citerne.scene.txt"),
     include_str!("../../docs/modeles/machines.scene.txt"),
+    include_str!("../../docs/modeles/modes.scene.txt"),
     include_str!("../../docs/modeles/vide.scene.txt"),
 ];
-const PROGS: [&str; 6] = [
+const PROGS: [&str; 7] = [
     include_str!("../../docs/exemples/tri.txt"),
     include_str!("../../docs/exemples/compteur.txt"),
     include_str!("../../docs/exemples/variateur.txt"),
     include_str!("../../docs/exemples/hauteur.txt"),
     include_str!("../../docs/exemples/citerne.txt"),
     include_str!("../../docs/exemples/machines.txt"),
+    include_str!("../../docs/exemples/modes.txt"),
 ];
 
 struct Rng(u64);
@@ -65,7 +67,9 @@ fn shake(w: &mut World, r: &mut Rng, cycles: usize) {
     for c in 0..cycles {
         if c % 7 == 0 && n > 0 {
             let i = r.below(n);
-            match r.below(6) {
+            match r.below(8) {
+                6 => { w.hmi_set(r.below(14), r.next() as i32 % 300 - 20); }
+                7 => w.hmi_ack(if r.below(2) == 0 { None } else { Some(r.below(26)) }),
                 0 => w.set_button(i, r.below(2) == 0),
                 1 => w.set_force(i, r.below(4) as u8),
                 2 => w.set_force_int(i, r.below(2) == 0, r.next() as i32),
@@ -130,4 +134,32 @@ fn scenarios_abimes_sans_plantage() {
             let _ = learnio_core::scenario::compare(scene, prog, prog, &s);
         }
     }
+}
+
+/// 0.37.0 : types, blocs de données, écran opérateur et alarmes, abîmés mot par mot.
+#[test]
+fn donnees_et_ecran_abimes_sans_plantage() {
+    const ST: [&str; 26] = ["ecran", "alarme", "titre", "voyant", "valeur", "reglage", "bouton", "choix", "defaut", "avert", "=", "|", "-5", "99999999999", "vert", "mauve", "DB_CMD.MODE", "DB_CMD..PAS", ".", "T_VIDE.Q", "T_VIDE", "É", "\n", "\necran", "\nalarme", ""];
+    const PT: [&str; 32] = ["TYPE", "STRUCT", "END_STRUCT;", "END_TYPE", "DATA_BLOCK", "BEGIN", "END_DATA_BLOCK", "VAR", "END_VAR", "T_LOT", "T_LOT;", "DB_CMD", "DB_POSTE", "DB_POSTE.LOT", "DB_POSTE.LOT.FAIT", ".", ":", ":=", "-32769", "32767", "TRUE", "T#2h", "TON;", "INT;", "{", "}", "\"", "VERSION", "NON_RETAIN", ";", "\n", "FUNCTION_BLOCK"];
+    let (sc, pg) = (SCENES[6], PROGS[6]);
+    let mut r = Rng(0xD1B5_4A32_D192_ED03);
+    let (mut scenes, mut progs) = (0, 0);
+    for round in 0..3000 {
+        let mut w = World::new();
+        let text = if round % 2 == 0 { sc.to_string() } else { mutate(&mut r, sc, &ST) };
+        scenes += w.load_scene(&text).is_ok() as u32;
+        let prog = if round % 4 == 1 { pg.to_string() } else { mutate(&mut r, pg, &PT) };
+        progs += w.load(&prog).is_ok() as u32;
+        w.set_run(true);
+        shake(&mut w, &mut r, 40);
+        let _ = (w.vars_dump(), w.hmi_dump(), w.ladder_json(), w.export_scl(&prog));
+        // ce que le cœur accepte se réécrit et se relit à l'identique
+        if let Ok(l) = learnio_core::scene::Layout::parse(&text) {
+            let t = l.hmi.to_text();
+            let again = learnio_core::scene::Layout::parse(&format!("learnio-scene 5\nsol 12 8\n{}", t)).expect("écran réécrit");
+            assert_eq!(again.hmi.to_text(), t);
+        }
+        w.reset();
+    }
+    assert!(scenes > 1550 && progs > 100, "trop peu d'essais acceptés : {scenes} scènes, {progs} programmes");
 }
