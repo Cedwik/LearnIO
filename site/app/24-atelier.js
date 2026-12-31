@@ -49,7 +49,7 @@
   function atCommit() {
     const r = atBuild(atProj);
     atText = r.text; atMap = r.map; src.value = atText; atSeen = atText;
-    store.set(K_DRAFT, atText.length <= 64000 ? atText : '');
+    store.set(K_DRAFT, atText.length <= PROG_MAX ? atText : '');
     atStatus(); clearTimeout(atChk); atChk = setTimeout(atCheck, 350);
   }
   // Relit le texte s'il a changé ailleurs (modèle, exercice, historique, renommage, page Programme)
@@ -264,9 +264,10 @@
       T.appendChild(it);
     });
     const add = mk('button', 'tb add', '＋ Ajouter un nouveau bloc'); add.addEventListener('click', () => { atView = 'new'; atRender(true); }); T.appendChild(add);
+    if (!DET) { const ti = mk('button', 'tb add', '📂 Ouvrir un programme TIA'); ti.addEventListener('click', tiaShow); T.appendChild(ti); }
     T.appendChild(mk('div', 'at-th', 'Données'));
     const tg = mk('button', 'tb' + (atView === 'tags' ? ' cur' : ''), 'Variables API'); tg.prepend(mk('span', 'ico tag', '▦')); tg.addEventListener('click', () => { atView = 'tags'; atRender(true); }); T.appendChild(tg);
-    const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('#tabs [data-tab=watch]'); if (tb) tb.click(); }); T.appendChild(fw2);
+    const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('.tabs [data-tab=watch]'); if (tb) { tb.click(); $('tab-watch').scrollIntoView({ block: 'nearest' }); } }); T.appendChild(fw2);
     atDataTree(T);
     if (atErr) atCheck();
     if ((atView === 'dbs' || atView === 'types') && !atProj[atView][atData]) atView = 'block'; // supprimé, ou annulé
@@ -697,7 +698,7 @@
   $('atRedo').addEventListener('click', () => atRestore(atRedoS, atUndoS));
   // Clavier : dans l'atelier, les raccourcis de l'usine ne s'appliquent pas
   document.addEventListener('keydown', (e) => {
-    if (!atOpen) return;
+    if (!atOpen || !$('tiaWin').hidden) return;
     const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
     const mod = e.ctrlKey || e.metaKey;
     // Le curseur va tout seul dans le champ d'un élément qu'on vient de poser : tant que ce champ est vide, les raccourcis
@@ -717,7 +718,7 @@
   // Un brouillon non chargé (page rechargée) revient dans l'atelier
   (() => {
     const d = store.get(K_DRAFT);
-    if (DET || typeof d !== 'string' || !d || d.length > 64000 || d === src.value) return;
+    if (DET || typeof d !== 'string' || !d || d.length > PROG_MAX || d === src.value) return;
     src.value = d;
   })();
 
@@ -728,20 +729,35 @@
   }
 
   // ---------- Onglet Ladder : les réseaux du programme chargé, tels qu'écrits dans l'atelier ----------
-  let ladProjKey = null, ladProj = null, ladT = 0;
+  // Un gros programme (ouvert depuis TIA, par exemple) se regarde un bloc à la fois ; et le dessin, refait en continu pour
+  // montrer les états, se repose d'autant plus longtemps qu'il a coûté cher : la page reste vive.
+  let ladProjKey = null, ladProj = null, ladT = 0, ladBlk = '';
+  const LAD_ALL = 40;
+  const ladPick = mk('select'); ladPick.id = 'ladBlk'; ladPick.setAttribute('aria-label', 'Bloc affiché'); ladPick.hidden = true;
+  $('ladNets').before(ladPick);
+  ladPick.addEventListener('change', () => { ladBlk = ladPick.value; ladT = 0; atLadderView(); });
   function atLadderView() {
     const box = $('ladNets');
-    if (ladProjKey !== loadedSrc) { ladProjKey = loadedSrc; ladProj = loadedSrc ? atParse(loadedSrc) : null; ladT = 0; }
+    if (ladProjKey !== loadedSrc) {
+      ladProjKey = loadedSrc; ladProj = loadedSrc ? atParse(loadedSrc) : null; ladT = 0;
+      const bl = ladProj ? ladProj.blocks : [], big = bl.length > 1 && bl.reduce((n, b) => n + b.nets.length, 0) > LAD_ALL;
+      ladPick.hidden = !big; ladPick.textContent = '';
+      if (big) {
+        if (!bl.some((b) => b.name === ladBlk)) ladBlk = (bl.find((b) => b.kind === 'OB') || bl[0]).name;
+        bl.forEach((b) => { const o = mk('option', null, (b.name === 'MAIN' ? 'Main' : b.name) + ' (' + b.kind + ', ' + (b.lang === 'SCL' ? 'SCL' : b.nets.length + ' réseau' + (b.nets.length > 1 ? 'x' : '')) + ')'); o.value = b.name; o.selected = b.name === ladBlk; ladPick.appendChild(o); });
+      } else ladBlk = '';
+    }
     const useIt = !!(ladProj && ladProj.blocks.some((b) => b.lang !== 'SCL'));
-    box.hidden = !useIt;
+    box.hidden = !useIt; if (!useIt) ladPick.hidden = true;
     if (!useIt) return false;
-    const now = performance.now(); if (now - ladT < 200) return true; ladT = now;
+    const now = performance.now(); if (now < ladT) return true;
     // Le dessin des réseaux lit le projet « courant » : on prête le programme chargé le temps du dessin
     const keep = [atProj, atSel, atMonInst, atCur];
     try {
       atProj = ladProj; atSel = null;
       const frag = document.createDocumentFragment();
       ladProj.blocks.forEach((b, k) => {
+        if (ladBlk && b.name !== ladBlk) return;
         atCur = k;
         frag.appendChild(mk('h4', null, atBlockLabel(b, k) + ' · ' + b.lang));
         if (b.lang === 'SCL') { frag.appendChild(mk('p', 'sub', 'Bloc écrit en SCL : ouvrez l\'atelier pour le voir.')); return; }
@@ -756,6 +772,7 @@
         });
       });
       box.textContent = ''; box.appendChild(frag);
+      const t1 = performance.now(); ladT = t1 + Math.min(2000, Math.max(200, 5 * (t1 - now)));
     } finally { [atProj, atSel, atMonInst, atCur] = keep; }
     return true;
   }

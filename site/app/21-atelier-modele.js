@@ -181,7 +181,7 @@
     if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!atOverlap(proj, a, type, self)) return a; } }
     return '';
   }
-  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
+  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,10}|16#[0-9A-F]{1,8}|2#[01_]{1,40})$/;
   // Durée, lue comme le moteur : T#500MS, T#2S, T#1M30S, T#1S_500MS, T#1.5S (unités d, h, m, s, ms ; une heure au plus).
   // Rend la durée en millisecondes, ou null si le texte n'est pas une durée valable.
   function atDurMs(v) {
@@ -211,7 +211,7 @@
   };
   // Limites d'un bloc en réseaux. Rien n'est jamais coupé sans le dire : l'éditeur refuse d'aller au-delà (avec un
   // message), la conversion du SCL aussi, et un texte qui dépasse quand même est repéré à la relecture (atDrift).
-  const AT_MAX = { nets: 60, elems: 16, br: 8, depth: 6, outs: 8 };
+  const AT_MAX = { nets: 400, elems: 16, br: 8, depth: 6, outs: 8 };
   // Version du texte produit par un schéma (« // @learnio LAD v2 »). À AUGMENTER à chaque changement de ce que produit atNetScl :
   // un texte d'une version plus ancienne garde son schéma et est signalé « à recharger » ; sans cela, il serait pris pour
   // un texte retouché à la main (voir atDrift) et son bloc s'ouvrirait en SCL.

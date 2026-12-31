@@ -279,10 +279,14 @@ impl World {
         self.write_state();
         Ok(msg)
     }
+    /// Entrées et sorties de l'usine : (nom, entrée ?, nombre ?).
+    pub fn io_names(&self) -> Vec<(String, bool, bool)> {
+        self.lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect()
+    }
 
     /// Charge un programme. La mémoire de l'automate est remise à zéro.
     pub fn load(&mut self, src: &str) -> Result<String, String> {
-        let io: Vec<(String, bool, bool)> = self.lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect();
+        let io = self.io_names();
         let p = compile(src, &io)?;
         let nv = p.vars.len() - io.len();
         let s = |n: usize| if n > 1 { "s" } else { "" };
@@ -576,7 +580,7 @@ impl World {
 
     /// Programme `src` exporté en source SCL pour TIA Portal, avec les entrées/sorties de la scène.
     pub fn export_scl(&self, src: &str) -> Result<String, String> {
-        let io: Vec<(String, bool, bool)> = self.lay.io.iter().map(|d| (d.name.clone(), d.input, d.int)).collect();
+        let io = self.io_names();
         crate::export::export_scl(src, &io)
     }
 

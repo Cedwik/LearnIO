@@ -58,6 +58,7 @@ Nom affiché : **Learn I/O**. Le dépôt et les adresses gardent « LearnIO ».
 | `core/src/motion.rs` | Mouvement des caisses sur les appuis (convoyeurs, courbes, plateaux), séparé pour un futur moteur physique |
 | `core/src/world.rs` | Relie la scène et l'automate : cycle de 10 ms, forçages, variateurs, historique, objectifs d'exercices |
 | `core/src/export.rs` | Export SCL pour TIA Portal, renommage de variables dans un programme |
+| `core/src/tia/` | Ouverture des programmes de TIA Portal : lecture du XML (`xml.rs`), des textes SIMATIC SD et des sources SCL (`sd.rs`, `lex.rs`), des tables de variables (`tags.rs`), des archives (`zip.rs`) ; conversion des réseaux (`graph.rs`), du SCL (`scl.rs`), des noms et valeurs (`names.rs`) ; construction du programme et compte rendu (`build.rs`, `out.rs`) |
 | `core/src/lib.rs` | Fonctions exportées vers WebAssembly (le seul `unsafe` du projet) |
 | `core/tests/scenarios.rs` | Tests du cœur, dont des tests au hasard (fuzz) |
 | `docs/index.html` | La page du site (structure, styles, aide) |
@@ -95,7 +96,7 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 - Exception connue, à corriger avant l'application de bureau : la traduction des réseaux LAD/FBD de l'atelier et du GRAFCET en texte est faite dans le site (`site/app/21-atelier-modele.js`, `11-grafcet.js`). Le cœur revérifie le texte produit.
 - **Zéro dépendance externe** tant que ce n'est pas indispensable. Seule exception acceptée dans le site : three.js 0.187.0 pour la vue 3D, copié dans `docs/vendor/three/`. Toute autre dépendance : projet connu et maintenu, version fixée, et me le demander d'abord.
 - **Blender est un outil de fabrication, pas une dépendance du site** (accepté le 27/12/2026) : module Python `bpy`, version fixée à 5.3.1 (`pip install bpy==5.3.1`), piloté par script, sans fenêtre. Il fabrique les fichiers `.glb` ; le site ne le charge pas et ne le livre pas.
-- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (64 000 caractères, profondeur, 500 opérations à la suite dans une formule, 1 500 variables, 40 blocs, 8 appels imbriqués, 20 000 instructions dépliées, calculs vérifiés).
+- Le langage de l'automate reste **sans boucle** : un cycle se termine toujours. Garder les limites (400 000 caractères dans le site, 480 000 octets dans le cœur, profondeur, 500 opérations à la suite dans une formule, 4 000 variables, 120 blocs, 8 appels imbriqués, 20 000 instructions dépliées, calculs vérifiés).
 - **Rien ne descend sans borne dans le cœur.** Le navigateur ne donne qu'environ 1 Mo de pile : tout ce qui se parcourt en s'appelant soi-même (formules, blocs imbriqués) a une hauteur limitée à l'analyse, et `core/tests/garde_fous.rs` le vérifie dans une petite pile. Toute nouvelle construction du langage : se demander jusqu'où elle peut s'empiler.
 - **Si le cœur tombe quand même, le site ne reste jamais bloqué** (`coreFell`, `site/app/00-debut-et-coeur.js`) : tous les appels au cœur passent par `X`, qui est gardé. Ne jamais appeler le module WebAssembly autrement, ni rattraper une erreur du cœur pour continuer avec lui. `tests-site/long1.py` provoque des chutes pour le vérifier.
 
@@ -128,7 +129,13 @@ Une version n'est livrable que si `cargo test` passe entièrement. Tout changeme
 - Ce que le tableau de l'atelier ne sait pas montrer (structure écrite sur place, valeurs après `BEGIN`) garde son texte (`raw`) et se modifie en texte : **rien n'est perdu ni réécrit sans le dire**.
 - L'écran est relié aux variables par leur nom : tout renommage (pièce, variable, champ, bloc) passe aussi par `hmiRename` (dans l'usine) ou `hmiNote` (dans l'atelier, appliqué au chargement).
 - **Acquitter n'est pas réarmer** : acquitter une alarme ne change jamais une variable du programme.
-- Limites du cœur : 40 types, 40 blocs de données, 8 niveaux de structures, 12 éléments d'écran, 24 alarmes, 100 lignes de journal.
+- Limites du cœur : 120 types, 120 blocs de données, 8 niveaux de structures, 12 éléments d'écran, 24 alarmes, 100 lignes de journal.
+
+### Ouverture des programmes TIA Portal
+- Les fichiers viennent de l'extérieur : tout est borné (taille, nombre d'éléments, profondeur, décompression) et `core/tests/tia.rs` les abîme au hasard. Rien n'est envoyé : ils sont lus dans le navigateur.
+- **Rien n'est laissé de côté sans le dire** : un réseau qui n'est pas repris reste à sa place, vide, avec la raison et son contenu en commentaire ; une donnée d'un type non repris est listée. Ne jamais convertir « à peu près ».
+- Le programme obtenu doit faire la même chose que dans TIA. Le banc `tests-site/banc/tia.py` compare des réseaux au hasard (LAD en XML et en texte, LOG en XML) à un évaluateur de référence, cycle par cycle : le relancer à chaque changement de `core/src/tia/`.
+- Les fichiers d'essai (`core/tests/tia/`) sont écrits à la main d'après les formats. **Jamais un vrai projet dans le dépôt**, même anonymisé.
 
 ### Interface
 - Le site doit marcher au doigt sur téléphone (cibles de 44 px au moins, gestes à un et deux doigts) comme à la souris.

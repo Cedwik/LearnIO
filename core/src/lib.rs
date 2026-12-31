@@ -10,6 +10,7 @@ pub mod motion;
 pub mod plc;
 pub mod scenario;
 pub mod scene;
+pub mod tia;
 pub mod world;
 
 use plc::MAX_SRC;
@@ -25,6 +26,8 @@ struct Host {
     out: String,
     hist: Vec<u32>,
     hist_int: Vec<i16>,
+    /// Fichiers de TIA Portal en cours de lecture (voir `tia`)
+    tia: Vec<tia::File>,
     /// Scénarios : scène, texte du scénario, programme A (pour comparer)
     scen: [String; 3],
 }
@@ -35,7 +38,7 @@ fn host() -> &'static mut Host {
     // Le WebAssembly du navigateur n'a qu'un seul fil d'exécution.
     unsafe {
         let p = std::ptr::addr_of_mut!(HOST);
-        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new(), hist_int: Vec::new(), scen: [String::new(), String::new(), String::new()] })
+        (*p).get_or_insert_with(|| Host { world: World::new(), input: vec![0u8; MAX_SRC], out: String::new(), hist: Vec::new(), hist_int: Vec::new(), tia: Vec::new(), scen: [String::new(), String::new(), String::new()] })
     }
 }
 
@@ -100,6 +103,57 @@ pub extern "C" fn scene_v2(len: usize) -> i32 {
 
 fn learnio_core_scene_v2(src: &str) -> Result<String, String> {
     scene::Layout::parse(src).map(|l| l.v2)
+}
+
+/// Ouverture d'un programme TIA Portal : oublie les fichiers déjà donnés.
+#[no_mangle]
+pub extern "C" fn tia_begin() {
+    host().tia = Vec::new();
+}
+/// Nouveau fichier : son nom est dans le tampon d'entrée.
+#[no_mangle]
+pub extern "C" fn tia_name(len: usize) -> i32 {
+    match input_text(len) {
+        Ok(n) if host().tia.len() < tia::MAX_FILES => {
+            host().tia.push(tia::File { name: n.chars().take(200).collect(), data: Vec::new() });
+            0
+        }
+        _ => 1,
+    }
+}
+/// Suite du contenu du dernier fichier : `len` octets du tampon d'entrée (les fichiers sont plus gros que lui).
+#[no_mangle]
+pub extern "C" fn tia_data(len: usize) -> i32 {
+    let h = host();
+    let all: usize = h.tia.iter().map(|f| f.data.len()).sum();
+    if len > MAX_SRC || all + len > tia::MAX_ALL {
+        return 1;
+    }
+    match h.tia.last_mut() {
+        Some(f) => {
+            f.data.extend_from_slice(&h.input[..len]);
+            0
+        }
+        None => 1,
+    }
+}
+/// Lit les fichiers donnés (ils sont gardés jusqu'au prochain `tia_begin`). `here` : 1 pour l'usine en cours, dont les
+/// entrées et sorties de même nom sont reliées ; 0 pour une usine vide. Renvoie 0 et le résultat en JSON, ou 1 et la raison.
+#[no_mangle]
+pub extern "C" fn tia_open(here: i32) -> i32 {
+    let h = host();
+    let io = if here == 1 { h.world.io_names() } else { Vec::new() };
+    let res = tia::import(&h.tia, &io);
+    match res {
+        Ok(j) => {
+            h.out = j;
+            0
+        }
+        Err(e) => {
+            h.out = e;
+            1
+        }
+    }
 }
 
 /// Charge le programme écrit dans le tampon d'entrée. Renvoie 0 si tout va bien.

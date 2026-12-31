@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.37.0', BUILD = '31/12/2026 02:10'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.38.0', BUILD = '31/12/2026 13:00'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -14,6 +14,7 @@
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
   const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 10, TANKS: 432, TF: 5, LIFTS: 452, TURNS: 458, PALS: 464, SRCS: 476 };
   let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
+  const PROG_MAX = 400000; // longueur maximale d'un programme, en caractères (le cœur accepte 480 000 octets)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
     ['tri', 'Tri automatique (départ conseillé)', 'tri', 'tri'],
@@ -105,7 +106,7 @@
     try {
       const o = JSON.parse(store.get(K_FALL) || 'null');
       if (!o || typeof o !== 'object' || !okInt(o.n, 1, 3) || !Number.isFinite(o.t)) return null;
-      return { n: o.n, t: o.t, prog: okStr(o.prog, 64000) ? o.prog : '', scene: okStr(o.scene, 16000) ? o.scene : '', vu: o.vu === 1 ? 1 : 0 };
+      return { n: o.n, t: o.t, prog: okStr(o.prog, PROG_MAX) ? o.prog : '', scene: okStr(o.scene, 16000) ? o.scene : '', vu: o.vu === 1 ? 1 : 0 };
     } catch (e) { return null; }
   }
   function fallSay(t) { fallNote = t; $('story').textContent = t; $('dot').style.background = '#ff6b5e'; }
@@ -117,7 +118,7 @@
     // Retombé au retour, sans que l'on ait rien touché : ce qui restait enregistré est en cause.
     const again = !!prev && !userActed && now - prev.t >= 0 && now - prev.t < 600000;
     const n = again ? Math.min(3, prev.n + 1) : 1;
-    const prog = again ? prev.prog : String($('src').value || '').slice(0, 64000);
+    const prog = again ? prev.prog : String($('src').value || '').slice(0, PROG_MAX);
     // Ce qu'une chute précédente avait mis de côté sans avoir pu le dire (page retombée avant) n'est pas abandonné.
     const kept = prev && !prev.vu ? prev : null;
     if (kept && kept.prog.trim() && kept.prog !== prog) { try { histPush(kept.prog); } catch (e) { /* historique indisponible */ } }
@@ -2541,12 +2542,12 @@
   // Une création = la scène + le programme + le ladder + le GRAFCET.
   // Tout ce qui revient (du navigateur ou d'un fichier) est revérifié : la scène et le programme par le cœur,
   // le ladder et le GRAFCET par cleanLad / cleanGraf, les noms et les tailles ici.
-  const K_SAVES = 'learnio.creations.v1', MAX_SAVES = 30, MAX_FILE = 100000;
+  const K_SAVES = 'learnio.creations.v1', MAX_SAVES = 30, MAX_FILE = 1500000;
   const okName = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40);
   function cleanSave(o) {
     if (!o || typeof o !== 'object') return null;
     const n = okName(o.nom), s = o.scene, p = o.programme;
-    if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > 64000) return null;
+    if (!n || typeof s !== 'string' || typeof p !== 'string' || s.length > 16000 || p.length > PROG_MAX) return null;
     if (!/^\s*learnio-scene [12345]\b/.test(s)) return null; // format 1 (cases, anciennes créations) ou 2 à 5 (placement libre)
     const d = typeof o.date === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(o.date) ? o.date : '';
     return { nom: n, date: d, scene: s, programme: p, ladder: cleanLad(o.ladder), grafcet: cleanGraf(o.grafcet), tables: o.tables && typeof o.tables === 'object' && Array.isArray(o.tables.tables) ? cleanWatch(o.tables) : null };
@@ -4681,11 +4682,11 @@
   }
 
   // ---------- Historique du programme : les 20 derniers programmes chargés ----------
-  const K_HIST = 'learnio.historique.v1', HIST_MAX = 20;
+  const K_HIST = 'learnio.historique.v1', HIST_MAX = 20, HIST_CHARS = 1200000;
   var progHist = (() => { // « var » : compile() peut l'appeler avant que ce morceau soit lu
     try {
       const a = JSON.parse(store.get(K_HIST) || '[]');
-      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 64000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
+      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= PROG_MAX && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
     } catch (e) { return []; }
   })();
   // Appelé après chaque chargement réussi
@@ -4694,6 +4695,8 @@
     if (progHist.length && progHist[0].t === text) return;
     progHist.unshift({ t: text, d: new Date().toISOString() });
     if (progHist.length > HIST_MAX) progHist.length = HIST_MAX;
+    // De gros programmes rempliraient à eux seuls la mémoire du navigateur, et le programme en cours ne s'enregistrerait plus
+    while (progHist.length > 1 && progHist.reduce((n, h) => n + h.t.length, 0) > HIST_CHARS) progHist.pop();
     // Si le navigateur manque de place, on garde moins de versions plutôt que rien
     while (progHist.length) { try { localStorage.setItem(K_HIST, JSON.stringify(progHist)); break; } catch (e) { progHist.pop(); } }
     if (!$('histBox').hidden) renderHist();
@@ -4850,7 +4853,7 @@
   // ---------- Démarrage ----------
   listSaves(); // après la déclaration de cleanLad / cleanGraf et de leurs constantes
   const savedScene = store.get(K_SCENE), savedProg = store.get(K_PROG);
-  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= 64000) ? savedProg : progFile('tri');
+  src.value = (typeof savedProg === 'string' && savedProg.length > 0 && savedProg.length <= PROG_MAX) ? savedProg : progFile('tri');
   let startErr = (typeof savedScene === 'string' && savedScene.length <= 16000) ? replaceScene(savedScene) : 'aucune';
   if (startErr) { startErr = replaceScene(sceneFile('tri')); }
   if (!progOk && !savedScene) { src.value = progFile('tri'); compile(false); }
@@ -4915,7 +4918,7 @@
       if (m.t === 'hi') { if (now - detSeen > 2500 || m.first === true) { detSentSrc = null; detSentScene = null; } detSeen = now; detWantLad = m.lad === true; return; }
       if (m.t === 'bye') { detSeen = -1e9; return; }
       if (now - detSeen > 2500) return; // seulement d'une fenêtre détachée qui répond
-      if (m.t === 'prog' && okStr(m.text, 64000)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
+      if (m.t === 'prog' && okStr(m.text, PROG_MAX)) { if (m.text !== loadedSrc || !progOk) { src.value = m.text; compile(true); } }
       else if (m.t === 'noms') { hmiNote(hmiPairsOk(m.p)); atHmiFollow(); } // noms changés dans l'atelier de l'autre fenêtre : l'écran opérateur suit
       else if (m.t === 'reset') { X.reset(); if (mode === 'sim' && progOk && wantRun) X.set_run(1); }
       else if (m.t === 'run' && (m.v === 0 || m.v === 1)) $(m.v ? 'bRun' : 'bStop').click();
@@ -4956,7 +4959,7 @@
       detQuiet = true; // ce qui suit vient de la fenêtre principale : rien n'y est renvoyé
       try {
         if (okStr(m.scene, 16000) && m.scene !== toText(scene)) replaceScene(m.scene);
-        if (okStr(m.src, 64000) && m.src !== loadedSrc) {
+        if (okStr(m.src, PROG_MAX) && m.src !== loadedSrc) {
           if (src.value === loadedSrc || !src.value) { src.value = m.src; compile(false); }
           else { const lm = $('loadMsg'); lm.textContent = 'Le programme a changé dans la fenêtre principale. Vos modifications ici ne sont pas appliquées : « Charger » les enverra.'; lm.className = 'err'; }
         }
@@ -5083,7 +5086,7 @@
   //   TYPE MOTEUR / STRUCT ... END_STRUCT; / END_TYPE          DATA_BLOCK DB_LIGNE / VAR ... END_VAR / BEGIN / END_DATA_BLOCK
   // Dans le projet : proj.types et proj.dbs = [{ name, f: [{ n, t, v (valeur de départ), c }], of (FB ou type), raw }].
   // Ce que le tableau ne sait pas montrer (structure écrite sur place, valeurs après BEGIN...) garde son texte (raw), sans perte.
-  const AT_DATA_MAX = 40;
+  const AT_DATA_MAX = 120;
   // « TYPE » et « DATA_BLOCK » n'ouvrent une définition que suivis d'un nom : ce ne sont pas des mots réservés (même règle que le cœur).
   function atIsDef(W, i, text) {
     const t = W[i], nx = W[i + 1];
@@ -5126,7 +5129,7 @@
     if (i < 0) return [];
     const list = (deep) => { // après VAR ou STRUCT, jusqu'à END_VAR ou END_STRUCT
       const f = [];
-      while (i < T.length && !/^(END_VAR|END_STRUCT|BEGIN|END_TYPE|END_DATA_BLOCK)$/.test(T[i]) && f.length < 1500) {
+      while (i < T.length && !/^(END_VAR|END_STRUCT|BEGIN|END_TYPE|END_DATA_BLOCK)$/.test(T[i]) && f.length < 4000) {
         const names = [];
         while (i < T.length && T[i] !== ':' && T[i] !== ';' && !/^END_/.test(T[i])) { if (/^[A-Z_]/.test(T[i])) names.push(T[i]); i++; }
         if (T[i] !== ':') { if (T[i] === ';') i++; continue; }
@@ -5180,12 +5183,12 @@
     }));
   }
   // Champs d'un type, à plat : [[« M.VITESSE », 'INT', champ]] ; deep : profondeur déjà descendue.
-  // Des types qui s'emboîtent se multiplient vite (40 champs sur 8 niveaux...) : la visite s'arrête à 1500 champs, comme
-  // le cœur à 1500 variables, et à 6000 pas. Le cœur, lui, refuse un tel programme et le dit.
+  // Des types qui s'emboîtent se multiplient vite (40 champs sur 8 niveaux...) : la visite s'arrête à 4000 champs, comme
+  // le cœur à 4000 variables, et à 12000 pas. Le cœur, lui, refuse un tel programme et le dit.
   function atFlat(proj, f, pre, deep) {
     const out3 = []; let steps = 0;
     const go = (list, p, k) => { for (const d of list) {
-      if (out3.length >= 1500 || ++steps > 6000) return;
+      if (out3.length >= 4000 || ++steps > 12000) return;
       const n = p + d.n, ty = proj.types.find((x) => x.name === d.t), sub = d.f || (ty && ty.f);
       if (sub && k < 8) go(sub, n + '.', k + 1); else out3.push([n, d.t, d]);
     } };
@@ -5534,7 +5537,7 @@
     if (type === 'INT' || type === 'DINT' || type === 'TIME') { for (let k = 100; k < 8190; k += 2) { const a = '%MW' + k; if (!atOverlap(proj, a, type, self)) return a; } }
     return '';
   }
-  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,6}|16#[0-9A-F]{1,4}|2#[01_]{1,19})$/;
+  const AT_VAL = /^(TRUE|FALSE|-?[0-9]{1,10}|16#[0-9A-F]{1,8}|2#[01_]{1,40})$/;
   // Durée, lue comme le moteur : T#500MS, T#2S, T#1M30S, T#1S_500MS, T#1.5S (unités d, h, m, s, ms ; une heure au plus).
   // Rend la durée en millisecondes, ou null si le texte n'est pas une durée valable.
   function atDurMs(v) {
@@ -5564,7 +5567,7 @@
   };
   // Limites d'un bloc en réseaux. Rien n'est jamais coupé sans le dire : l'éditeur refuse d'aller au-delà (avec un
   // message), la conversion du SCL aussi, et un texte qui dépasse quand même est repéré à la relecture (atDrift).
-  const AT_MAX = { nets: 60, elems: 16, br: 8, depth: 6, outs: 8 };
+  const AT_MAX = { nets: 400, elems: 16, br: 8, depth: 6, outs: 8 };
   // Version du texte produit par un schéma (« // @learnio LAD v2 »). À AUGMENTER à chaque changement de ce que produit atNetScl :
   // un texte d'une version plus ancienne garde son schéma et est signalé « à recharger » ; sans cela, il serait pris pour
   // un texte retouché à la main (voir atDrift) et son bloc s'ouvrirait en SCL.
@@ -6032,6 +6035,14 @@
   const atNw = (v, more) => Math.round(String(v || '').length * 7.3 + more);
   const atLw = (e) => Math.max(LCW, e.k === 'not' ? 0 : e.k === 'cmp' ? atNw(String(e.a || '').length > String(e.b || '').length ? e.a : e.b, 58) : atNw(e.v, 16));
   // Place ajoutée devant une sortie : nom de bobine large, ou longs paramètres à gauche d'une boîte
+  // Largeur d'une boîte : celle de son titre, ou de ses deux colonnes de broches (les noms d'un bloc appelé vont jusqu'à 24 lettres)
+  const atBoxW = (o) => {
+    if (o.f !== 'CALL') return 120;
+    const ps = atCallParams(o), ins = ['EN'].concat(ps.filter((d) => d.s !== 'OUT').map((d) => d.n)), outs = ps.filter((d) => d.s === 'OUT').map((d) => d.n);
+    // l'entrée k est une ligne plus bas que la sortie k : seules celles d'une même ligne se gênent
+    const pair = ins.reduce((m, n, k) => Math.max(m, (n.length + (outs[k] || '').length) * 6.8 + (outs[k] ? 26 : 14)), 0);
+    return Math.ceil(Math.max(120, String(o.b || '').length * 8.2 + 16, String(o.i || '').length * 7.4, pair));
+  };
   const atOutPad = (o) => (o.k !== 'box' ? Math.max(0, atNw(o.v, 16) - LCW) : Math.max(0, ...Object.keys(o.p || {}).map((n) => (atIsOutPin(o, n) ? 0 : Math.round(String(o.p[n] || '').length * 6.8) - 52))));
   const atIsOutPin = (o, n) => (o.f === 'CALL' ? atCallParams(o).some((d) => d.n === n && d.s === 'OUT') : (AT_BOX[o.f] ? AT_BOX[o.f].outs : []).indexOf(n) >= 0);
   // { net } | { net, path } | { net, out } | { net, gate: { l, e } } : porte & du logigramme, faite des éléments 0 à e de la
@@ -6186,9 +6197,9 @@
     }
     const spec = AT_BOX[o.f], ins = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s !== 'OUT').map((d) => d.n) : spec.ins;
     const outs = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s === 'OUT').map((d) => d.n) : (spec.q ? ['Q'] : []).concat(spec.outs);
-    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70 + pad, bw = 120;
+    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70 + pad, bw = atBoxW(o);
     atBoxH = bh;
-    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60 + pad, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
+    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60 + pad + bw - 120, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
     atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
     atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
     const title = o.f === 'CALL' ? (o.b || '???') : o.f === 'CALC' ? 'CALCULATE' : o.f;
@@ -6370,7 +6381,7 @@
       });
       if (!nt.o.length) atSv('text', { x: xs + 8, y: LWY + 5, class: 'hintsvg' }, g, '→ ajoutez une bobine ou une boîte');
       rows = Math.max(rows, Math.ceil(oy / LRH));
-      const outW = (o) => (o.k === 'box' ? 206 + Math.max(0, ...[o.q].concat(Object.keys(o.p || {}).filter((n) => atIsOutPin(o, n)).map((n) => o.p[n])).map((v) => String(v || '').length * 6.8)) : LCW) + atOutPad(o);
+      const outW = (o) => (o.k === 'box' ? 86 + atBoxW(o) + Math.max(0, ...[o.q].concat(Object.keys(o.p || {}).filter((n) => atIsOutPin(o, n)).map((n) => o.p[n])).map((v) => String(v || '').length * 6.8)) : LCW) + atOutPad(o);
       W = Math.ceil(xs + Math.max(2 * LCW + 180, ...nt.o.map(outW)) + (nt.o.some(atOutPad) ? 12 : 0)); H = rows * LRH + 8;
     } else {
       const root = atFsize(atFnode(nt.s, [], null, { n: 0 }));
@@ -6390,7 +6401,7 @@
           yb = py + atFout(g, o, xo, py, live, rlo, root.neg ? root : null, pick, j);
           const names = o.k === 'box' ? [o.q].concat(Object.keys(o.p).map((n2) => o.p[n2])) : [o.v];
           const len = Math.max(...names.map((v) => String(v || '').length));
-          right = Math.max(right, o.k === 'box' ? xo + 206 + atOutPad(o) + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
+          right = Math.max(right, o.k === 'box' ? xo + 86 + atBoxW(o) + atOutPad(o) + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
         });
         atSv('line', { x1: xr, y1: oy, x2: nt.o.length ? xo : xs, y2: oy, class: wc }, gw);
         if (atOpen && nt.s.length) { atInsZone(g, xr + 1, oy - 18, xs - xr + 4, 36, [], nt.s.length, pick); if (atInsIs([], nt.s.length)) atInsMark(g, xr + 12, oy); }
@@ -7019,7 +7030,7 @@
   function atCommit() {
     const r = atBuild(atProj);
     atText = r.text; atMap = r.map; src.value = atText; atSeen = atText;
-    store.set(K_DRAFT, atText.length <= 64000 ? atText : '');
+    store.set(K_DRAFT, atText.length <= PROG_MAX ? atText : '');
     atStatus(); clearTimeout(atChk); atChk = setTimeout(atCheck, 350);
   }
   // Relit le texte s'il a changé ailleurs (modèle, exercice, historique, renommage, page Programme)
@@ -7234,9 +7245,10 @@
       T.appendChild(it);
     });
     const add = mk('button', 'tb add', '＋ Ajouter un nouveau bloc'); add.addEventListener('click', () => { atView = 'new'; atRender(true); }); T.appendChild(add);
+    if (!DET) { const ti = mk('button', 'tb add', '📂 Ouvrir un programme TIA'); ti.addEventListener('click', tiaShow); T.appendChild(ti); }
     T.appendChild(mk('div', 'at-th', 'Données'));
     const tg = mk('button', 'tb' + (atView === 'tags' ? ' cur' : ''), 'Variables API'); tg.prepend(mk('span', 'ico tag', '▦')); tg.addEventListener('click', () => { atView = 'tags'; atRender(true); }); T.appendChild(tg);
-    const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('#tabs [data-tab=watch]'); if (tb) tb.click(); }); T.appendChild(fw2);
+    const fw2 = mk('button', 'tb alt', 'Table de forçage ↗'); fw2.prepend(mk('span', 'ico tag', '◉')); fw2.addEventListener('click', () => { atClose(); const tb = document.querySelector('.tabs [data-tab=watch]'); if (tb) { tb.click(); $('tab-watch').scrollIntoView({ block: 'nearest' }); } }); T.appendChild(fw2);
     atDataTree(T);
     if (atErr) atCheck();
     if ((atView === 'dbs' || atView === 'types') && !atProj[atView][atData]) atView = 'block'; // supprimé, ou annulé
@@ -7667,7 +7679,7 @@
   $('atRedo').addEventListener('click', () => atRestore(atRedoS, atUndoS));
   // Clavier : dans l'atelier, les raccourcis de l'usine ne s'appliquent pas
   document.addEventListener('keydown', (e) => {
-    if (!atOpen) return;
+    if (!atOpen || !$('tiaWin').hidden) return;
     const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
     const mod = e.ctrlKey || e.metaKey;
     // Le curseur va tout seul dans le champ d'un élément qu'on vient de poser : tant que ce champ est vide, les raccourcis
@@ -7687,7 +7699,7 @@
   // Un brouillon non chargé (page rechargée) revient dans l'atelier
   (() => {
     const d = store.get(K_DRAFT);
-    if (DET || typeof d !== 'string' || !d || d.length > 64000 || d === src.value) return;
+    if (DET || typeof d !== 'string' || !d || d.length > PROG_MAX || d === src.value) return;
     src.value = d;
   })();
 
@@ -7698,20 +7710,35 @@
   }
 
   // ---------- Onglet Ladder : les réseaux du programme chargé, tels qu'écrits dans l'atelier ----------
-  let ladProjKey = null, ladProj = null, ladT = 0;
+  // Un gros programme (ouvert depuis TIA, par exemple) se regarde un bloc à la fois ; et le dessin, refait en continu pour
+  // montrer les états, se repose d'autant plus longtemps qu'il a coûté cher : la page reste vive.
+  let ladProjKey = null, ladProj = null, ladT = 0, ladBlk = '';
+  const LAD_ALL = 40;
+  const ladPick = mk('select'); ladPick.id = 'ladBlk'; ladPick.setAttribute('aria-label', 'Bloc affiché'); ladPick.hidden = true;
+  $('ladNets').before(ladPick);
+  ladPick.addEventListener('change', () => { ladBlk = ladPick.value; ladT = 0; atLadderView(); });
   function atLadderView() {
     const box = $('ladNets');
-    if (ladProjKey !== loadedSrc) { ladProjKey = loadedSrc; ladProj = loadedSrc ? atParse(loadedSrc) : null; ladT = 0; }
+    if (ladProjKey !== loadedSrc) {
+      ladProjKey = loadedSrc; ladProj = loadedSrc ? atParse(loadedSrc) : null; ladT = 0;
+      const bl = ladProj ? ladProj.blocks : [], big = bl.length > 1 && bl.reduce((n, b) => n + b.nets.length, 0) > LAD_ALL;
+      ladPick.hidden = !big; ladPick.textContent = '';
+      if (big) {
+        if (!bl.some((b) => b.name === ladBlk)) ladBlk = (bl.find((b) => b.kind === 'OB') || bl[0]).name;
+        bl.forEach((b) => { const o = mk('option', null, (b.name === 'MAIN' ? 'Main' : b.name) + ' (' + b.kind + ', ' + (b.lang === 'SCL' ? 'SCL' : b.nets.length + ' réseau' + (b.nets.length > 1 ? 'x' : '')) + ')'); o.value = b.name; o.selected = b.name === ladBlk; ladPick.appendChild(o); });
+      } else ladBlk = '';
+    }
     const useIt = !!(ladProj && ladProj.blocks.some((b) => b.lang !== 'SCL'));
-    box.hidden = !useIt;
+    box.hidden = !useIt; if (!useIt) ladPick.hidden = true;
     if (!useIt) return false;
-    const now = performance.now(); if (now - ladT < 200) return true; ladT = now;
+    const now = performance.now(); if (now < ladT) return true;
     // Le dessin des réseaux lit le projet « courant » : on prête le programme chargé le temps du dessin
     const keep = [atProj, atSel, atMonInst, atCur];
     try {
       atProj = ladProj; atSel = null;
       const frag = document.createDocumentFragment();
       ladProj.blocks.forEach((b, k) => {
+        if (ladBlk && b.name !== ladBlk) return;
         atCur = k;
         frag.appendChild(mk('h4', null, atBlockLabel(b, k) + ' · ' + b.lang));
         if (b.lang === 'SCL') { frag.appendChild(mk('p', 'sub', 'Bloc écrit en SCL : ouvrez l\'atelier pour le voir.')); return; }
@@ -7726,6 +7753,7 @@
         });
       });
       box.textContent = ''; box.appendChild(frag);
+      const t1 = performance.now(); ladT = t1 + Math.min(2000, Math.max(200, 5 * (t1 - now)));
     } finally { [atProj, atSel, atMonInst, atCur] = keep; }
     return true;
   }
@@ -8203,5 +8231,278 @@
   $('atProfHint').addEventListener('click', () => { if (!lecon || lecon.hints >= lecon.x.hints.length) return; lecon.hints++; atInfo('Indice ' + lecon.hints + ' du prof : ' + lecon.x.hints[lecon.hints - 1], 'sub'); renderProf(); });
   $('atProfNext').addEventListener('click', () => profNext());
   renderProf();
+  // ---------- Ouvrir un programme TIA Portal ----------
+  // Les fichiers sont lus par le cœur (core/src/tia), qui rend le texte d'un programme et un compte rendu en JSON.
+  // Ici : le choix des fichiers, le compte rendu, ce que devient chaque entrée et chaque sortie, puis l'ouverture.
+  // Tout ce qui revient du cœur est revérifié avant d'être affiché ou utilisé (les noms viennent des fichiers).
+  const TIA_MAX = { file: 8e6, all: 24e6, n: 400 };
+  const TIA_EXT = /\.(xml|s7dcl|s7dcf|s7dcs|s7dbd|s7res|scl|db|udt|awl|xlsx|sdf|zip)$/i, TIA_PROJ = /\.(z?ap\d+|zal\d+|al\d+)$/i;
+  let tiaR = null, tiaHere = false, tiaPlan = {}, tiaBusy = false;
+  const tiaSay = (t, bad) => { const m = $('tiaSay'); m.textContent = t; m.className = bad ? 'err' : 'sub'; };
+  const tiaTxt = (v, n) => atTxt(v, n || 120);
+
+  function tiaShow() {
+    $('tiaWin').hidden = false; document.body.classList.add('at-open');
+    tiaStep(false); tiaSay('');
+    $('tiaFiles').focus();
+  }
+  function tiaHide() {
+    $('tiaWin').hidden = true; tiaR = null; X.tia_begin();
+    if (!atOpen) document.body.classList.remove('at-open');
+  }
+  function tiaStep(res) { $('tiaPick').hidden = res; $('tiaRes').hidden = !res; $('tiaFoot').hidden = !res; }
+  // Octets → cœur, par morceaux de la taille de son tampon d'entrée
+  function tiaPut(name, bytes) {
+    const [ok] = send(X.tia_name, String(name).slice(0, 200)); if (!ok) return false;
+    const cap = X.in_cap();
+    for (let i = 0; i < bytes.length; i += cap) {
+      const part = bytes.subarray(i, i + cap), p = X.in_ptr();
+      new Uint8Array(X.memory.buffer, p, part.length).set(part);
+      if (X.tia_data(part.length) !== 0) return false;
+    }
+    return true;
+  }
+  async function tiaRead(list) {
+    if (tiaBusy) return;
+    const all = [...list], keep = all.filter((f) => TIA_EXT.test(f.name)), proj = all.find((f) => TIA_PROJ.test(f.name));
+    if (!keep.length) {
+      tiaSay(proj ? '« ' + proj.name + ' » est un projet TIA complet, dans un format fermé : exportez ses blocs depuis TIA, comme expliqué ci-dessous.'
+        : all.length ? 'Aucun export de TIA dans ce choix (.xml, .s7dcl, .scl, .db, .udt, .xlsx, .zip).' : '', true);
+      return;
+    }
+    if (keep.length > TIA_MAX.n || keep.some((f) => f.size > (/\.zip$/i.test(f.name) ? TIA_MAX.all : TIA_MAX.file)) || keep.reduce((n, f) => n + f.size, 0) > TIA_MAX.all) {
+      tiaSay('Trop gros : 400 fichiers et 24 Mo au plus à la fois. Ouvrez une partie des blocs.', true); return;
+    }
+    tiaBusy = true; tiaSay('Lecture de ' + keep.length + ' fichier' + (keep.length > 1 ? 's' : '') + '…');
+    try {
+      X.tia_begin();
+      for (const f of keep) if (!tiaPut(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))) { tiaSay('« ' + f.name + ' » n\'a pas pu être lu.', true); return; }
+      // Dans l'usine en cours si le programme y retrouve la moitié de ses entrées et sorties ; sinon dans une usine vide, avec un pupitre à son nom
+      if (!tiaAsk(true)) return;
+      if (tiaR.io.filter((d) => d.lie).length * 2 < Math.max(1, tiaR.io.length) && !tiaAsk(false)) return;
+      tiaRender(); tiaStep(true); $('tiaGo').focus();
+    } catch (e) { tiaSay('Ces fichiers n\'ont pas pu être lus.', true); } finally { tiaBusy = false; }
+  }
+  function tiaAsk(here) {
+    const ok = X.tia_open(here ? 1 : 0) === 0, t = out();
+    if (!ok) { tiaSay(t, true); tiaStep(false); return false; }
+    tiaR = tiaClean(t); tiaHere = here;
+    if (!tiaR) { tiaSay('Le résultat est illisible.', true); return false; }
+    tiaPlan = {}; tiaProposal();
+    return true;
+  }
+  // Compte rendu du cœur, reconstruit champ par champ
+  function tiaClean(t) {
+    let o = null; try { o = JSON.parse(t); } catch (e) { return null; }
+    const arr = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []), nm = (v) => (typeof v === 'string' && AT_NAME.test(v) ? v : ''), int = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+    if (!o || typeof o.text !== 'string') return null;
+    return {
+      text: o.text,
+      io: arr(o.io, 1000).map((d) => ({ n: nm(d.n), o: tiaTxt(d.o), t: d.t === 'BOOL' ? 'BOOL' : 'INT', a: /^%[IQ][BWD]?\d{1,5}(\.\d)?$/.test(d.a) ? d.a : '', in: d.in === true, c: d.c === d.o ? '' : tiaTxt(d.c, 80), lie: d.lie === true, dev: d.dev === true, ecr: d.ecr === true })).filter((d) => d.n),
+      names: arr(o.names, 2000).filter(Array.isArray).map((p) => [tiaTxt(p[0]), tiaTxt(p[1], 60)]),
+      blocks: arr(o.blocks, 400).map((b) => ({ n: nm(b.n), o: tiaTxt(b.o), k: tiaTxt(b.k, 2), l: tiaTxt(b.l, 3), total: int(b.total), stub: b.stub === true, bad: arr(b.bad, 1000).map((x) => ({ i: int(x.i), at: int(x.at), t: tiaTxt(x.t, 80), w: tiaTxt(x.w, 300) })), scl: arr(b.scl, 400).map((x) => ({ at: int(x.at), c: String(x.c == null ? '' : x.c).slice(0, 60000) })) })).filter((b) => b.n),
+      lost: arr(o.lost, 2000).filter(Array.isArray).map((p) => [tiaTxt(p[0]), tiaTxt(p[1])]),
+      notes: arr(o.notes, 60).map((n) => tiaTxt(n, 600)),
+      files: arr(o.files, 500).map((f) => ({ n: tiaTxt(f.n), e: f.e ? tiaTxt(f.e, 200) : '' })),
+    };
+  }
+
+  // ---- Que devient chaque entrée, chaque sortie ? '' : seulement dans la table ; '+btn', '+aru', '+lamp' : pièce à créer ; sinon le nom d'une pièce ----
+  const TIA_CAP = { btn: 12, lamp: 12, aru: 4 };
+  const tiaLinkable = (d) => d.n.length <= 20 && !(d.in && d.ecr); // un programme ne peut pas écrire dans une entrée de l'usine
+  function tiaProposal() {
+    const left = Object.assign({}, TIA_CAP);
+    if (tiaHere) scene.parts.forEach((p) => { if (left[p.t] != null) left[p.t]--; });
+    // Les boutons d'abord : ce sont eux qui font démarrer la machine
+    const btnish = (d) => /BP|BOUTON|BTN|PB|START|STOP|MARCHE|DEPART|ARRET|RESET|RAZ|ACQ|REARM|CYCLE/.test(d.n);
+    tiaR.io.filter((d) => !d.lie && d.t === 'BOOL' && tiaLinkable(d)).sort((a, b) => (btnish(b) ? 1 : 0) - (btnish(a) ? 1 : 0)).forEach((d) => {
+      const k = !d.in ? 'lamp' : /(^|_)(AU|ARU|ATU)(_|\d|$)|URGENCE|EMERG|E_?STOP/.test(d.n) ? 'aru' : 'btn';
+      if (left[k] > 0) { left[k]--; tiaPlan[d.n] = '+' + k; }
+    });
+  }
+  const TIA_NEW = { '+btn': 'Nouveau bouton', '+aru': 'Nouvel arrêt d\'urgence (1 au repos)', '+lamp': 'Nouveau voyant' };
+  const tiaColor = (n, lamp) => (/STOP|ARRET|DEFAUT|ALARM|FAULT|URGENCE/.test(n) ? 'rouge' : /START|MARCHE|DEPART|RUN|_OK|PRET/.test(n) ? 'vert' : /RESET|RAZ|ACQ|REARM/.test(n) ? 'bleu' : lamp ? 'jaune' : 'blanc');
+
+  // ---- Compte rendu ----
+  function tiaRender() {
+    const R = $('tiaRes'), r = tiaR; R.textContent = '';
+    const real = r.blocks.filter((b) => !b.stub && b.total), part = real.filter((b) => b.bad.length), bad = part.reduce((n, b) => n + Math.min(b.total, b.bad.length), 0);
+    const pl = (n, w) => n + ' ' + w + (n > 1 ? 's' : ''), nets = (n) => n + ' réseau' + (n > 1 ? 'x' : '');
+    const sum = mk('p', 'tia-sum', part.length ? pl(real.length, 'bloc') + ' : ' + (real.length - part.length) + ' repris en entier, ' + part.length + ' à compléter.' : pl(real.length, 'bloc') + (real.length > 1 ? ', tous repris en entier.' : ', repris en entier.'));
+    R.appendChild(sum);
+    r.files.filter((f) => f.e).forEach((f) => R.appendChild(mk('p', 'err', f.n + ' : ' + f.e)));
+    const ul = mk('ul', 'tia-l'); R.appendChild(ul);
+    r.blocks.forEach((b) => {
+      if (!b.total && !b.stub) return;
+      const li = mk('li'), h = mk('div', 'h'); li.appendChild(h);
+      h.append(mk('span', 'ico ' + b.k.toLowerCase(), b.k), mk('span', 'nm', b.o), mk('span', 'sub', b.stub ? '' : b.l));
+      const n = Math.min(b.total, b.bad.length);
+      h.appendChild(mk('span', b.stub || n ? 'todo' : 'ok', b.stub ? 'fichier non fourni : bloc vide' : b.l === 'SCL' ? (n ? 'à refaire' : '✓ repris') : n ? (b.total - n) + ' sur ' + nets(b.total) : '✓ ' + nets(b.total)));
+      const shown = b.bad.slice(0, 6);
+      shown.forEach((x) => li.appendChild(mk('div', 'why', (b.l === 'SCL' ? '' : 'Réseau ' + x.i + (x.t ? ' « ' + x.t + ' »' : '') + ' : ') + x.w)));
+      if (b.bad.length > shown.length) li.appendChild(mk('div', 'why', '… et ' + (b.bad.length - shown.length) + ' autres.'));
+      ul.appendChild(li);
+    });
+    if (bad) R.appendChild(mk('p', 'sub', 'Un réseau non repris reste à sa place, vide, avec son contenu d\'origine en commentaire : rien n\'est perdu.'));
+    // Où l'ouvrir
+    if (r.io.length) {
+      R.appendChild(mk('h3', null, 'Entrées et sorties'));
+      const seg = mk('div', 'seg at-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Usine');
+      [[false, 'Usine vide, avec un pupitre'], [true, 'Mon usine actuelle']].forEach(([v, t]) => {
+        const b = mk('button', null, t); b.setAttribute('aria-pressed', String(tiaHere === v));
+        b.addEventListener('click', () => { if (tiaHere !== v && tiaAsk(v)) { const y = $('tiaWin').querySelector('.tia-body').scrollTop; tiaRender(); $('tiaWin').querySelector('.tia-body').scrollTop = y; } });
+        seg.appendChild(b);
+      });
+      R.appendChild(seg);
+      R.appendChild(tiaIoList());
+      R.appendChild(mk('p', 'sub', 'Toutes sont aussi dans une table de forçage « TIA », pour les mettre à 1 ou à 0 à la main.'));
+    }
+    const fold = (title, lines) => {
+      if (!lines.length) return;
+      const d = mk('details', 'at-iface'); d.appendChild(mk('summary', null, title + ' (' + lines.length + ')'));
+      const u = mk('ul', 'tia-l'); lines.slice(0, 200).forEach((l) => u.appendChild(mk('li', null, l)));
+      if (lines.length > 200) u.appendChild(mk('li', 'sub', '… et ' + (lines.length - 200) + ' autres.'));
+      d.appendChild(u); R.appendChild(d);
+    };
+    fold('À savoir', r.notes);
+    fold('Données pas encore reprises', r.lost.map((l) => l[0] + ' : ' + l[1]));
+    fold('Noms adaptés', r.names.map((l) => l[0] + ' → ' + l[1]));
+  }
+  function tiaIoList() {
+    const ul = mk('ul', 'tia-l');
+    const used = () => new Set(Object.values(tiaPlan).filter((v) => v && v[0] !== '+').concat(tiaR.io.filter((x) => x.lie).map((x) => x.n)));
+    const sels = [];
+    const fill = () => sels.forEach(([d, s]) => {
+      const u = used(), cur = tiaPlan[d.n] || ''; s.textContent = '';
+      const opt = (v, t) => { const o = mk('option', null, t); o.value = v; if (v === cur) o.selected = true; s.appendChild(o); };
+      opt('', 'Dans la table seulement');
+      if (d.t === 'BOOL' && tiaLinkable(d)) (d.in ? ['+btn', '+aru'] : ['+lamp']).forEach((k) => opt(k, TIA_NEW[k]));
+      if (tiaHere && !(d.in && d.ecr)) IO.filter((x) => x.input === d.in && x.int === (d.t !== 'BOOL') && (x.name === cur || !u.has(x.name))).forEach((x) => opt(x.name, x.name + (comments[x.name] ? ' · ' + comments[x.name] : '')));
+    });
+    tiaR.io.forEach((d) => {
+      const li = mk('li'), g = mk('div', 'tio'), nm = mk('b', null, d.o), about = [d.a, d.c || (d.dev ? 'absente des fichiers, ' + (d.in ? 'lue' : 'écrite') + ' par le programme' : '')].filter(Boolean).join(' · ');
+      if (about) nm.appendChild(mk('small', null, about));
+      g.appendChild(nm);
+      if (d.lie) g.appendChild(mk('span', 'ok', '✓ ' + d.n));
+      else {
+        const s = mk('select'); s.setAttribute('aria-label', 'Relier ' + d.o); sels.push([d, s]);
+        s.addEventListener('change', () => { tiaPlan[d.n] = s.value; fill(); });
+        g.appendChild(s);
+      }
+      li.appendChild(g); ul.appendChild(li);
+    });
+    fill(); return ul;
+  }
+
+  // ---- Ouverture ----
+  // Un réseau que l'atelier ou le cœur refuse encore : vidé, sa raison en commentaire. Rend faux si l'erreur n'est pas dans un bloc.
+  function tiaBlank(proj, w, msg, todo) {
+    const b = w && w.block != null ? proj.blocks[w.block] : null; if (!b) return false;
+    const why = tiaTxt(msg, 200);
+    if (b.lang === 'SCL') {
+      if (!b.body.trim() || /^\/\/ Non repris/.test(b.body)) return false;
+      b.body = '// Non repris : ' + why + '\n' + b.body.split('\n').map((l) => '// ' + l).join('\n');
+      todo.push({ b: b.name, net: null, w: why }); return true;
+    }
+    const nt = w.net != null ? b.nets[w.net] : null; if (!nt || !nt.o.length) return false;
+    nt.c = tiaTxt('Non repris : ' + why + (nt.c ? ' — ' + nt.c : ''), 300); nt.t = tiaTxt('À refaire : ' + (nt.t || 'réseau ' + (w.net + 1)), 80); nt.s = []; nt.o = [];
+    todo.push({ b: b.name, net: w.net, w: why }); return true;
+  }
+  function tiaBuild(todo) {
+    const proj = atParse(tiaR.text); delete proj.stale;
+    // Réseaux SCL d'un bloc en schéma : convertis par l'atelier, en partant de la fin pour garder les rangs
+    tiaR.blocks.forEach((r) => {
+      const b = proj.blocks.find((x) => x.name === r.n); if (!b) return;
+      r.bad.forEach((x) => todo.push({ b: b.name, net: b.lang === 'SCL' ? null : x.at, w: x.w }));
+      [...r.scl].sort((p, q) => q.at - p.at).forEach((x) => {
+        const nt = b.nets[x.at]; if (!nt) return;
+        const c = atSclToNets(x.c, atTypesFor(proj, b), proj, { lad: b.lang === 'LAD' });
+        if (c.nets && c.nets.length && b.nets.length + c.nets.length <= AT_MAX.nets) {
+          c.nets[0].t = nt.t || c.nets[0].t; c.nets[0].c = nt.c;
+          b.nets.splice(x.at, 1, ...c.nets);
+          todo.forEach((t) => { if (t.b === b.name && t.net > x.at) t.net += c.nets.length - 1; });
+        } else {
+          const why = c.bad ? c.bad[0].why : 'bloc trop long';
+          nt.c = tiaTxt('Non repris : ' + why + '. ' + x.c, 300); nt.t = tiaTxt('À refaire : ' + (nt.t || 'réseau SCL'), 80);
+          todo.push({ b: b.name, net: x.at, w: 'réseau SCL : ' + why });
+        }
+      });
+    });
+    return proj;
+  }
+  function tiaGo() {
+    if (!tiaR || tiaBusy) return;
+    const todo = [], proj = tiaBuild(todo), before = snapAll(toText(scene)), depth = undo.length;
+    if (exo) quitExo('Un programme TIA a été ouvert : exercice arrêté.');
+    if (lecon) quitLecon('Un programme TIA a été ouvert : la leçon est arrêtée.');
+    // 1. Les pièces à créer, et les noms à relier
+    const add = [], pairs = [], gone = new Set(), say = {};
+    tiaR.io.forEach((d) => {
+      const v = tiaPlan[d.n] || '', about = tiaTxt((d.o.toUpperCase() !== d.n || d.lie ? d.o + ' ' : '') + d.a + (d.c ? ' ' + d.c : ''), 80);
+      if (d.lie) { if (!comments[d.n]) say[d.n] = about; return; }
+      if (!v) return;
+      gone.add(d.n);
+      if (v[0] !== '+') { pairs.push([d.n, v]); if (!comments[v]) say[v] = about; return; }
+      say[d.n] = d.c ? tiaTxt(d.a + ' ' + d.c, 80) : d.a;
+      add.push(v === '+aru' ? 'aru ' + d.n : v.slice(1) + ' ' + tiaColor(d.n, v === '+lamp') + ' ' + d.n);
+    });
+    proj.tags = proj.tags.filter((t) => !gone.has(t.n));
+    if (pairs.length) { atRenameNets(proj, pairs); proj.blocks.forEach((b) => { if (b.lang === 'SCL' && b.body) { const [ok, t] = renameInProgram(pairs, b.body); if (ok) b.body = t; } }); }
+    // 2. L'usine
+    const back = (msg) => { src.value = before.p; setScene(before.s); undo.length = depth; undoBtns(); tiaSay(msg, true); tiaStep(false); };
+    src.value = '';
+    const e = setScene((tiaHere ? toText(scene) : 'learnio-scene 1\ngrid 12 8\n').replace(/\n*$/, '\n') + add.join('\n') + '\n');
+    if (e) { back('L\'usine n\'a pas pu recevoir ces pièces : ' + e); return; }
+    // 3. Le programme, vérifié par le cœur ; ce qui est encore refusé est mis de côté, réseau par réseau
+    let text = '', last = '';
+    for (let k = 0; ; k++) {
+      const r = atBuild(proj); text = r.text;
+      const [ok, msg] = send(X.export_scl, text), fe = ok ? atFcEdges(proj) : null;
+      if (ok && !fe) break;
+      const m = /^Ligne (\d+)/.exec(msg), keep = [atProj, atMap]; atProj = proj; atMap = r.map;
+      const w = ok ? { block: fe.block, net: fe.net } : m ? atWhere(r.map, parseInt(m[1], 10)) : null; [atProj, atMap] = keep;
+      last = ok ? fe.msg : String(msg).replace(/^Ligne \d+ : /, '');
+      if (k > 150 || !tiaBlank(proj, w, last, todo)) { back('Ce programme n\'a pas pu être ouvert : ' + last.replace(/\.$/, '') + (/^(trop de|programme trop|texte trop|structure trop)/i.test(last) ? '. Ouvrez seulement une partie des blocs.' : '')); return; }
+    }
+    if (text.length > PROG_MAX) { back('Ce programme est trop long (' + Math.round(text.length / 1000) + ' 000 caractères, ' + PROG_MAX / 1000 + ' 000 au plus) : ouvrez une partie des blocs.'); return; }
+    src.value = text;
+    Object.keys(say).forEach((n) => { if (okCmt(say[n])) comments[n] = okCmt(say[n]); }); store.set(K_CMT, JSON.stringify(comments));
+    // 4. Table de forçage de toutes ses entrées et sorties (40 lignes au plus par table)
+    const map = new Map(pairs), names = tiaR.io.map((d) => map.get(d.n) || d.n);
+    if (names.length) {
+      const old = watch.tables.filter((t) => !/^TIA( \d)?$/.test(t.n) && (t.rows.length || watch.tables.length === 1 && t.n !== 'Table 1')), fresh = [];
+      for (let k = 0; k * 40 < names.length && k < 4; k++) fresh.push({ n: k ? 'TIA ' + (k + 1) : 'TIA', rows: names.slice(k * 40, k * 40 + 40).map((v) => ({ v, f: 'auto' })) });
+      watch = cleanWatch({ cur: 0, tables: fresh.concat(old).slice(0, 10) }); saveWatch(); renderWatch();
+    }
+    const [ok, msg] = compile(true);
+    if (!ok) { back('Ce programme n\'a pas pu être chargé : ' + msg); return; }
+    undo.length = depth; pushUndo(before); undoBtns();
+    if (mode === 'sim') { X.reset(); if (wantRun) X.set_run(1); }
+    // 5. L'atelier, sur Main, avec ce qui reste à refaire
+    const n = tiaR.blocks.filter((b) => !b.stub && b.total).length;
+    tiaHide(); atSync(true); atView = 'block'; if (!atOpen) atOpenUI(); else atRender(true);
+    todo.slice(0, 24).reverse().forEach((t) => { const k = atProj.blocks.findIndex((b) => b.name === t.b); atInfo((k >= 0 ? atBlockLabel(atProj.blocks[k], k) : t.b) + (t.net != null ? ', réseau ' + (t.net + 1) : '') + ' à refaire : ' + t.w, 'err', k >= 0 ? { block: k, net: t.net, line: t.net == null ? 1 : undefined } : null); });
+    if (todo.length > 24) atInfo((todo.length - 24) + ' autres réseaux à refaire : ils portent « À refaire » dans leur titre.', 'err');
+    atInfo('Programme TIA ouvert et chargé : ' + n + ' bloc' + (n > 1 ? 's' : '') + (todo.length ? ', ' + todo.length + (todo.length > 1 ? ' endroits' : ' endroit') + ' à compléter (liste ci-dessous)' : ', tout est repris') + '. « Annuler », en mode Édition de l\'usine, revient au programme précédent.', todo.length ? 'sub' : 'ok');
+  }
+
+  $('tiaIn').addEventListener('click', tiaShow);
+  $('tiaClose').addEventListener('click', tiaHide);
+  $('tiaBack').addEventListener('click', () => { tiaStep(false); tiaSay(''); });
+  $('tiaGo').addEventListener('click', tiaGo);
+  $('tiaFiles').addEventListener('click', () => $('tiaInp').click());
+  $('tiaDir').addEventListener('click', () => $('tiaInpDir').click());
+  // Un téléphone ne sait pas toujours choisir un dossier : le bouton n'est montré que s'il sert
+  $('tiaDir').hidden = !('webkitdirectory' in $('tiaInpDir')) || matchMedia('(pointer:coarse)').matches;
+  ['tiaInp', 'tiaInpDir'].forEach((id) => $(id).addEventListener('change', () => { const f = [...$(id).files]; $(id).value = ''; if (f.length) tiaRead(f); }));
+  $('tiaVer').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    $('tiaVer').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll('#tiaPick [data-how]').forEach((d) => { d.hidden = d.dataset.how !== b.dataset.v; });
+  }));
+  // Fichiers déposés sur la fenêtre
+  $('tiaWin').addEventListener('dragover', (e) => e.preventDefault());
+  $('tiaWin').addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) tiaRead(e.dataTransfer.files); });
+  document.addEventListener('keydown', (e) => { if (!$('tiaWin').hidden) { if (e.key === 'Escape') tiaHide(); e.stopImmediatePropagation(); } }, true);
+  if (DET) $('tiaIn').hidden = true; // l'usine est dans la fenêtre principale
   // Fin du code du site (tout est dans une seule fonction : rien n'est exposé à la page).
 })();

@@ -1,0 +1,7 @@
+MultiLingualTexts:
+  - id: MLC_1
+    en-US: Motor control
+    fr-FR: Commande d'un moteur
+  - id: MLC_2
+    en-US: Self-hold
+    fr-FR: "Auto-maintien & arrêt"

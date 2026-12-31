@@ -15,6 +15,14 @@
   const atNw = (v, more) => Math.round(String(v || '').length * 7.3 + more);
   const atLw = (e) => Math.max(LCW, e.k === 'not' ? 0 : e.k === 'cmp' ? atNw(String(e.a || '').length > String(e.b || '').length ? e.a : e.b, 58) : atNw(e.v, 16));
   // Place ajoutée devant une sortie : nom de bobine large, ou longs paramètres à gauche d'une boîte
+  // Largeur d'une boîte : celle de son titre, ou de ses deux colonnes de broches (les noms d'un bloc appelé vont jusqu'à 24 lettres)
+  const atBoxW = (o) => {
+    if (o.f !== 'CALL') return 120;
+    const ps = atCallParams(o), ins = ['EN'].concat(ps.filter((d) => d.s !== 'OUT').map((d) => d.n)), outs = ps.filter((d) => d.s === 'OUT').map((d) => d.n);
+    // l'entrée k est une ligne plus bas que la sortie k : seules celles d'une même ligne se gênent
+    const pair = ins.reduce((m, n, k) => Math.max(m, (n.length + (outs[k] || '').length) * 6.8 + (outs[k] ? 26 : 14)), 0);
+    return Math.ceil(Math.max(120, String(o.b || '').length * 8.2 + 16, String(o.i || '').length * 7.4, pair));
+  };
   const atOutPad = (o) => (o.k !== 'box' ? Math.max(0, atNw(o.v, 16) - LCW) : Math.max(0, ...Object.keys(o.p || {}).map((n) => (atIsOutPin(o, n) ? 0 : Math.round(String(o.p[n] || '').length * 6.8) - 52))));
   const atIsOutPin = (o, n) => (o.f === 'CALL' ? atCallParams(o).some((d) => d.n === n && d.s === 'OUT') : (AT_BOX[o.f] ? AT_BOX[o.f].outs : []).indexOf(n) >= 0);
   // { net } | { net, path } | { net, out } | { net, gate: { l, e } } : porte & du logigramme, faite des éléments 0 à e de la
@@ -169,9 +177,9 @@
     }
     const spec = AT_BOX[o.f], ins = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s !== 'OUT').map((d) => d.n) : spec.ins;
     const outs = o.f === 'CALL' ? atCallParams(o).filter((d) => d.s === 'OUT').map((d) => d.n) : (spec.q ? ['Q'] : []).concat(spec.outs);
-    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70 + pad, bw = 120;
+    const rows = Math.max(ins.length + 1, outs.length + 1), bh = 26 + rows * 22, bx = x + 70 + pad, bw = atBoxW(o);
     atBoxH = bh;
-    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60 + pad, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
+    atSv('rect', { x: x + 2, y: y + 2, width: 2 * LCW + 60 + pad + bw - 120, height: Math.max(LRH, bh + 26) - 4, rx: 6, class: 'hit' }, ge);
     atSv('line', { x1: x, y1: wy, x2: bx, y2: wy, class: 'w' + (live && rlo ? ' on' : '') }, ge);
     atSv('rect', { x: bx, y: wy - 18, width: bw, height: bh, rx: 3, class: 'box' }, ge);
     const title = o.f === 'CALL' ? (o.b || '???') : o.f === 'CALC' ? 'CALCULATE' : o.f;
@@ -353,7 +361,7 @@
       });
       if (!nt.o.length) atSv('text', { x: xs + 8, y: LWY + 5, class: 'hintsvg' }, g, '→ ajoutez une bobine ou une boîte');
       rows = Math.max(rows, Math.ceil(oy / LRH));
-      const outW = (o) => (o.k === 'box' ? 206 + Math.max(0, ...[o.q].concat(Object.keys(o.p || {}).filter((n) => atIsOutPin(o, n)).map((n) => o.p[n])).map((v) => String(v || '').length * 6.8)) : LCW) + atOutPad(o);
+      const outW = (o) => (o.k === 'box' ? 86 + atBoxW(o) + Math.max(0, ...[o.q].concat(Object.keys(o.p || {}).filter((n) => atIsOutPin(o, n)).map((n) => o.p[n])).map((v) => String(v || '').length * 6.8)) : LCW) + atOutPad(o);
       W = Math.ceil(xs + Math.max(2 * LCW + 180, ...nt.o.map(outW)) + (nt.o.some(atOutPad) ? 12 : 0)); H = rows * LRH + 8;
     } else {
       const root = atFsize(atFnode(nt.s, [], null, { n: 0 }));
@@ -373,7 +381,7 @@
           yb = py + atFout(g, o, xo, py, live, rlo, root.neg ? root : null, pick, j);
           const names = o.k === 'box' ? [o.q].concat(Object.keys(o.p).map((n2) => o.p[n2])) : [o.v];
           const len = Math.max(...names.map((v) => String(v || '').length));
-          right = Math.max(right, o.k === 'box' ? xo + 206 + atOutPad(o) + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
+          right = Math.max(right, o.k === 'box' ? xo + 86 + atBoxW(o) + atOutPad(o) + Math.max(64, len * 6.8) : xo + Math.max(F_OW + 30, len * F_CH + 6));
         });
         atSv('line', { x1: xr, y1: oy, x2: nt.o.length ? xo : xs, y2: oy, class: wc }, gw);
         if (atOpen && nt.s.length) { atInsZone(g, xr + 1, oy - 18, xs - xr + 4, 36, [], nt.s.length, pick); if (atInsIs([], nt.s.length)) atInsMark(g, xr + 12, oy); }

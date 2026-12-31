@@ -1,9 +1,9 @@
   // ---------- Historique du programme : les 20 derniers programmes chargés ----------
-  const K_HIST = 'learnio.historique.v1', HIST_MAX = 20;
+  const K_HIST = 'learnio.historique.v1', HIST_MAX = 20, HIST_CHARS = 1200000;
   var progHist = (() => { // « var » : compile() peut l'appeler avant que ce morceau soit lu
     try {
       const a = JSON.parse(store.get(K_HIST) || '[]');
-      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= 64000 && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
+      return Array.isArray(a) ? a.filter((h) => h && typeof h.t === 'string' && h.t.length <= PROG_MAX && typeof h.d === 'string' && h.d.length <= 40).slice(0, HIST_MAX) : [];
     } catch (e) { return []; }
   })();
   // Appelé après chaque chargement réussi
@@ -12,6 +12,8 @@
     if (progHist.length && progHist[0].t === text) return;
     progHist.unshift({ t: text, d: new Date().toISOString() });
     if (progHist.length > HIST_MAX) progHist.length = HIST_MAX;
+    // De gros programmes rempliraient à eux seuls la mémoire du navigateur, et le programme en cours ne s'enregistrerait plus
+    while (progHist.length > 1 && progHist.reduce((n, h) => n + h.t.length, 0) > HIST_CHARS) progHist.pop();
     // Si le navigateur manque de place, on garde moins de versions plutôt que rien
     while (progHist.length) { try { localStorage.setItem(K_HIST, JSON.stringify(progHist)); break; } catch (e) { progHist.pop(); } }
     if (!$('histBox').hidden) renderHist();

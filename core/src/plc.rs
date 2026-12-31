@@ -19,21 +19,21 @@
 use std::collections::HashMap;
 
 /// Taille maximale d'un programme, en octets.
-pub const MAX_SRC: usize = 64_000;
-const MAX_TOKENS: usize = 24_000;
+pub const MAX_SRC: usize = 480_000;
+const MAX_TOKENS: usize = 180_000;
 const MAX_DEPTH: usize = 32;
 /// Hauteur maximale d'une formule : le nombre d'opérations enchaînées (A OR B OR C…). L'automate calcule,
 /// affiche et exporte une formule en descendant dans ses opérations une à une ; sans cette limite, une
 /// formule de plusieurs milliers de termes épuise la pile du navigateur et arrête toute la page.
 pub const MAX_FORMULA: usize = 500;
-const MAX_VARS: usize = 1_500;
+const MAX_VARS: usize = 4_000;
 /// Nombre maximal d'instructions une fois les appels de blocs dépliés.
 const MAX_STMTS: usize = 20_000;
 /// Profondeur maximale des appels de blocs et des instances imbriquées.
 const MAX_CALLS: usize = 8;
-const MAX_BLOCKS: usize = 40;
+const MAX_BLOCKS: usize = 120;
 /// Nombre maximal de types structurés et de blocs de données.
-const MAX_DATA: usize = 40;
+const MAX_DATA: usize = 120;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ty {

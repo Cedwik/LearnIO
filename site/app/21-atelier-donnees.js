@@ -3,7 +3,7 @@
   //   TYPE MOTEUR / STRUCT ... END_STRUCT; / END_TYPE          DATA_BLOCK DB_LIGNE / VAR ... END_VAR / BEGIN / END_DATA_BLOCK
   // Dans le projet : proj.types et proj.dbs = [{ name, f: [{ n, t, v (valeur de départ), c }], of (FB ou type), raw }].
   // Ce que le tableau ne sait pas montrer (structure écrite sur place, valeurs après BEGIN...) garde son texte (raw), sans perte.
-  const AT_DATA_MAX = 40;
+  const AT_DATA_MAX = 120;
   // « TYPE » et « DATA_BLOCK » n'ouvrent une définition que suivis d'un nom : ce ne sont pas des mots réservés (même règle que le cœur).
   function atIsDef(W, i, text) {
     const t = W[i], nx = W[i + 1];
@@ -46,7 +46,7 @@
     if (i < 0) return [];
     const list = (deep) => { // après VAR ou STRUCT, jusqu'à END_VAR ou END_STRUCT
       const f = [];
-      while (i < T.length && !/^(END_VAR|END_STRUCT|BEGIN|END_TYPE|END_DATA_BLOCK)$/.test(T[i]) && f.length < 1500) {
+      while (i < T.length && !/^(END_VAR|END_STRUCT|BEGIN|END_TYPE|END_DATA_BLOCK)$/.test(T[i]) && f.length < 4000) {
         const names = [];
         while (i < T.length && T[i] !== ':' && T[i] !== ';' && !/^END_/.test(T[i])) { if (/^[A-Z_]/.test(T[i])) names.push(T[i]); i++; }
         if (T[i] !== ':') { if (T[i] === ';') i++; continue; }
@@ -100,12 +100,12 @@
     }));
   }
   // Champs d'un type, à plat : [[« M.VITESSE », 'INT', champ]] ; deep : profondeur déjà descendue.
-  // Des types qui s'emboîtent se multiplient vite (40 champs sur 8 niveaux...) : la visite s'arrête à 1500 champs, comme
-  // le cœur à 1500 variables, et à 6000 pas. Le cœur, lui, refuse un tel programme et le dit.
+  // Des types qui s'emboîtent se multiplient vite (40 champs sur 8 niveaux...) : la visite s'arrête à 4000 champs, comme
+  // le cœur à 4000 variables, et à 12000 pas. Le cœur, lui, refuse un tel programme et le dit.
   function atFlat(proj, f, pre, deep) {
     const out3 = []; let steps = 0;
     const go = (list, p, k) => { for (const d of list) {
-      if (out3.length >= 1500 || ++steps > 6000) return;
+      if (out3.length >= 4000 || ++steps > 12000) return;
       const n = p + d.n, ty = proj.types.find((x) => x.name === d.t), sub = d.f || (ty && ty.f);
       if (sub && k < 8) go(sub, n + '.', k + 1); else out3.push([n, d.t, d]);
     } };

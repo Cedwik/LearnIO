@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Tagtable name='Table standard'>
+ <Tag type='Bool' hmiVisible='True' retain='False' remark='BP vert' addr='%I0.0'>Bouton marche</Tag>
+ <Tag type='Bool' remark='' addr='%I0.1'>S1</Tag>
+ <Tag type='Bool' remark='contacteur' addr='%Q0.0'>M1</Tag>
+ <Tag type='Bool' remark='' addr='%Q0.1'>Voyant</Tag>
+ <Tag type='Bool' remark='' addr='%M0.5'>Clock_1Hz</Tag>
+ <Tag type='Byte' remark='' addr='%MB0'>Clock_Byte</Tag>
+ <Constant type='Int' remark='' value='5'>K</Constant>
+</Tagtable>

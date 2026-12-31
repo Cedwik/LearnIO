@@ -32,6 +32,7 @@ hook="""
     grafSet: (g) => { graf = cleanGraf(g); return graf; }, grafToScl, drawGraf, grafGet: () => graf, grafLive,
     watchValues, renderLadder, setMode, atRenameNets, renameInProgram, atFcEdges, atOver, AT_MAX,
     atFnode, atGateTry, atGateFind, atHasX,
+    tiaPut, tiaClean, tiaBuild, tiaR: (r) => { tiaR = r; },
   };
 """
 open(p,'w',encoding='utf-8').write(s[:i]+hook+s[i:])
@@ -58,5 +59,6 @@ essai "Conversion SCL vers LOG, avec XOR : programmes au hasard" conversions.py 
 essai "Conversion SCL vers LAD : modèles livrés" modeles.py
 essai "Onglet Ladder (schéma calculé par le cœur)" ladder.py "$N"
 essai "GRAFCET" grafcet.py "$N"
+essai "Ouverture de programmes TIA (XML et SIMATIC SD) : même sens que dans TIA" tia.py "$N"
 echo; echo "Banc terminé : $ECHECS série(s) en échec."
 exit $ECHECS

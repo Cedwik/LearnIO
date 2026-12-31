@@ -2,8 +2,8 @@
 #  - celles qui ne font rien (boutons morts),
 #  - celles qu'on ne peut pas atteindre (hors écran, recouvertes),
 #  - celles qui sont trop petites pour le doigt (moins de 44 px).
-# Usage : python3 balayage.py [partie/nombre de parties]   ex. « 1/2 » puis « 2/2 » pour deux moitiés en parallèle
-import sys, json, collections
+# Usage : python3 balayage.py [partie/nombre de parties] [mot]   ex. « 1/2 » puis « 2/2 », l'une après l'autre ; « 1/1 TIA » pour les seuls écrans dont le nom contient TIA
+import sys, os, json, collections
 from commun import *
 PART,NPART=(int(x) for x in (sys.argv[1] if len(sys.argv)>1 else "1/1").split("/"))
 
@@ -59,6 +59,11 @@ def atelier_donnees(sel):
     def f(t): modes(t); t.tap("#atOpen2",wait=900); t.ev("(s)=>document.querySelector('#atTree [data-d=\""+sel+"\"]').click()",""); t.pg.wait_for_timeout(400)
     return f
 
+def tia(t): onglet("prog")(t); t.tap("#tiaIn")
+def tia_rapport(t):  # un bloc d'exemple et une table de variables : compte rendu, choix des entrées et des sorties
+    ex=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","..","core","tests","tia")
+    tia(t); t.pg.set_input_files("#tiaInp",[os.path.join(ex,"ligne.scl"),os.path.join(ex,"variables.xml"),os.path.join(ex,"moteur.xml")]); t.pg.wait_for_timeout(700)
+
 CONTEXTES=[
  ("Accueil (simulation, plan 2D)", lambda t: None),
  ("Vue 3D (simulation)", lambda t: t.trois_d()),
@@ -103,13 +108,20 @@ CONTEXTES=[
  ("Édition, écran opérateur", ecran_edition),
  ("Atelier, bloc de données", atelier_donnees("dbs:1")),
  ("Atelier, type de données", atelier_donnees("types:0")),
+ ("Ouvrir un programme TIA", tia),
+ ("Ouvrir un programme TIA, compte rendu", tia_rapport),
 ]
 SAUTER=lambda c: (c["tag"]=="A") or ("push" in c.get("cls","")) or ("hmi-b" in c.get("cls","")) # liens vers l'extérieur ; boutons-poussoirs (essayés à part, tenus)
 sig=lambda c: c["k"]+"|"+c["txt"]
 t=Tel(); vus=set(); morts=[]; actuels=[]; caches=[]; petits=[]; total=0; defauts_ctx=[]
 def prepare(setup):
     t.dialogs.clear(); t.boot(); setup(t); t.pg.wait_for_timeout(250)
+SEULS=sys.argv[2] if len(sys.argv)>2 else ""  # pour n'essayer que les écrans dont le nom contient ce mot
+if SEULS:  # les commandes de la page, sous la fenêtre essayée, ne comptent pas
+    prepare(onglet("prog"))
+    vus.update(sig(x) for x in t.ev("__CTL(['body'])"))
 for ci,(nom,setup) in enumerate(CONTEXTES):
+    if SEULS and SEULS not in nom: continue
     try: prepare(setup)
     except Exception as e:
         defauts_ctx.append((nom,str(e)[:160])); print(f"\n### {nom} : IMPOSSIBLE À OUVRIR : {str(e)[:160]}",flush=True); continue

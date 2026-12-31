@@ -235,7 +235,7 @@ fn messages_d_erreur_du_programme() {
     assert!(e("M1 := S1 @ S2;").contains("inattendu"));
     assert!(e("VAR M1 : BOOL; END_VAR").contains("existe déjà"));
     assert!(e("(* oubli").contains("non fermé"));
-    assert!(e(&"M1 := S1;\n".repeat(7000)).contains("trop long"));
+    assert!(e(&"M1 := S1;\n".repeat(50_000)).contains("trop long"));
     let deep = format!("M1 := {}S1{};", "(".repeat(200), ")".repeat(200));
     assert!(e(&deep).contains("imbriqués"));
 }
@@ -625,7 +625,7 @@ fn beaucoup_de_variables_internes() {
     let mut w = World::new();
     w.load(&src).unwrap();
     let mut more = String::new();
-    for i in 120..1600 {
+    for i in 120..4100 {
         more.push_str(&format!("  ZZ{} : BOOL;\n", i));
     }
     src = src.replacen("END_VAR", &format!("{}END_VAR", more), 1);
@@ -713,7 +713,7 @@ fn export_scl_pour_tia() {
     assert!(t.contains("(* essai *)"));
     // Un programme faux n'est pas exporté
     assert!(w.export_scl("M1 := ;").is_err());
-    assert!(w.export_scl(&"M1 := TRUE;\n".repeat(6000)).is_err());
+    assert!(w.export_scl(&"M1 := TRUE;\n".repeat(41_000)).is_err());
 }
 
 // ----- v0.6 -----
@@ -878,7 +878,7 @@ fn renommer_des_variables_dans_le_programme() {
     assert!(rename_idents("M1 := S1;", &[p("S1", "IF")]).is_err());
     assert!(rename_idents("M1 := S1;", &[p("S1", "1ABC")]).is_err());
     assert!(rename_idents("M1 := S1;", &[p("S1", "a")]).is_err(), "les noms arrivent en majuscules");
-    assert!(rename_idents(&"x".repeat(70_000), &[p("S1", "S2")]).is_err());
+    assert!(rename_idents(&"x".repeat(500_000), &[p("S1", "S2")]).is_err());
     // Le programme renommé se compile avec la scène renommée
     let mut w = World::new();
     w.load_scene(&include_str!("../../docs/modeles/tri.scene.txt").replace(" S2", " CAPTEUR_VERIN")).unwrap();

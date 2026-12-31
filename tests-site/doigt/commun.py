@@ -22,6 +22,7 @@ class Tel:
         self.errs=[]; self.dialogs=[]
         self.pg.on("pageerror",lambda e:self.errs.append(str(e)))
         self.pg.on("dialog",lambda d:(self.dialogs.append(d.type+" : "+d.message[:80]), d.dismiss()))
+        self.pg.on("filechooser",lambda c:self.dialogs.append("choix de fichiers"))
         self.cdp=self.cx.new_cdp_session(self.pg)
     def close(self):
         self.b.close(); self.pw.stop()

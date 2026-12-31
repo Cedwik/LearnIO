@@ -104,9 +104,9 @@ fn un_refus_laisse_le_programme_precedent_en_place() {
 #[test]
 fn les_longs_programmes_ordinaires_passent_toujours() {
     // Beaucoup de lignes courtes, beaucoup de branches : ce n'est pas une formule longue.
-    tout(&"M1 := S1;\n".repeat(5000)).unwrap();
-    tout(&format!("IF S1 THEN M1 := TRUE;\n{}END_IF;\n", "ELSIF S2 THEN M1 := FALSE;\n".repeat(2000))).unwrap();
-    tout(&format!("{}M1 := S1;\n", "\n".repeat(50_000))).unwrap();
+    tout(&"M1 := S1;\n".repeat(18_000)).unwrap();
+    tout(&format!("IF S1 THEN M1 := TRUE;\n{}END_IF;\n", "ELSIF S2 THEN M1 := FALSE;\n".repeat(17_000))).unwrap();
+    tout(&format!("{}M1 := S1;\n", "\n".repeat(400_000))).unwrap();
     // Une formule large mais peu haute : 400 comparaisons réunies par OR
     tout(&format!("VAR\n n : INT;\nEND_VAR\nM1 := {};\n", chaine("(n + 1 > 2)", 400, " OR "))).unwrap();
 }

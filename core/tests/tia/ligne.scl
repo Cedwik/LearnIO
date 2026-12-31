@@ -1,0 +1,92 @@
+TYPE "UDT Moteur"
+VERSION : 0.1
+   STRUCT
+      Marche : Bool;   // ordre de marche
+      "Vitesse réelle" : Int := 12;
+      Heures : Real;
+   END_STRUCT;
+END_TYPE
+
+DATA_BLOCK "DB Ligne 1"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR 
+      M : "UDT Moteur";
+      Pas : Int := 3;
+      Actif : Array[0..5] of Bool;
+      Tempo : IEC_TIMER;
+      Consigne : Time := T#2s500ms;
+   END_VAR
+BEGIN
+   Pas := 10;
+END_DATA_BLOCK
+
+FUNCTION_BLOCK "Séquence"
+TITLE = Séquence d'essai
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      Start : Bool;   // bouton
+      "Arrêt" : Bool;
+   END_VAR
+   VAR_OUTPUT 
+      Sortie : Bool;
+   END_VAR
+   VAR 
+      Etape : Int := 10;
+      T1 {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;
+   END_VAR
+   VAR CONSTANT 
+      ETAPE_REPOS : Int := 10;
+   END_VAR
+BEGIN
+	REGION Pas à pas
+	    // commentaire
+	    CASE #Etape OF
+	        #ETAPE_REPOS:  // repos
+	            IF #Start & NOT #"Arrêt" THEN
+	                #Etape := 20;
+	            ELSE
+	                #Sortie := FALSE;
+	            END_IF;
+	        20, 30..35:
+	            #Sortie := TRUE;
+	            "DB Ligne 1".M."Vitesse réelle" += 2;
+	        ELSE
+	            #Etape := 10;
+	    END_CASE;
+	END_REGION
+	#T1(IN := #Sortie,
+	    PT := T#1s,
+	    Q => "DB Ligne 1".Actif[2]);
+	"DB Ligne 1".Tempo.TOF(IN := #Start, PT := "DB Ligne 1".Consigne);
+END_FUNCTION_BLOCK
+
+FUNCTION "Moyenne" : Real
+   VAR_INPUT 
+      a : Real;
+   END_VAR
+BEGIN
+   #Moyenne := #a / 2.0;
+END_FUNCTION
+
+ORGANIZATION_BLOCK "Main"
+TITLE = "Main Program Sweep (Cycle)"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_TEMP 
+      x : Int;
+   END_VAR
+BEGIN
+	"Séquence_DB"(Start := "Bouton marche", "Arrêt" := "S1", Sortie => "M1");
+	IF "Clock_1Hz" THEN "Voyant" := TRUE; END_IF;
+	#x := WORD#16#10 + 5;
+END_ORGANIZATION_BLOCK
+
+DATA_BLOCK "Séquence_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+"Séquence"
+BEGIN
+END_DATA_BLOCK

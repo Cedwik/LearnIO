@@ -4,7 +4,7 @@
 // ce fichier affiche son état, transmet les actions et gère l'éditeur de scène.
 'use strict';
 (async function () {
-  const VERSION = '0.37.0', BUILD = '31/12/2026 02:10'; // date et heure de cette version (heure de Bruxelles)
+  const VERSION = '0.38.0', BUILD = '31/12/2026 13:00'; // date et heure de cette version (heure de Bruxelles)
   // Le numéro de version suit l'adresse du script : un fichier modifié n'est jamais repris d'un ancien cache.
   const cs = document.currentScript, Q = cs && cs.src.indexOf('?') >= 0 ? cs.src.slice(cs.src.indexOf('?')) : '';
   const $ = (id) => document.getElementById(id);
@@ -14,6 +14,7 @@
   // Disposition du tableau d'état (identique à core/src/world.rs, vérifiée par un test).
   const ST = { IO: 16, FORCE: 80, RODS: 144, BINS: 160, BOXES: 192, BF: 10, TANKS: 432, TF: 5, LIFTS: 452, TURNS: 458, PALS: 464, SRCS: 476 };
   let v3d = null, v3dOn = false, v3dBusy = false; // vue 3D (voir plus bas)
+  const PROG_MAX = 400000; // longueur maximale d'un programme, en caractères (le cœur accepte 480 000 octets)
   const K_SCENE = 'learnio.scene.v1', K_PROG = 'learnio.programme.v1', K_LAD = 'learnio.ladder.v1', K_GRAF = 'learnio.grafcet.v1';
   const MODELS = [
     ['tri', 'Tri automatique (départ conseillé)', 'tri', 'tri'],
@@ -105,7 +106,7 @@
     try {
       const o = JSON.parse(store.get(K_FALL) || 'null');
       if (!o || typeof o !== 'object' || !okInt(o.n, 1, 3) || !Number.isFinite(o.t)) return null;
-      return { n: o.n, t: o.t, prog: okStr(o.prog, 64000) ? o.prog : '', scene: okStr(o.scene, 16000) ? o.scene : '', vu: o.vu === 1 ? 1 : 0 };
+      return { n: o.n, t: o.t, prog: okStr(o.prog, PROG_MAX) ? o.prog : '', scene: okStr(o.scene, 16000) ? o.scene : '', vu: o.vu === 1 ? 1 : 0 };
     } catch (e) { return null; }
   }
   function fallSay(t) { fallNote = t; $('story').textContent = t; $('dot').style.background = '#ff6b5e'; }
@@ -117,7 +118,7 @@
     // Retombé au retour, sans que l'on ait rien touché : ce qui restait enregistré est en cause.
     const again = !!prev && !userActed && now - prev.t >= 0 && now - prev.t < 600000;
     const n = again ? Math.min(3, prev.n + 1) : 1;
-    const prog = again ? prev.prog : String($('src').value || '').slice(0, 64000);
+    const prog = again ? prev.prog : String($('src').value || '').slice(0, PROG_MAX);
     // Ce qu'une chute précédente avait mis de côté sans avoir pu le dire (page retombée avant) n'est pas abandonné.
     const kept = prev && !prev.vu ? prev : null;
     if (kept && kept.prog.trim() && kept.prog !== prog) { try { histPush(kept.prog); } catch (e) { /* historique indisponible */ } }
